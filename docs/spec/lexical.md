@@ -110,9 +110,16 @@ diagnostic `unexpected-char`.
 fraction digits and whether a decimal point was present. `X010.500`, `X10.5` and
 `X+10.50` are three different texts with numerically equal values.
 
-**L-5.2** Values with more than 18 significant digits do not fit the fixed-point
-type; such a word keeps its text, has no numeric value, and gets the diagnostic
-`number-out-of-range`. **Deviation:** the reference has no limit.
+**L-5.2** A value fits the fixed-point type when its digits, without leading
+zeros, number at most 18, and it has at most 18 fraction digits
+(`999999999999999999`, `0.000000000000000001`, `1.00000000000000000`). A word
+whose value does not fit keeps its text, has no numeric value, and gets the
+diagnostic `number-out-of-range`. **Deviation:** the reference has no limit.
+
+**L-5.3** Numeric values compare, and are equal, by value: `10.5 = 10.500`,
+`0 = -0`. The value prints with its written number of fraction digits and no
+leading zeros, `+` sign or trailing point: `010.500` → `10.500`, `-.5` → `-0.5`,
+`2.` → `2`.
 
 ## 6. Line facts
 

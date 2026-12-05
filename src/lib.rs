@@ -20,3 +20,5 @@
 //! [roadmap]: https://github.com/0ndrec/nclex/blob/main/docs/roadmap.md
 //! [lexical specification]: https://github.com/0ndrec/nclex/blob/main/docs/spec/lexical.md
 #![cfg_attr(docsrs, feature(doc_cfg))]
+
+pub mod number;
