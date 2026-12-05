@@ -28,7 +28,7 @@ reproduces the bug.
 | Specification | `tests/spec_*.rs` | Each `L-…` rule and `V…` vector of the specification, one test per rule, named after it (`l_4_3_unclosed_comment`) |
 | Doc | `///` examples on public items | The documented API works as shown |
 | Property | `tests/prop_*.rs` (proptest) | Invariants over generated input: losslessness (G1), totality (G2), value round-trip (G3) |
-| Snapshot | `tests/corpus.rs` (insta) | Token dumps of every corpus program stay as reviewed |
+| Snapshot | `tests/corpus.rs` + `tests/snapshots/*.tokens` | Token dumps of every corpus program stay as reviewed |
 | Differential | `tests/differential/` + CI job | Same tokens and diagnostics as the nctab reference (G5) |
 | Fuzz | `fuzz/` (cargo-fuzz) | No panics and losslessness on arbitrary bytes |
 | Benchmark | `benches/` (criterion) | Throughput and memory targets (G6); not pass/fail in CI, reported in PRs |
@@ -46,15 +46,15 @@ for them.
 
 ```bash
 cargo test --all-features          # unit, specification, doc, property, snapshot
-cargo insta review                 # inspect changed snapshots
+NCLEX_BLESS=1 cargo test --test corpus   # accept new or changed snapshots, then review the diff
 cargo +nightly fuzz run lex -- -max_total_time=60
 cargo bench
 ```
 
 ## Rules
 
-- Tests are deterministic: property tests use a fixed seed in CI and print the
-  failing case; no test depends on time, locale or the file system outside
+- Tests are deterministic: property tests use a fixed seed in CI
+  (`PROPTEST_RNG_SEED`) and print the failing case; no test depends on time, locale or the file system outside
   `corpus/`.
 - A snapshot change is reviewed like code; never accept snapshots blindly.
 - Coverage is measured (`cargo llvm-cov`) and reported in CI. It is a guide, not a

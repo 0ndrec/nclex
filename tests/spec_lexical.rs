@@ -4,27 +4,11 @@
 //! `Word(address,value,"text")` and `Kind("text")`, with numeric values as
 //! `Decimal` prints them (L-5.3).
 
-use nclex::dialect::Dialect;
-use nclex::lex::{DiagnosticCode, Severity, Token, TokenKind, Value, tokens};
+mod common;
 
-fn show(token: &Token<'_>) -> String {
-    let text = token.text();
-    match token.kind() {
-        TokenKind::Word { address, value } => match value {
-            Value::Number(number) => format!("Word({address},{number},{text:?})"),
-            Value::Expression(expr) => format!("Word({address},{expr:?},{text:?})"),
-            Value::OutOfRange(digits) => format!("Word({address},!{digits},{text:?})"),
-            other => format!("Word({address},{other:?},{text:?})"),
-        },
-        TokenKind::Space => format!("Space({text:?})"),
-        TokenKind::Comment => format!("Comment({text:?})"),
-        TokenKind::Skip => format!("Skip({text:?})"),
-        TokenKind::Delimiter => format!("Delimiter({text:?})"),
-        TokenKind::Macro => format!("Macro({text:?})"),
-        TokenKind::Other => format!("Other({text:?})"),
-        other => format!("{other:?}({text:?})"),
-    }
-}
+use common::show;
+use nclex::dialect::Dialect;
+use nclex::lex::{DiagnosticCode, Severity, Token, tokens};
 
 /// The tokens and diagnostic codes of `line` in `dialect`.
 fn lex_in(dialect: &Dialect, line: &str) -> (Vec<String>, Vec<&'static str>) {

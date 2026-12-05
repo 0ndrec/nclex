@@ -1,0 +1,13 @@
+  1 LF  | Word(O,99,"O0099") Space(" ") Comment("(BROKEN ON PURPOSE - check fixture")!unclosed-comment
+  2 LF  | Word(N,10,"N10") Space(" ") Word(G,21,"G21") Space(" ") Word(G,17,"G17") Space(" ") Word(G,90,"G90")
+  3 LF  | Word(N,20,"N20") Space(" ") Word(G,41,"G41") Space(" ") Word(X,10,"X10.") Space(" ") Word(Y,10,"Y10.")
+  4 LF  | Word(N,30,"N30") Space(" ") Word(G,43,"G43") Space(" ") Word(Z,50,"Z50.")
+  5 LF  | Word(N,40,"N40") Space(" ") Word(G,1,"G01") Space(" ") Word(X,20,"X20.")
+  6 LF  | Word(N,50,"N50") Space(" ") Word(S,3000,"S3000")
+  7 LF  | Word(N,60,"N60") Space(" ") Word(G,2,"G02") Space(" ") Word(X,30,"X30.") Space(" ") Word(Y,20,"Y20.") Space(" ") Word(I,5,"I5.") Space(" ") Word(J,0,"J0.") Space(" ") Word(R,7,"R7.")
+  8 LF  | Word(N,70,"N70") Space(" ") Word(G,3,"G03") Space(" ") Word(X,40,"X40.") Space(" ") Word(Y,30,"Y30.")
+  9 LF  | Word(N,80,"N80") Space(" ") Word(G,2,"G02") Space(" ") Word(X,0,"X0") Space(" ") Word(Y,0,"Y0") Space(" ") Word(R,5,"R5.")
+ 10 LF  | Word(N,90,"N90") Space(" ") Word(G,1,"G01") Space(" ") Word(X,10,"X10.") Space(" ") Word(X,20,"X20.")
+ 11 LF  | Word(N,100,"N100") Space(" ") Word(G,77,"G77") Space(" ") Word(M,77,"M77")
+ 12 LF  | Word(N,110,"N110") Space(" ") Word(G,81,"G81") Space(" ") Word(Z,-5,"Z-5.") Space(" ") Word(R,2,"R2.") Space(" ") Word(F,100,"F100")
+ 13 LF  | Word(N,120,"N120") Space(" ") Word(G,91,"G91") Space(" ") Word(X,1,"X1.")
