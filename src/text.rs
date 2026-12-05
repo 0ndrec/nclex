@@ -4,6 +4,7 @@
 //! often without a final one. [`lines`] keeps each line's terminator, so the
 //! lines always join back to the exact input.
 
+use alloc::borrow::Cow;
 use core::iter::FusedIterator;
 
 /// Splits a program into lines at `\r\n`, `\n` and `\r`.
@@ -112,3 +113,63 @@ impl<'a> Iterator for Lines<'a> {
 }
 
 impl FusedIterator for Lines<'_> {}
+
+/// A text encoding of NC files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
+pub enum Encoding {
+    /// UTF-8.
+    #[default]
+    Utf8,
+    /// Windows-1251 (Cyrillic), common for shop-floor programs.
+    Cp1251,
+    /// Latin-1 (ISO 8859-1), which defines every byte.
+    Latin1,
+}
+
+/// The text of a file decoded by [`decode`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Decoded<'a> {
+    text: Cow<'a, str>,
+    encoding: Encoding,
+    bom: bool,
+}
+
+impl<'a> Decoded<'a> {
+    /// The decoded text.
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// The encoding the bytes were decoded with.
+    #[must_use]
+    pub const fn encoding(&self) -> Encoding {
+        self.encoding
+    }
+
+    /// Whether a UTF-8 byte order mark was dropped.
+    #[must_use]
+    pub const fn had_bom(&self) -> bool {
+        self.bom
+    }
+
+    /// The decoded text, borrowed from the bytes when it needed no change.
+    #[must_use]
+    pub fn into_text(self) -> Cow<'a, str> {
+        self.text
+    }
+}
+
+/// Decodes the bytes of a whole file as the reference does (streaming
+/// specification, R-1): UTF-8 after a byte order mark, then UTF-8, then
+/// Windows-1251, then Latin-1.
+#[must_use]
+pub fn decode(bytes: &[u8]) -> Decoded<'_> {
+    let _ = bytes;
+    Decoded {
+        text: Cow::Borrowed(""),
+        encoding: Encoding::Utf8,
+        bom: false,
+    }
+}

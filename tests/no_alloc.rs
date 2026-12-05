@@ -61,6 +61,29 @@ fn lexing_a_program_allocates_nothing() {
     // In the same test: the counter is global, so no other test may run
     // meanwhile.
     reading_a_program_allocates_nothing();
+    streaming_allocates_nothing_after_the_longest_line();
+}
+
+/// R-4.1: once its buffer holds the longest line, a reader allocates nothing.
+fn streaming_allocates_nothing_after_the_longest_line() {
+    let longest = format!("({})\r\n", "LONG ".repeat(40));
+    let text = longest + &include_str!("../corpus/macro_b.nc").repeat(20);
+    let mut reader = nclex::stream::Reader::new(
+        std::io::BufReader::with_capacity(64, text.as_bytes()),
+        Dialect::fanuc_mill(),
+    );
+    let first = reader.next_line().unwrap().unwrap().text().len();
+
+    let before = ALLOCATIONS.load(Ordering::Relaxed);
+    let mut count = first;
+    while let Some(line) = reader.next_line() {
+        let line = line.unwrap();
+        count += line.text().len() + line.tokens().count() + usize::from(line.facts().is_skipped());
+    }
+    let allocations = ALLOCATIONS.load(Ordering::Relaxed) - before;
+
+    assert!(count > text.len());
+    assert_eq!(allocations, 0);
 }
 
 fn reading_a_program_allocates_nothing() {
