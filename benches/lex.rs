@@ -107,6 +107,30 @@ fn benches(c: &mut Criterion) {
     });
     group.finish();
 
+    // One block replaced by a longer one and back: the cost of an edit is
+    // lexing the block plus moving what follows it.
+    let mut group = c.benchmark_group("edit");
+    group.throughput(Throughput::Elements(2));
+    let mut editable = built.clone();
+    for (name, line) in [
+        ("first_block_of_100k", 3),
+        ("middle_block_of_100k", 50_000),
+        ("last_block_of_100k", built.line_count() - 3),
+    ] {
+        let original = editable
+            .line(line)
+            .map(|line| line.text().to_owned())
+            .unwrap_or_default();
+        group.bench_function(name, |b| {
+            b.iter(|| {
+                let a = editable.replace_lines(line..line + 1, "N1 G00 X0. Y0. Z50.\r\n");
+                let b = editable.replace_lines(line..line + 1, &original);
+                black_box((a, b))
+            });
+        });
+    }
+    group.finish();
+
     let mut group = c.benchmark_group("number");
     group.throughput(Throughput::Elements(1));
     group.bench_function("parse_decimal", |b| {

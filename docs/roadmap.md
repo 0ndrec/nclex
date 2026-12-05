@@ -50,7 +50,7 @@ Whole programs in one buffer, queried without per-line objects.
 - [x] `Program`: source buffer + line index + columnar token storage
 - [x] Line classification: kind (header, motion, prep, M-code, other, blank,
       comment), block number, block-skip level
-- [ ] Edits by line range (for editors) that relex only the changed lines
+- [x] Edits by line range (for editors) that relex only the changed lines
 - [ ] Streaming reader over `BufRead` for constant-memory passes
 - [ ] Queries: literal and address/value search, tool changes, motion-mode changes,
       block-number lookup

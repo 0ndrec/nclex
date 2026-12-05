@@ -20,6 +20,14 @@ fn programs() -> impl Strategy<Value = String> {
     ]
 }
 
+/// Texts to insert: short runs dense in terminators, or any program text.
+fn inserts() -> impl Strategy<Value = String> {
+    prop_oneof![
+        2 => "[\\r\\nX1 (;]{0,6}",
+        1 => programs(),
+    ]
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(1000))]
 
@@ -59,15 +67,22 @@ proptest! {
     fn edits_agree_with_a_fresh_build(
         text in programs(),
         dialect in dialects(),
-        edits in prop::collection::vec((any::<prop::sample::Index>(), any::<prop::sample::Index>(), programs()), 1..6),
+        edits in prop::collection::vec(
+            (any::<prop::sample::Index>(), any::<prop::sample::Index>(), any::<bool>(), inserts()),
+            1..6,
+        ),
     ) {
         let mut program = Program::new(text.as_str(), dialect.clone()).unwrap();
         let mut expected = text;
-        for (a, b, insert) in edits {
+        for (a, b, at_line_start, insert) in edits {
             let boundaries: Vec<usize> =
                 (0..=expected.len()).filter(|&i| expected.is_char_boundary(i)).collect();
             let (a, b) = (*a.get(&boundaries), *b.get(&boundaries));
-            let range = a.min(b)..a.max(b);
+            let mut range = a.min(b)..a.max(b);
+            // Edits at line starts are where terminators join and split.
+            if at_line_start {
+                range.start = program.line_at(range.start).unwrap().start();
+            }
             let before: Vec<String> = program.lines().map(|line| line.text().to_owned()).collect();
 
             let change = program.replace(range.clone(), &insert).unwrap();

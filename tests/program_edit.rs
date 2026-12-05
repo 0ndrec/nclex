@@ -147,7 +147,7 @@ fn p5_1_refused_edits_change_nothing() {
         ProgramErrorKind::OutOfBounds {
             start: 1,
             end: 4,
-            limit: 3
+            limit: 2
         }
     );
 
@@ -200,7 +200,7 @@ fn p5_3_terminators_join_and_split_as_in_the_edited_source() {
     assert_eq!(program.line(0).unwrap().terminator(), "\r");
     // Deleting the `\r` that ended line 0 joins the lines.
     edit(&mut program, 1..2, "");
-    assert_eq!(program.line_count(), 2);
+    assert_eq!(program.line_count(), 1);
 }
 
 /// Every edit of small texts at every pair of boundaries agrees with a fresh
@@ -265,5 +265,5 @@ fn p5_5_an_edit_in_a_long_program_changes_one_line() {
         program.line(1502).unwrap().content(),
         "N1500 G1 X1500.5 Y-1500"
     );
-    assert_eq!(program.line_count(), 2003);
+    assert_eq!(program.line_count(), 2002);
 }

@@ -24,14 +24,21 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   (program store specification). Memory is exact: the source, 8 bytes per line,
   8 per token and 8 more per word. Sources over 4 GiB are refused with
   `ProgramErrorKind::TooLarge`.
+- `Program::replace` and `Program::replace_lines`: edit a program by byte or
+  line range; only the lines the edit touches are lexed again, and the returned
+  `Change` names the old and new lines (program specification, section 5).
+  Refused edits (`OutOfBounds`, `NotCharBoundary`, `TooLarge`) change nothing.
+  `Program::shrink_to_fit` gives back the spare capacity edits leave.
 
 ### Performance
 
 - Lexing with line facts: 21 ms for the 100 000-block program, about
   170 MiB/s; lexing alone is unchanged at about 210 MiB/s.
-- Building a `Program` from the 100 000-block program: 25 ms, about 145 MiB/s,
-  holding 12.0 MB besides the 3.7 MB source; reading all its tokens back: 6.6 ms,
-  about 540 MiB/s; the facts of all its lines: 9.2 ms, about 390 MiB/s.
+- Building a `Program` from the 100 000-block program: 22 ms, about 165 MiB/s,
+  holding 12.0 MB besides the 3.7 MB source; reading all its tokens back: 3.6 ms,
+  about 990 MiB/s; the facts of all its lines: 6.8 ms, about 525 MiB/s.
+- Replacing one block of that program: 1.2 µs at the end, 170 µs in the middle,
+  350 µs at the start (the rest of the program is moved, not lexed again).
 
 ## [0.1.0] - 2026-12-05
 
