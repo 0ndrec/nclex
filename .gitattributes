@@ -3,3 +3,4 @@
 # NC programs are test data: keep their bytes, line endings included.
 *.nc -text
 /corpus/** -text
+tests/differential/reference.jsonl linguist-generated=true

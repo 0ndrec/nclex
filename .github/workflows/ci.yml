@@ -78,6 +78,17 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo doc --workspace --all-features --no-deps --locked
 
+  differential:
+    name: Differential reference (nctab)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+      - name: Regenerate the reference with the pinned nctab release
+        run: uv run --no-project --with nctab==0.2.1 python -I tests/differential/generate.py
+      - name: The committed reference is current
+        run: git diff --exit-code tests/differential/reference.jsonl
+
   deny:
     name: Dependencies (cargo-deny)
     runs-on: ubuntu-latest
