@@ -1,0 +1,143 @@
+name: Release
+
+# Publishes a tagged version to crates.io with trusted publishing (no API token
+# in the repository) and creates the GitHub release from the changelog.
+# See docs/releasing.md. The crates.io trusted publisher names this file
+# (release.yml) and the `release` environment: renaming either breaks publishing.
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # crates.io asks API clients to identify themselves.
+  USER_AGENT: nclex-release (https://github.com/${{ github.repository }})
+
+jobs:
+  verify:
+    name: Verify the release commit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read # to find the fuzzing run
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      published: ${{ steps.published.outputs.published }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: The tag matches the version in Cargo.toml
+        id: version
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 --locked \
+            | jq -r '.packages[] | select(.name == "nclex") | .version')
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match Cargo.toml version $version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: The tagged commit is on main
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME ($GITHUB_SHA) is not on main"
+            exit 1
+          fi
+
+      - name: The changelog has an entry for the version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          awk -v v="$VERSION" -f .github/changelog-entry.awk CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::CHANGELOG.md has no entry under '## [$VERSION]'"
+            exit 1
+          fi
+
+      - name: The release commit was fuzzed for at least an hour
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          longest=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/fuzz.yml/runs?head_sha=$GITHUB_SHA&status=success" \
+            --jq '[.workflow_runs[].display_title | capture("for (?<m>[0-9]+) min") | .m | tonumber] | max // 0')
+          if (( longest < 60 )); then
+            echo "::error::no successful fuzzing run of 60 minutes or more on $GITHUB_SHA (longest: $longest); run the Fuzz workflow on main first"
+            exit 1
+          fi
+          echo "Fuzzed for $longest minutes."
+
+      - run: cargo test --all-features --locked
+        env:
+          PROPTEST_RNG_SEED: "6983"
+
+      - name: Is the version already on crates.io?
+        id: published
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          status=$(curl -sS -o /dev/null -w '%{http_code}' -A "$USER_AGENT" \
+            "https://crates.io/api/v1/crates/nclex/$VERSION")
+          case "$status" in
+            200) echo "published=true" >> "$GITHUB_OUTPUT"
+                 echo "::notice::nclex $VERSION is already on crates.io; publishing is skipped" ;;
+            404) echo "published=false" >> "$GITHUB_OUTPUT" ;;
+            *)   echo "::error::crates.io answered $status"; exit 1 ;;
+          esac
+
+      - name: The package builds from the .crate file alone
+        if: steps.published.outputs.published == 'false'
+        run: cargo publish --dry-run --locked
+
+  publish:
+    name: Publish to crates.io
+    needs: verify
+    if: needs.verify.outputs.published == 'false'
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      id-token: write # trusted publishing (OIDC)
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: rust-lang/crates-io-auth-action@v1
+        id: auth
+      - run: cargo publish --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+
+  github-release:
+    name: GitHub release
+    needs: [verify, publish]
+    # Also when the version was published by hand (the first release).
+    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.publish.result != 'failure' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - name: Create the release from the changelog entry
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          awk -v v="$VERSION" -f .github/changelog-entry.awk CHANGELOG.md > notes.md
+          {
+            echo
+            echo "**crates.io:** https://crates.io/crates/nclex/$VERSION"
+            echo "**Documentation:** https://docs.rs/nclex/$VERSION"
+          } >> notes.md
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "nclex $VERSION" --notes-file notes.md

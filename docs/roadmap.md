@@ -39,6 +39,9 @@ or a whole text.
 - [x] Differential test against the nctab reference tokeniser (G5)
 - [x] Fuzz target for losslessness and panics (G1, G2)
 - [x] Criterion benchmark; throughput and memory measured and recorded (G6)
+- [x] Release workflow with trusted publishing, and an hour-long fuzzing run that
+      gates every release ([releasing](releasing.md))
+- [ ] 0.1.0 published on crates.io; trusted publishing configured for later versions
 
 ## M2 — Program store → 0.2.0
 
