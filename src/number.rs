@@ -13,6 +13,39 @@ use core::str::FromStr;
 /// [`Decimal`] holds.
 pub const MAX_DIGITS: u8 = 18;
 
+/// Mantissas are below this in magnitude: 18 digits.
+const LIMIT: i64 = 1_000_000_000_000_000_000;
+
+/// `10^scale`; `scale` is at most [`MAX_DIGITS`], so it fits.
+fn pow10(scale: u8) -> i64 {
+    10_i64.pow(u32::from(scale))
+}
+
+/// A small text buffer on the stack, enough for any printed [`Decimal`] (at most 21 bytes).
+#[derive(Default)]
+struct StackText {
+    bytes: [u8; 32],
+    len: usize,
+}
+
+impl StackText {
+    fn as_str(&self) -> Option<&str> {
+        core::str::from_utf8(self.bytes.get(..self.len)?).ok()
+    }
+}
+
+impl fmt::Write for StackText {
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        let end = self.len + s.len();
+        self.bytes
+            .get_mut(self.len..end)
+            .ok_or(fmt::Error)?
+            .copy_from_slice(s.as_bytes());
+        self.len = end;
+        Ok(())
+    }
+}
+
 /// An exact decimal number: `mantissa × 10^-scale`.
 ///
 /// The scale is the number of fraction digits as written, so `10.500` has
@@ -51,8 +84,10 @@ impl Decimal {
     /// ```
     #[must_use]
     pub const fn new(mantissa: i64, scale: u8) -> Option<Self> {
-        let _ = (mantissa, scale);
-        None
+        if scale > MAX_DIGITS || mantissa <= -LIMIT || mantissa >= LIMIT {
+            return None;
+        }
+        Some(Self { mantissa, scale })
     }
 
     /// The digits of the value as an integer, sign included.
@@ -76,8 +111,8 @@ impl Decimal {
     /// # Ok::<(), nclex::number::ParseDecimalError>(())
     /// ```
     #[must_use]
-    pub const fn is_integer(self) -> bool {
-        false
+    pub fn is_integer(self) -> bool {
+        self.mantissa % pow10(self.scale) == 0
     }
 
     /// The value as an integer, or `None` if it has a fractional part.
@@ -90,8 +125,9 @@ impl Decimal {
     /// # Ok::<(), nclex::number::ParseDecimalError>(())
     /// ```
     #[must_use]
-    pub const fn to_i64(self) -> Option<i64> {
-        None
+    pub fn to_i64(self) -> Option<i64> {
+        let unit = pow10(self.scale);
+        (self.mantissa % unit == 0).then(|| self.mantissa / unit)
     }
 
     /// The nearest `f64`, for geometry and display. Not exact.
@@ -104,7 +140,14 @@ impl Decimal {
     /// ```
     #[must_use]
     pub fn to_f64(self) -> f64 {
-        0.0
+        // Through the decimal text, so the result is correctly rounded; the text
+        // is at most 21 bytes and stays on the stack.
+        let mut text = StackText::default();
+        let parsed = fmt::write(&mut text, format_args!("{self}"))
+            .ok()
+            .and_then(|()| text.as_str())
+            .and_then(|s| s.parse().ok());
+        parsed.unwrap_or(f64::NAN)
     }
 }
 
@@ -114,10 +157,36 @@ impl FromStr for Decimal {
     /// Parses `[+|-](digits[.[digits]] | .digits)` in ASCII, with nothing before
     /// or after.
     fn from_str(text: &str) -> Result<Self, Self::Err> {
-        let _ = text;
-        Err(ParseDecimalError {
-            kind: DecimalErrorKind::Invalid,
-        })
+        let error = |kind| Err(ParseDecimalError { kind });
+        let bytes = text.as_bytes();
+        let (negative, unsigned) = match bytes.split_first() {
+            Some((b'-', rest)) => (true, rest),
+            Some((b'+', rest)) => (false, rest),
+            _ => (false, bytes),
+        };
+        let mut halves = unsigned.splitn(2, |&b| b == b'.');
+        let integer = halves.next().unwrap_or_default();
+        let fraction = halves.next().unwrap_or_default();
+        let all_digits = |part: &[u8]| part.iter().all(u8::is_ascii_digit);
+        if integer.len() + fraction.len() == 0 || !all_digits(integer) || !all_digits(fraction) {
+            return error(DecimalErrorKind::Invalid);
+        }
+        let Ok(scale) = u8::try_from(fraction.len()) else {
+            return error(DecimalErrorKind::OutOfRange);
+        };
+        // Below LIMIT before each step, so `× 10 + 9` stays below 10^19 < u64::MAX.
+        let mut magnitude: u64 = 0;
+        for &digit in integer.iter().chain(fraction) {
+            magnitude = magnitude * 10 + u64::from(digit - b'0');
+            if magnitude >= LIMIT.unsigned_abs() {
+                return error(DecimalErrorKind::OutOfRange);
+            }
+        }
+        let Ok(magnitude) = i64::try_from(magnitude) else {
+            return error(DecimalErrorKind::OutOfRange);
+        };
+        let mantissa = if negative { -magnitude } else { magnitude };
+        Self::new(mantissa, scale).map_or_else(|| error(DecimalErrorKind::OutOfRange), Ok)
     }
 }
 
@@ -137,20 +206,36 @@ impl PartialOrd for Decimal {
 
 impl Ord for Decimal {
     fn cmp(&self, other: &Self) -> Ordering {
-        let _ = other;
-        Ordering::Equal
+        // Bring both to the larger scale; |mantissa| < 10^18 and the factor is at
+        // most 10^18, so the products fit in i128.
+        let scale = self.scale.max(other.scale);
+        let widen = |v: &Self| i128::from(v.mantissa) * 10_i128.pow(u32::from(scale - v.scale));
+        widen(self).cmp(&widen(other))
     }
 }
 
 impl Hash for Decimal {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        self.mantissa.hash(state);
+        // Equal values hash equally: drop trailing fraction zeros first.
+        let (mut mantissa, mut scale) = (self.mantissa, self.scale);
+        while scale > 0 && mantissa % 10 == 0 {
+            mantissa /= 10;
+            scale -= 1;
+        }
+        (mantissa, scale).hash(state);
     }
 }
 
 impl fmt::Display for Decimal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.mantissa)
+        let sign = if self.mantissa < 0 { "-" } else { "" };
+        let magnitude = self.mantissa.unsigned_abs();
+        if self.scale == 0 {
+            return write!(f, "{sign}{magnitude}");
+        }
+        let unit = 10_u64.pow(u32::from(self.scale));
+        let width = usize::from(self.scale);
+        write!(f, "{sign}{}.{:0width$}", magnitude / unit, magnitude % unit)
     }
 }
 

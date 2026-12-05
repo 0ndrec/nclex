@@ -35,7 +35,9 @@ fn l_5_1_parses_every_written_form() {
 
 #[test]
 fn rejects_text_that_is_not_a_number() {
-    for text in ["", "+", "-", ".", "+.", "1.2.3", " 1", "1 ", "1e5", "x", "--1", "\u{0661}"] {
+    for text in [
+        "", "+", "-", ".", "+.", "1.2.3", " 1", "1 ", "1e5", "x", "--1", "\u{0661}",
+    ] {
         let error = text.parse::<Decimal>().unwrap_err();
         assert_eq!(error.kind(), DecimalErrorKind::Invalid, "{text:?}");
     }
@@ -71,7 +73,10 @@ fn displays_canonical_digits_with_the_written_scale() {
     assert_eq!(d("2.").to_string(), "2");
     assert_eq!(d(".05").to_string(), "0.05");
     assert_eq!(d("-1.5").to_string(), "-1.5");
-    assert_eq!(d("-0.000000000000000001").to_string(), "-0.000000000000000001");
+    assert_eq!(
+        d("-0.000000000000000001").to_string(),
+        "-0.000000000000000001"
+    );
     assert_eq!(d("-999999999999999999").to_string(), "-999999999999999999");
 }
 
@@ -97,7 +102,10 @@ fn equal_values_hash_equally() {
 #[test]
 fn constructs_from_parts() {
     assert_eq!(Decimal::new(105, 1), Some(d("10.5")));
-    assert_eq!(Decimal::new(-5, 18).map(|v| v.to_string()).as_deref(), Some("-0.000000000000000005"));
+    assert_eq!(
+        Decimal::new(-5, 18).map(|v| v.to_string()).as_deref(),
+        Some("-0.000000000000000005")
+    );
     assert_eq!(Decimal::new(1, 19), None);
     assert_eq!(Decimal::new(1_000_000_000_000_000_000, 0), None);
     assert_eq!(Decimal::new(-1_000_000_000_000_000_000, 0), None);
