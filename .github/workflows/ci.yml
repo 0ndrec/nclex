@@ -102,8 +102,9 @@ jobs:
         with:
           tool: cargo-fuzz
       # The first directory collects new inputs; `corpus/` only seeds them.
+      # The prebuilt cargo-fuzz is a musl binary; build for the runner's target.
       - run: >-
-          cargo fuzz run lex fuzz/corpus/lex corpus
+          cargo fuzz run --target x86_64-unknown-linux-gnu lex fuzz/corpus/lex corpus
           -- -max_total_time=60 -dict=fuzz/nc.dict
       - name: Keep the failing input
         if: failure()
