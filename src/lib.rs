@@ -44,6 +44,7 @@
 //! [goals]: https://github.com/0ndrec/nclex/blob/main/docs/goals.md
 //! [roadmap]: https://github.com/0ndrec/nclex/blob/main/docs/roadmap.md
 //! [lexical specification]: https://github.com/0ndrec/nclex/blob/main/docs/spec/lexical.md
+#![forbid(unsafe_code)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 extern crate alloc;
