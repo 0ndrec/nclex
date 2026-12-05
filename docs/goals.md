@@ -1,0 +1,102 @@
+# Goals
+
+nclex is a library for programs that read, check, transform and compare CNC
+programs. Each goal below is a promise with a way to check it; a goal without a
+check is a wish, and does not belong here.
+
+## G1 — Lossless
+
+Concatenating the text of every token, line by line with each line's terminator,
+reproduces the input exactly.
+
+- **Check:** property test over generated programs and the corpus
+  (`tokens → text == input`); fuzz target asserting the same on arbitrary input.
+- **Applies to:** every input, including malformed programs, mixed line endings
+  and a last line without a terminator.
+
+## G2 — Total and panic-free
+
+Every input produces a result. Problems are reported as diagnostics with a stable
+code and a byte span; the lexer never returns an error for program content and
+never panics.
+
+- **Check:** fuzzing (CI smoke run on every PR; 24 h without findings before each
+  minor release from 1.0); `#![forbid(unsafe_code)]` unless a measured need is
+  documented in the architecture notes.
+
+## G3 — Exact numbers
+
+Numeric values are fixed-point decimals (integer mantissa and decimal scale) that
+keep the written form: leading zeros, sign, trailing point and trailing zeros.
+No floating point is used to store or compare program values.
+
+- **Check:** unit and property tests that parse → format round-trips for every
+  numeric form in the [lexical specification](spec/lexical.md); values that do not
+  fit the fixed-point range are kept as text and reported, never rounded silently.
+
+## G4 — Dialects are data
+
+Everything the lexer needs to know about a controller comes from a `Dialect`
+value: comment styles, block-number address, block-skip mark, program delimiters,
+axis letters and the code dictionary. Built-in dialects cover at least the five
+profiles nctab ships (`fanuc-mill`, `fanuc-turn`, `haas-mill`, `siemens-iso`,
+`generic-iso`); user dialects load from TOML.
+
+- **Check:** a test per built-in dialect against its corpus programs; a TOML
+  round-trip test for the dialect schema.
+
+## G5 — Agreement with the reference
+
+On the shared corpus and on generated lines, nclex produces the same tokens, token
+kinds, line kinds, block numbers and diagnostic codes as the nctab Python reference
+tokeniser, except where the [lexical specification](spec/lexical.md) records a
+deliberate difference.
+
+- **Check:** a differential test job in CI that runs both implementations over the
+  corpus and over generated input.
+
+## G6 — Fast and compact
+
+The design targets below are validated, and then enforced, by benchmarks; until a
+milestone has measured them they are targets, not claims.
+
+| Measure | Target |
+|---|---|
+| Lexing throughput, one core, reference corpus | ≥ 200 MB/s |
+| Indexed program memory | ≤ source size + 8 B per line + 24 B per token |
+| Allocations while lexing | O(1) per program, none per token |
+| Benchmark regression gate | > 10 % slower on any tracked benchmark fails CI review |
+
+- **Check:** criterion benchmarks in `benches/`, run on every PR that touches the
+  lexer; results recorded in the PR description.
+
+## G7 — A dependable public API
+
+- Every public item is documented, and every public type or function has an
+  example that runs as a doctest.
+- Semantic versioning, checked with `cargo semver-checks` before every release.
+- Enums and structs that may grow are `#[non_exhaustive]`.
+- MSRV is declared in `Cargo.toml` and tested in CI.
+- **Check:** `missing_docs` is denied; CI builds docs with warnings as errors.
+
+## G8 — Lean dependencies
+
+The lexer and program store need no runtime dependencies. Optional integrations
+(`serde`, parallel passes) sit behind cargo features that are off by default.
+
+- **Check:** `cargo tree -e normal --no-default-features` lists only nclex;
+  `cargo deny` checks licences, advisories and duplicate versions.
+
+## Non-goals
+
+These are out of scope for the 0.x series. Reopening one needs an issue that
+explains the use case.
+
+- **Executing macro programs.** Fanuc Custom Macro B and similar are lexed and
+  kept intact, but not evaluated.
+- **Machine kinematics, acceleration and cycle-time prediction.** Path geometry is
+  measured; how a machine moves along it is not modelled.
+- **3D-printer firmware dialects** (Marlin, Klipper, RepRap). Nothing prevents a
+  dialect description for them later, but they are not designed for or tested.
+- **Generating programs from geometry** (CAM) and **talking to controllers** (DNC).
+- **Rejecting programs.** nclex reports; deciding what is fatal is the caller's job.

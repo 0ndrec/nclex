@@ -1,0 +1,62 @@
+# Testing
+
+nclex is developed test-first. A behaviour exists when a test demands it; code
+that no test requires is removed.
+
+## The cycle
+
+1. **Specify.** If the change affects lexing or any other documented behaviour,
+   update the relevant document first ([lexical specification](spec/lexical.md),
+   [goals](goals.md)). New behaviour gets a rule identifier and test vectors.
+2. **Red.** Write the test and run it. It must fail, and fail for the expected
+   reason (an assertion, not a compile error in unrelated code). Commit it.
+3. **Green.** Write the least code that makes it pass. Commit.
+4. **Refactor.** Improve the code with all tests green. Commit.
+
+A pull request shows this history: the failing test lands in a commit before the
+code that satisfies it. Reviewers check out that commit to see it fail. Squashing
+on merge is fine; the history is for review.
+
+Bug fixes follow the same cycle: the first commit is a regression test that
+reproduces the bug.
+
+## Kinds of tests
+
+| Kind | Where | What it proves |
+|---|---|---|
+| Unit | `#[cfg(test)] mod tests` next to the code | Internal pieces behave as intended |
+| Specification | `tests/spec_*.rs` | Each `L-…` rule and `V…` vector of the specification, one test per rule, named after it (`l_4_3_unclosed_comment`) |
+| Doc | `///` examples on public items | The documented API works as shown |
+| Property | `tests/prop_*.rs` (proptest) | Invariants over generated input: losslessness (G1), totality (G2), value round-trip (G3) |
+| Snapshot | `tests/corpus.rs` (insta) | Token dumps of every corpus program stay as reviewed |
+| Differential | `tests/differential/` + CI job | Same tokens and diagnostics as the nctab reference (G5) |
+| Fuzz | `fuzz/` (cargo-fuzz) | No panics and losslessness on arbitrary bytes |
+| Benchmark | `benches/` (criterion) | Throughput and memory targets (G6); not pass/fail in CI, reported in PRs |
+
+## Corpus
+
+`corpus/` holds real-world-shaped NC programs, each with a short note on where its
+shape comes from. Programs from nctab's test suite are imported first. Proprietary
+programs are never committed; reduce a failing program to a minimal reproduction.
+
+Corpus files are kept byte-exact: `.gitattributes` disables line-ending conversion
+for them.
+
+## Running
+
+```bash
+cargo test --all-features          # unit, specification, doc, property, snapshot
+cargo insta review                 # inspect changed snapshots
+cargo +nightly fuzz run lex -- -max_total_time=60
+cargo bench
+```
+
+## Rules
+
+- Tests are deterministic: property tests use a fixed seed in CI and print the
+  failing case; no test depends on time, locale or the file system outside
+  `corpus/`.
+- A snapshot change is reviewed like code; never accept snapshots blindly.
+- Coverage is measured (`cargo llvm-cov`) and reported in CI. It is a guide, not a
+  gate: a missing test for a specification rule is a review finding regardless of
+  the percentage.

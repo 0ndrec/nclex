@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.rs diff=rust
+# NC programs are test data: keep their bytes, line endings included.
+*.nc -text
+/corpus/** -text

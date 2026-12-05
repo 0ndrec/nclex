@@ -1,0 +1,187 @@
+# Lexical specification
+
+Status: **normative for M1**. Tests are written from this document: every rule has
+an identifier (`L-…`) and every example is a test vector. A change in behaviour
+changes this document first, in the same pull request as the failing test.
+
+The behaviour matches the tokeniser of [nctab](https://github.com/0ndrec/nctab)
+(`nctab.core.parse._tokenize_slow`), which is the reference for differential tests,
+except where a rule is marked **Deviation**.
+
+## 1. Programs and lines
+
+**L-1.1 Line terminators.** A program is split into lines at `\r\n`, `\n` and `\r`,
+tried in that order at each position. Each line keeps its terminator; the last line
+has an empty terminator when the text does not end with one.
+
+**L-1.2 Empty input.** The empty program has exactly one line: empty content, empty
+terminator. Text ending in a terminator has no extra empty line after it.
+
+**L-1.3 Round-trip.** For every input, concatenating each line's content and
+terminator gives the input back (goal G1).
+
+| Input | Lines (content, terminator) |
+|---|---|
+| `""` | `("", "")` |
+| `"a"` | `("a", "")` |
+| `"a\n"` | `("a", "\n")` |
+| `"a\r\nb\r"` | `("a", "\r\n")`, `("b", "\r")` |
+| `"\n\n"` | `("", "\n")`, `("", "\n")` |
+
+## 2. Character classes
+
+**L-2.1 Whitespace** is space (U+0020), tab (U+0009), vertical tab (U+000B) and
+form feed (U+000C).
+**Deviation:** the reference uses Python `str.isspace`, which also accepts other
+Unicode spaces. nclex is defined over ASCII; the reference will be aligned.
+
+**L-2.2 Letters** are ASCII `A–Z` and `a–z`. **Digits** are ASCII `0–9`.
+**Deviation:** the reference accepts any Unicode letter or digit (`str.isalpha`,
+`str.isdigit`). A non-ASCII character is `unexpected-char` in nclex (L-4.10).
+
+## 3. Dialect inputs
+
+The lexer reads these fields of the dialect:
+
+| Field | Meaning | Built-in value |
+|---|---|---|
+| `paren_comments` | `( … )` is a comment | all except `siemens-iso` |
+| `semicolon_comments` | `;` starts a comment to end of line | all |
+| `skip_mark` | block-skip character | `/` |
+| `program_delimiters` | characters that delimit the program | `%` |
+| `block_address` | address of block numbers | `N` |
+
+## 4. Tokens of a line
+
+A line's content is split, left to right, into tokens. At each position the first
+matching rule below wins. Every character belongs to exactly one token.
+
+Token kinds: `Word`, `Space`, `Comment`, `Skip`, `Delimiter`, `Macro`, `Other`.
+
+A line has **content** once any token other than `Space` or `Skip` has been produced.
+
+**L-4.1 Space.** A maximal run of whitespace is one `Space` token.
+
+**L-4.2 Semicolon comment.** With `semicolon_comments`, `;` starts a `Comment` that
+runs to the end of the line, including any `(` or `)` inside it.
+
+**L-4.3 Parenthesis comment.** With `paren_comments`, `(` starts a `Comment` that ends
+at the first following `)`, inclusive. Comments do not nest. If there is no `)`, the
+comment runs to the end of the line and the diagnostic `unclosed-comment` is reported.
+
+**L-4.4 Block skip.** Before the line has content, `skip_mark` followed by at most one
+digit is a `Skip` token (`/`, `/3`). After content, `skip_mark` is not special.
+
+**L-4.5 Delimiter.** A character in `program_delimiters` is a one-character
+`Delimiter` token.
+
+**L-4.6 Macro variable statement.** `#` followed by digits or `[` starts a `Macro`
+token. The variable is `#` + digits, or `#[` … the matching `]` (brackets nest; an
+unclosed bracket extends to the end of the line). If whitespace and then `=` follow,
+the token extends over the right-hand side: up to the start of a comment allowed by
+the dialect or the end of the line, skipping over bracketed groups; trailing
+whitespace is left to a following `Space` token.
+`#` not followed by a digit or `[` is an `Other` token with diagnostic `bad-macro`.
+
+**L-4.7 Macro keyword statement.** A keyword `IF`, `WHILE`, `GOTO`, `GO TO` (any
+whitespace between), `DO`, `END`, `THEN` or `ELSE`, matched case-insensitively and
+followed by a digit, `[`, whitespace, `#` or the end of the line, starts a `Macro`
+token that runs like a right-hand side (L-4.6). This rule does not apply when the
+first letter alone forms a word (L-4.8): `D01` is a word, `DO1` is a macro.
+
+**L-4.8 Numeric word.** A letter, then optional whitespace, an optional sign `+`/`-`,
+and a number `digits[.digits]` or `.digits`, is a `Word`. Its address is the letter
+in upper case; its value is the number (sign included); its text is everything from
+the letter to the last digit or point.
+
+**L-4.9 Macro-valued word.** A letter followed by an optional sign and then `#`
+variable (L-4.6) or a bracketed expression `[` … `]` is a `Word` whose value is that
+text (not a number). An unclosed bracket extends to the end of the line.
+
+**L-4.10 Word without value.** A run of letters matching none of the above is an
+`Other` token with diagnostic `word-no-value`.
+
+**L-4.11 Anything else.** Any other single character is an `Other` token with
+diagnostic `unexpected-char`.
+
+## 5. Values
+
+**L-5.1** A numeric value is stored exactly as written: sign, integer digits,
+fraction digits and whether a decimal point was present. `X010.500`, `X10.5` and
+`X+10.50` are three different texts with numerically equal values.
+
+**L-5.2** Values with more than 18 significant digits do not fit the fixed-point
+type; such a word keeps its text, has no numeric value, and gets the diagnostic
+`number-out-of-range`. **Deviation:** the reference has no limit.
+
+## 6. Line facts
+
+**L-6.1 Block number.** The value of the first `Word` whose address is
+`block_address`, if that value is an integer (`N10`, `N2.`); otherwise none (`N1.5`).
+
+**L-6.2 Skipped.** A line is skipped when it contains a `Skip` token.
+
+**L-6.3 Line kind**, first match wins:
+
+| Kind | When |
+|---|---|
+| `blank` | no tokens other than `Space` |
+| `header` | contains a `Delimiter` |
+| `comment` | no words other than the block number, a comment, nothing `Other` or `Macro` |
+| `other` | no words other than the block number |
+| `header` | every word other than the block number has address `O` |
+| `motion` | an axis word, or a `G` word with value 0, 1, 2 or 3 |
+| `prep` | a `G` word |
+| `mcode` | an `M` word |
+| `other` | otherwise |
+
+## 7. Diagnostics
+
+| Code | Rule | Severity |
+|---|---|---|
+| `unclosed-comment` | L-4.3 | warning |
+| `bad-macro` | L-4.6 | warning |
+| `word-no-value` | L-4.10 | warning |
+| `unexpected-char` | L-4.11 | warning |
+| `number-out-of-range` | L-5.2 | warning |
+
+Codes are stable public identifiers. Every diagnostic carries the byte span of the
+token it concerns.
+
+## 8. Test vectors (dialect `fanuc-mill`)
+
+Token notation: `Word(address, value, "text")`, `Kind("text")`. These were produced
+by the reference tokeniser and are the first tests of M1.
+
+| # | Line | Tokens | Kind | Block | Diagnostics |
+|---|---|---|---|---|---|
+| V1 | `N10 G01 X-1.5 Y.5 Z 2. F300` | `Word(N,10,"N10")` `Space(" ")` `Word(G,1,"G01")` `Space` `Word(X,-1.5,"X-1.5")` `Space` `Word(Y,.5,"Y.5")` `Space` `Word(Z,2.,"Z 2.")` `Space` `Word(F,300,"F300")` | motion | 10 | — |
+| V2 | `X+.5 Y010.500` | `Word(X,+.5,"X+.5")` `Space` `Word(Y,010.500,"Y010.500")` | motion | — | — |
+| V3 | `G1X1` | `Word(G,1,"G1")` `Word(X,1,"X1")` | motion | — | — |
+| V4 | `(unclosed` | `Comment("(unclosed")` | comment | — | `unclosed-comment` |
+| V5 | `X1 ; note (x)` | `Word(X,1,"X1")` `Space` `Comment("; note (x)")` | motion | — | — |
+| V6 | `/N10 X1` | `Skip("/")` `Word(N,10,"N10")` `Space` `Word(X,1,"X1")` | motion, skipped | 10 | — |
+| V7 | `/3 X1` | `Skip("/3")` `Space` `Word(X,1,"X1")` | motion, skipped | — | — |
+| V8 | `X1 /2` | `Word(X,1,"X1")` `Space` `Other("/")` `Other("2")` | motion | — | `unexpected-char` ×2 |
+| V9 | `%` | `Delimiter("%")` | header | — | — |
+| V10 | `#100=#101+1 (c)` | `Macro("#100=#101+1")` `Space` `Comment("(c)")` | other | — | — |
+| V11 | `#` | `Other("#")` | other | — | `bad-macro` |
+| V12 | `IF[#1GT0]GOTO10` | `Macro("IF[#1GT0]GOTO10")` | other | — | — |
+| V13 | `GO TO 10` | `Macro("GO TO 10")` | other | — | — |
+| V14 | `DO1` | `Macro("DO1")` | other | — | — |
+| V15 | `D01` | `Word(D,1,"D01")` | other | — | — |
+| V16 | `X-#100` | `Word(X,"-#100","X-#100")` | motion | — | — |
+| V17 | `X[#1+2]` | `Word(X,"[#1+2]","X[#1+2]")` | motion | — | — |
+| V18 | `ABC` | `Other("ABC")` | other | — | `word-no-value` |
+| V19 | `N1.5` | `Word(N,1.5,"N1.5")` | other | — | — |
+| V20 | `@` | `Other("@")` | other | — | `unexpected-char` |
+| V21 | `X1\tY2` | `Word(X,1,"X1")` `Space("\t")` `Word(Y,2,"Y2")` | motion | — | — |
+| V22 | `#1=[#2+[#3]] ;c` | `Macro("#1=[#2+[#3]]")` `Space` `Comment(";c")` | other | — | — |
+| V23 | `X[#1` | `Word(X,"[#1","X[#1")` | motion | — | — |
+
+## 9. Open questions
+
+- **Q1.** An unclosed `[` in a word (V23) produces no diagnostic in the reference.
+  Proposal: add `unclosed-bracket` in nclex and in the reference together.
+- **Q2.** Should `skip_mark` after content (V8) be a dedicated diagnostic rather than
+  `unexpected-char`? It is a common hand-editing mistake.

@@ -1,0 +1,55 @@
+[package]
+name = "nclex"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Lossless, dialect-aware lexer for CNC (G-code) programs with exact decimal values"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/0ndrec/nclex"
+documentation = "https://docs.rs/nclex"
+readme = "README.md"
+keywords = ["gcode", "cnc", "nc", "lexer", "machining"]
+categories = ["parser-implementations", "science::robotics", "text-processing"]
+# Allow-list: only what a user of the crate needs.
+include = [
+    "/src/**/*.rs",
+    "/Cargo.toml",
+    "/README.md",
+    "/CHANGELOG.md",
+    "/LICENSE-MIT",
+    "/LICENSE-APACHE",
+]
+# Removed in M1, when 0.1.0 is ready (docs/roadmap.md). Prevents an accidental
+# placeholder publication.
+publish = false
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[lints]
+workspace = true
+
+[workspace]
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "deny"
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(docsrs)"] }
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+# Program input must never cause a panic (goal G2).
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"
+unreachable = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
