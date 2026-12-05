@@ -3,7 +3,7 @@
 
 use core::fmt;
 
-use super::Token;
+use super::{Token, TokenKind, Value};
 use crate::dialect::Dialect;
 
 /// What a line is, judged from its tokens (L-6.3).
@@ -94,11 +94,48 @@ impl LineFacts {
     /// lexes the line itself.
     #[must_use]
     pub fn of<'a>(tokens: impl IntoIterator<Item = Token<'a>>, dialect: &Dialect) -> Self {
-        let _ = (tokens.into_iter(), dialect);
+        let block_address = dialect.block_address();
+        let mut seen = Seen::default();
+        let mut block_number = None;
+        let mut skip = None;
+        for token in tokens {
+            match token.kind() {
+                TokenKind::Space => continue,
+                TokenKind::Word { address, value } if address == block_address => {
+                    if !seen.block_word {
+                        seen.block_word = true;
+                        block_number = integer(value);
+                    }
+                }
+                TokenKind::Word { address, value } => {
+                    seen.word = true;
+                    seen.only_o &= address == 'O';
+                    if dialect.is_axis(address) {
+                        seen.motion = true;
+                    } else if address == 'G' {
+                        seen.g = true;
+                        seen.motion |= integer(value).is_some_and(|g| (0..=3).contains(&g));
+                    } else if address == 'M' {
+                        seen.m = true;
+                    }
+                }
+                TokenKind::Comment => seen.comment = true,
+                TokenKind::Skip => {
+                    if skip.is_none() {
+                        skip = Some(BlockSkip {
+                            level: skip_level(token.text()),
+                        });
+                    }
+                }
+                TokenKind::Delimiter => seen.delimiter = true,
+                _ => seen.other = true,
+            }
+            seen.anything = true;
+        }
         Self {
-            kind: LineKind::Other,
-            block_number: None,
-            skip: None,
+            kind: seen.kind(),
+            block_number,
+            skip,
         }
     }
 
@@ -126,4 +163,93 @@ impl LineFacts {
     pub const fn is_skipped(self) -> bool {
         self.skip.is_some()
     }
+}
+
+/// What one pass over a line's tokens has seen (L-6.3).
+#[derive(Clone, Copy)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "one flag per condition of the kind table"
+)]
+struct Seen {
+    /// A token other than `Space`.
+    anything: bool,
+    /// A block-number word.
+    block_word: bool,
+    /// A word other than a block-number word.
+    word: bool,
+    /// Every such word has address `O`.
+    only_o: bool,
+    /// An axis word, or `G0` to `G3`.
+    motion: bool,
+    /// A `G` word.
+    g: bool,
+    /// An `M` word.
+    m: bool,
+    /// A `Comment`.
+    comment: bool,
+    /// A `Delimiter`.
+    delimiter: bool,
+    /// An `Other` or `Macro` token.
+    other: bool,
+}
+
+impl Default for Seen {
+    fn default() -> Self {
+        Self {
+            anything: false,
+            block_word: false,
+            word: false,
+            only_o: true,
+            motion: false,
+            g: false,
+            m: false,
+            comment: false,
+            delimiter: false,
+            other: false,
+        }
+    }
+}
+
+impl Seen {
+    /// The kind table of L-6.3: the first row that matches.
+    const fn kind(self) -> LineKind {
+        if !self.anything {
+            LineKind::Blank
+        } else if self.delimiter {
+            LineKind::Header
+        } else if !self.word {
+            if self.comment && !self.other {
+                LineKind::Comment
+            } else {
+                LineKind::Other
+            }
+        } else if self.only_o {
+            LineKind::Header
+        } else if self.motion {
+            LineKind::Motion
+        } else if self.g {
+            LineKind::Prep
+        } else if self.m {
+            LineKind::MCode
+        } else {
+            LineKind::Other
+        }
+    }
+}
+
+/// The value of a word if it is a number with an integer value.
+fn integer(value: Value<'_>) -> Option<i64> {
+    match value {
+        Value::Number(number) => number.to_i64(),
+        _ => None,
+    }
+}
+
+/// The digit after the skip mark of a `Skip` token's text (L-4.4).
+fn skip_level(text: &str) -> Option<u8> {
+    text.as_bytes()
+        .get(1)
+        .filter(|b| b.is_ascii_digit())
+        .map(|b| b - b'0')
 }

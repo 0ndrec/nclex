@@ -8,6 +8,22 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 
 ## [Unreleased]
 
+### Added
+
+- `lex::facts` and `lex::LineFacts`: what a line is (`LineKind`: blank, header,
+  comment, motion, prep, mcode, other), its block number and its block skip with
+  the skip level (`BlockSkip`), in one pass over the tokens and without
+  allocation (lexical specification, section 6). The facts agree with nctab
+  0.2.1 on the 3 191 lines of the differential test.
+- `Dialect::axes`, `Dialect::is_axis` and `Dialect::with_axes`, with the axes of
+  the nctab profiles for the built-in dialects; `axes` in dialect files;
+  `DialectErrorKind::InvalidAxis`.
+
+### Performance
+
+- Lexing with line facts: 21 ms for the 100 000-block program, about
+  170 MiB/s; lexing alone is unchanged at about 210 MiB/s.
+
 ## [0.1.0] - 2026-12-05
 
 The first release: the lexer (milestone 1). Minimum supported Rust version: 1.85.

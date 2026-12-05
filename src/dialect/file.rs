@@ -29,6 +29,8 @@ pub(super) struct DialectFile {
     skip_address: String,
     #[serde(default = "default_block_number")]
     block_number: String,
+    #[serde(default = "default_axes")]
+    axes: Vec<String>,
 }
 
 fn default_comment() -> Vec<String> {
@@ -45,6 +47,10 @@ fn default_skip_address() -> String {
 
 fn default_block_number() -> String {
     "N".to_owned()
+}
+
+fn default_axes() -> Vec<String> {
+    Dialect::generic_iso().axes().map(String::from).collect()
 }
 
 /// The single character of a field that holds one.
@@ -83,6 +89,11 @@ impl TryFrom<DialectFile> for Dialect {
             .map(|text| one_char("program_delimiters", text))
             .collect::<Result<Vec<_>, _>>()?;
         let block_address = one_char("block_number", &file.block_number)?;
+        let axes = file
+            .axes
+            .iter()
+            .map(|text| one_char("axes", text))
+            .collect::<Result<Vec<_>, _>>()?;
         // Delimiters first, with no skip mark yet, so that the conflict check
         // compares with the file's skip mark rather than the default one.
         Self::new(file.id)
@@ -92,6 +103,7 @@ impl TryFrom<DialectFile> for Dialect {
             .and_then(|d| d.with_program_delimiters(program_delimiters))
             .and_then(|d| d.with_skip_mark(skip_mark))
             .and_then(|d| d.with_block_address(block_address))
+            .and_then(|d| d.with_axes(axes))
             .map_err(|error| error.to_string())
     }
 }
@@ -111,6 +123,7 @@ impl From<Dialect> for DialectFile {
             program_delimiters: dialect.program_delimiters().map(String::from).collect(),
             skip_address: dialect.skip_mark().map(String::from).unwrap_or_default(),
             block_number: dialect.block_address().into(),
+            axes: dialect.axes().map(String::from).collect(),
             id: dialect.name.into_owned(),
         }
     }
