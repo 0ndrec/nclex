@@ -1,0 +1,64 @@
+name: Fuzz
+
+# A long fuzzing run, started by hand. A release needs a successful run of at
+# least an hour on the release commit (docs/releasing.md); the release workflow
+# checks for it.
+
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: Minutes to fuzz (at most 330)
+        type: number
+        default: 60
+
+run-name: Fuzz lex for ${{ inputs.minutes }} min
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  fuzz:
+    name: Fuzz (${{ inputs.minutes }} min)
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check the duration
+        env:
+          MINUTES: ${{ inputs.minutes }}
+        run: |
+          if ! [[ "$MINUTES" =~ ^[0-9]+$ ]] || (( MINUTES < 1 || MINUTES > 330 )); then
+            echo "::error::minutes must be a whole number from 1 to 330, not '$MINUTES'"
+            exit 1
+          fi
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fuzz
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz
+      - run: mkdir -p fuzz/corpus/lex
+      - name: Fuzz
+        env:
+          MINUTES: ${{ inputs.minutes }}
+        run: >-
+          cargo fuzz run --target x86_64-unknown-linux-gnu lex fuzz/corpus/lex corpus
+          -- -max_total_time=$(( MINUTES * 60 )) -dict=fuzz/nc.dict
+      - name: Keep the failing input
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-artifacts
+          path: fuzz/artifacts
+      - name: Keep the corpus it grew
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-corpus
+          path: fuzz/corpus/lex
+          if-no-files-found: ignore

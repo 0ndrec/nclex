@@ -52,6 +52,14 @@ uv run --no-project --with nctab==0.2.1 python tests/differential/generate.py   
 cargo bench
 ```
 
+CI fuzzes every change for 60 seconds. Longer runs use the *Fuzz* workflow, started
+by hand; a release needs a passing run of at least 60 minutes on its commit
+([releasing](releasing.md)):
+
+```bash
+gh workflow run fuzz.yml --ref main -f minutes=60
+```
+
 ## Rules
 
 - Tests are deterministic: property tests use a fixed seed in CI
