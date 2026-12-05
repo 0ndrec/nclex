@@ -59,6 +59,8 @@ matching rule below wins. Every character belongs to exactly one token.
 Token kinds: `Word`, `Space`, `Comment`, `Skip`, `Delimiter`, `Macro`, `Other`.
 
 A line has **content** once any token other than `Space` or `Skip` has been produced.
+**Deviation:** the reference does not count the `Other` token of a `#` without a
+variable (L-4.6) as content (Q3).
 
 **L-4.1 Space.** A maximal run of whitespace is one `Space` token.
 
@@ -110,9 +112,16 @@ diagnostic `unexpected-char`.
 fraction digits and whether a decimal point was present. `X010.500`, `X10.5` and
 `X+10.50` are three different texts with numerically equal values.
 
-**L-5.2** Values with more than 18 significant digits do not fit the fixed-point
-type; such a word keeps its text, has no numeric value, and gets the diagnostic
-`number-out-of-range`. **Deviation:** the reference has no limit.
+**L-5.2** A value fits the fixed-point type when its digits, without leading
+zeros, number at most 18, and it has at most 18 fraction digits
+(`999999999999999999`, `0.000000000000000001`, `1.00000000000000000`). A word
+whose value does not fit keeps its text, has no numeric value, and gets the
+diagnostic `number-out-of-range`. **Deviation:** the reference has no limit.
+
+**L-5.3** Numeric values compare, and are equal, by value: `10.5 = 10.500`,
+`0 = -0`. The value prints with its written number of fraction digits and no
+leading zeros, `+` sign or trailing point: `010.500` → `10.500`, `-.5` → `-0.5`,
+`2.` → `2`.
 
 ## 6. Line facts
 
@@ -150,13 +159,15 @@ token it concerns.
 
 ## 8. Test vectors (dialect `fanuc-mill`)
 
-Token notation: `Word(address, value, "text")`, `Kind("text")`. These were produced
-by the reference tokeniser and are the first tests of M1.
+Token notation: `Word(address, value, "text")`, `Kind("text")`; numeric values are
+shown as they print (L-5.3), expression values in quotes, and `Space` stands for
+`Space(" ")`. These were produced by the reference tokeniser and are the first
+tests of M1 (`tests/spec_lexical.rs`).
 
 | # | Line | Tokens | Kind | Block | Diagnostics |
 |---|---|---|---|---|---|
-| V1 | `N10 G01 X-1.5 Y.5 Z 2. F300` | `Word(N,10,"N10")` `Space(" ")` `Word(G,1,"G01")` `Space` `Word(X,-1.5,"X-1.5")` `Space` `Word(Y,.5,"Y.5")` `Space` `Word(Z,2.,"Z 2.")` `Space` `Word(F,300,"F300")` | motion | 10 | — |
-| V2 | `X+.5 Y010.500` | `Word(X,+.5,"X+.5")` `Space` `Word(Y,010.500,"Y010.500")` | motion | — | — |
+| V1 | `N10 G01 X-1.5 Y.5 Z 2. F300` | `Word(N,10,"N10")` `Space` `Word(G,1,"G01")` `Space` `Word(X,-1.5,"X-1.5")` `Space` `Word(Y,0.5,"Y.5")` `Space` `Word(Z,2,"Z 2.")` `Space` `Word(F,300,"F300")` | motion | 10 | — |
+| V2 | `X+.5 Y010.500` | `Word(X,0.5,"X+.5")` `Space` `Word(Y,10.500,"Y010.500")` | motion | — | — |
 | V3 | `G1X1` | `Word(G,1,"G1")` `Word(X,1,"X1")` | motion | — | — |
 | V4 | `(unclosed` | `Comment("(unclosed")` | comment | — | `unclosed-comment` |
 | V5 | `X1 ; note (x)` | `Word(X,1,"X1")` `Space` `Comment("; note (x)")` | motion | — | — |
@@ -185,3 +196,6 @@ by the reference tokeniser and are the first tests of M1.
   Proposal: add `unclosed-bracket` in nclex and in the reference together.
 - **Q2.** Should `skip_mark` after content (V8) be a dedicated diagnostic rather than
   `unexpected-char`? It is a common hand-editing mistake.
+- **Q3.** In the reference, a `#` without a variable is not content, so `# /1`
+  lexes `/1` as block skip. nclex treats it as content like every other `Other`
+  token; the reference will be aligned.

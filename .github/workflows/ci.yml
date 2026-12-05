@@ -52,6 +52,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace --all-features --locked
+        env:
+          # Reproducible property tests (docs/testing.md); failures print the case.
+          PROPTEST_RNG_SEED: "6983"
       - run: cargo test --workspace --no-default-features --locked
 
   msrv:
@@ -74,6 +77,42 @@ jobs:
       - uses: dtolnay/rust-toolchain@nightly
       - uses: Swatinem/rust-cache@v2
       - run: cargo doc --workspace --all-features --no-deps --locked
+
+  differential:
+    name: Differential reference (nctab)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+      - name: Regenerate the reference with the pinned nctab release
+        run: uv run --no-project --with nctab==0.2.1 python -I tests/differential/generate.py
+      - name: The committed reference is current
+        run: git diff --exit-code tests/differential/reference.jsonl
+
+  fuzz:
+    name: Fuzz (60 s)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fuzz
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz
+      # The prebuilt cargo-fuzz is a musl binary; build for the runner's target.
+      # The first directory collects new inputs; `corpus/` only seeds them.
+      - run: mkdir -p fuzz/corpus/lex
+      - run: >-
+          cargo fuzz run --target x86_64-unknown-linux-gnu lex fuzz/corpus/lex corpus
+          -- -max_total_time=60 -dict=fuzz/nc.dict
+      - name: Keep the failing input
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-artifacts
+          path: fuzz/artifacts
 
   deny:
     name: Dependencies (cargo-deny)

@@ -1,0 +1,78 @@
+//! Lexing throughput (goal G6). Run with `cargo bench`; results are recorded in
+//! the changelog when performance changes.
+#![allow(missing_docs, reason = "criterion's macros generate the entry points")]
+
+use std::fmt::Write as _;
+use std::hint::black_box;
+
+use criterion::{Criterion, Throughput, criterion_group, criterion_main};
+use nclex::dialect::Dialect;
+use nclex::lex::tokens;
+use nclex::number::Decimal;
+use nclex::text::lines;
+
+/// A CAM-style milling program: numbered linear moves with three axes and a
+/// comment every 50 blocks, coordinates from a fixed pseudo-random sequence.
+fn cam_program(blocks: usize) -> String {
+    let mut text = String::from("%\r\nO1000 (BENCH)\r\nG90 G54 G17 G21\r\n");
+    let mut state: u64 = 6983;
+    let mut next = || {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
+        (state >> 33) % 200_000
+    };
+    for n in 1..=blocks {
+        let (x, y, z) = (next(), next(), next() % 20_000);
+        // Writing to a `String` cannot fail.
+        write!(
+            text,
+            "N{n} G01 X{}.{:03} Y-{}.{:03} Z{}.{:03}",
+            x / 1000,
+            x % 1000,
+            y / 1000,
+            y % 1000,
+            z / 1000,
+            z % 1000
+        )
+        .ok();
+        if n % 50 == 0 {
+            text.push_str(" (PASS)");
+        }
+        text.push_str("\r\n");
+    }
+    text.push_str("M30\r\n%\r\n");
+    text
+}
+
+/// Lexes every line and counts the tokens.
+fn lex_program(text: &str, dialect: &Dialect) -> usize {
+    lines(text)
+        .map(|line| tokens(line.content(), dialect).count())
+        .sum()
+}
+
+fn benches(c: &mut Criterion) {
+    let dialect = Dialect::fanuc_mill();
+    let program = cam_program(100_000);
+
+    let mut group = c.benchmark_group("lex");
+    group.throughput(Throughput::Bytes(program.len() as u64));
+    group.bench_function("cam_program_100k_blocks", |b| {
+        b.iter(|| lex_program(black_box(&program), &dialect));
+    });
+    group.bench_function("lines_only_100k_blocks", |b| {
+        b.iter(|| lines(black_box(&program)).count());
+    });
+    group.finish();
+
+    let mut group = c.benchmark_group("number");
+    group.throughput(Throughput::Elements(1));
+    group.bench_function("parse_decimal", |b| {
+        b.iter(|| black_box("-123.4567").parse::<Decimal>());
+    });
+    group.finish();
+}
+
+criterion_group!(lex, benches);
+criterion_main!(lex);

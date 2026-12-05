@@ -1,0 +1,10 @@
+  1 CRLF| Delimiter("%")
+  2 CRLF| Word(O,1,"O1") Space(" ") Comment("(MIXED ENDINGS)")
+  3 CRLF| Skip("/") Word(N,10,"N10") Space(" ") Word(G,0,"G0") Space(" ") Word(X,1,"X1.")
+  4 CR  | Skip("/2") Space(" ") Word(N,20,"n20") Space(" ") Word(G,1,"g1") Space(" ") Word(X,-0.5,"x-.5") Space(" ") Word(Y,10.500,"y+010.500")
+  5 LF  | Word(N,30,"N30") Space("\t") Word(Z,2,"Z 2.")
+  6 LF  | Word(N,40,"N40") Space(" ") Word(X,1,"X1") Space(" ") Other("/")!unexpected-char Other("3")!unexpected-char Space(" ") Comment("; skip after content")
+  7 LF  |
+  8 CRLF| Word(N,50,"N50") Space(" ") Word(X,!1234567890123456789,"X1234567890123456789")!number-out-of-range Space(" ") Other("@")!unexpected-char
+  9 CRLF| Comment("(UNCLOSED")!unclosed-comment
+ 10 --  | Word(N,60,"N60") Space(" ") Word(M,30,"M30")

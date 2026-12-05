@@ -6,9 +6,9 @@
 **A lossless, dialect-aware lexer and toolkit for CNC programs (ISO 6983 / RS-274
 "G-code"), built for tools that must handle programs of millions of lines exactly.**
 
-> **Status: pre-release.** Milestone 0 (foundations) is in progress; nothing is
-> published on crates.io yet. The API shown below is the design target and will
-> change. See the [roadmap](docs/roadmap.md).
+> **Status: pre-release.** Milestone 1 (the lexer, version 0.1.0) is in progress;
+> nothing is published on crates.io yet, and the API may still change. See the
+> [roadmap](docs/roadmap.md).
 
 ## Why
 
@@ -31,23 +31,38 @@ shared foundation:
 - **Fast by design.** Zero-copy tokens over one source buffer, compact columnar
   storage, whole-program passes with no per-token allocation.
 
-## Planned API (draft)
+## Example
 
-```rust,ignore
-use nclex::{Dialect, Program, TokenKind};
+```rust
+use nclex::dialect::Dialect;
+use nclex::lex::{tokens, TokenKind, Value};
+use nclex::text::lines;
 
+let program = "%\r\nO1000\r\nN10 G90 G54 X010.500 (start)\r\nN20 X1 @\r\n%";
 let dialect = Dialect::fanuc_mill();
-let program = Program::parse("%\nO1000\nN10 G90 G54 X10.5 (start)\n%\n", &dialect);
 
-for line in program.lines() {
-    for token in line.tokens() {
-        if let TokenKind::Word { address, value } = token.kind() {
-            println!("{address}{value} at {:?}", token.span());
+let mut x_values = Vec::new();
+let mut problems = Vec::new();
+let mut rebuilt = String::new();
+for (number, line) in lines(program).enumerate() {
+    for token in tokens(line.content(), &dialect) {
+        if let TokenKind::Word { address: 'X', value: Value::Number(x) } = token.kind() {
+            x_values.push(x.to_string());
         }
+        if let Some(problem) = token.diagnostic() {
+            problems.push(format!("line {}: {problem}", number + 1));
+        }
+        rebuilt.push_str(token.text());
     }
+    rebuilt.push_str(line.terminator());
 }
-assert_eq!(program.to_string(), "%\nO1000\nN10 G90 G54 X10.5 (start)\n%\n");
+
+assert_eq!(x_values, ["10.500", "1"]);
+assert_eq!(problems, ["line 4: 7..8: unexpected-char: unexpected character"]);
+assert_eq!(rebuilt, program); // byte for byte
 ```
+
+Whole-program storage with line kinds and queries (`Program`) follows in 0.2.0.
 
 ## Scope
 

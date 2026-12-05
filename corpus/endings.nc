@@ -1,0 +1,9 @@
+%
+O1 (MIXED ENDINGS)
+/N10 G0 X1.
+/2 n20 g1 x-.5 y+010.500N30	Z 2.
+N40 X1 /3 ; skip after content
+
+N50 X1234567890123456789 @
+(UNCLOSED
+N60 M30

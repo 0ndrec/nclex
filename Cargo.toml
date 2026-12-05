@@ -23,6 +23,23 @@ include = [
 # placeholder publication.
 publish = false
 
+[features]
+## `Serialize` and `Deserialize` for dialects, to load them from TOML or JSON.
+serde = ["dep:serde"]
+
+[dependencies]
+serde = { version = "1.0.219", optional = true, default-features = false, features = ["std", "derive"] }
+
+[dev-dependencies]
+criterion = { version = "0.7.0", default-features = false, features = ["cargo_bench_support"] }
+proptest = "1.11.0"
+serde_json = "1.0.154"
+toml = "1.2"
+
+[[bench]]
+name = "lex"
+harness = false
+
 [package.metadata.docs.rs]
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
@@ -31,9 +48,11 @@ rustdoc-args = ["--cfg", "docsrs"]
 workspace = true
 
 [workspace]
+exclude = ["fuzz"]
 
 [workspace.lints.rust]
-unsafe_code = "forbid"
+# `forbid` in src/lib.rs; tests may opt in (tests/no_alloc.rs).
+unsafe_code = "deny"
 missing_docs = "deny"
 missing_debug_implementations = "warn"
 unreachable_pub = "warn"
