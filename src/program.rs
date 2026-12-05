@@ -498,6 +498,39 @@ impl DoubleEndedIterator for Lines<'_> {
     }
 }
 
+impl<'p> Lines<'p> {
+    /// The source text of the lines not yet yielded, terminators included, and
+    /// where it starts in the source.
+    #[inline]
+    pub(crate) fn rest(&self) -> (&'p [u8], usize) {
+        let start = widen(self.program.entry(self.front).start);
+        let end = widen(self.program.entry(self.back).start);
+        let text = self.program.source.as_bytes().get(start..end);
+        (text.unwrap_or_default(), start)
+    }
+
+    /// Skips the lines that end before byte `offset` of the source; never
+    /// moves back, never past the last line.
+    #[inline]
+    pub(crate) fn skip_to(&mut self, offset: usize) {
+        let program = self.program;
+        // Most often the offset is in the next line to read.
+        if offset < widen(program.entry(self.front + 1).start) {
+            return;
+        }
+        // Else the last line left that starts at or before it.
+        let left = program.lines.get(self.front..self.back).unwrap_or_default();
+        let starting = left.partition_point(|entry| widen(entry.start) <= offset);
+        self.front = (self.front + starting.saturating_sub(1)).min(self.back);
+    }
+
+    /// Skips every line not yet yielded.
+    #[inline]
+    pub(crate) fn finish(&mut self) {
+        self.front = self.back;
+    }
+}
+
 impl ExactSizeIterator for Lines<'_> {}
 
 impl FusedIterator for Lines<'_> {}

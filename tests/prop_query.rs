@@ -1,11 +1,23 @@
 //! Text search finds what a plain left-to-right scan finds (S-2.1, S-2.2), for
 //! generated text: the fast byte search must not lose or invent an occurrence.
+//! A query over a range of lines finds what the whole query finds in it
+//! (S-1.1): skipping ahead never leaves the range.
+
+use std::ops::Range;
 
 use nclex::dialect::Dialect;
 use nclex::lex::LineKind;
 use nclex::program::Program;
-use nclex::query::Query;
+use nclex::query::{Query, motion_mode_lines};
 use proptest::prelude::*;
+
+/// Line and start of every match of `query` in `lines` of `program`.
+fn matches(query: &Query, program: &Program, lines: Range<usize>) -> Vec<(usize, usize)> {
+    query
+        .find(program.lines_in(lines))
+        .map(|m| (m.line().index(), m.span().start))
+        .collect()
+}
 
 /// Letters in both cases, the bytes that differ from a letter or from each
 /// other only in bit `0x20` (`@` and `` ` ``, `[` and `{`, `^` and `~`), and
@@ -67,5 +79,39 @@ proptest! {
             })
             .collect();
         prop_assert_eq!(found, expected);
+    }
+
+    #[test]
+    fn a_range_finds_what_the_whole_query_finds_in_it(
+        source in "[GgXxT0-9 ;()\\r\\n\u{e9}]{0,300}",
+        literal in "[GgXx0-9 (\\r]{1,2}",
+        exact in any::<bool>(),
+        first in 0usize..40,
+        len in 0usize..40,
+    ) {
+        let program = Program::new(source.as_str(), Dialect::fanuc_mill()).unwrap();
+        let range = first..first + len;
+        let inside = |line: usize| range.contains(&line);
+        let queries = [
+            Query::text(literal.as_str()).case_sensitive(exact),
+            Query::text(literal.as_str()).in_comments(true),
+            Query::word('X'),
+            Query::word('g').min("1".parse().unwrap()),
+        ];
+        for query in &queries {
+            let whole: Vec<_> = matches(query, &program, 0..usize::MAX)
+                .into_iter()
+                .filter(|&(line, _)| inside(line))
+                .collect();
+            prop_assert_eq!(matches(query, &program, range.clone()), whole, "{:?}", query);
+        }
+        let whole: Vec<_> = motion_mode_lines(program.lines())
+            .map(|l| l.index())
+            .filter(|&line| inside(line))
+            .collect();
+        let ranged: Vec<_> = motion_mode_lines(program.lines_in(range.clone()))
+            .map(|l| l.index())
+            .collect();
+        prop_assert_eq!(ranged, whole);
     }
 }
