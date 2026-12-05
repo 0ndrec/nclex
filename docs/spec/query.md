@@ -1,0 +1,70 @@
+# Query specification
+
+Status: **normative from M2**. Queries find things in the lines of a
+[`Program`](program.md): text, words and G/M codes, tool changes, motion-mode
+lines and blocks by number. They give the reference's answers (the search,
+tool-stop, mode-stop and go-to-block functions of nctab 0.2.1), and the
+differential test compares them. A query reads lines in order, once, and
+allocates nothing per line or per match.
+
+## 1. Which lines
+
+**S-1.1 Lines.** A query searches the lines an iterator of program lines yields:
+`Program::lines()` for all of them, or `Program::lines_in(range)` for lines
+`range` (clamped to the program, so a range past the end yields fewer lines or
+none). Line indices in results are those of the program.
+
+## 2. Search
+
+**S-2.1 Text.** `Query::text(literal)` finds the occurrences of `literal` in the
+content of each line, left to right, without overlap. An empty literal finds
+nothing. Lines whose kind is `blank` (L-6.3) are not searched.
+
+**S-2.2 Case.** By default, ASCII letters match either case
+(`case_sensitive(false)`); `case_sensitive(true)` matches exactly.
+**Deviation:** the reference also folds the case of non-ASCII letters; nclex
+compares every non-ASCII character exactly. Programs use ASCII outside comments,
+so only searches in comments can differ.
+
+**S-2.3 Comments.** An occurrence that lies wholly inside a comment token is
+skipped, unless the query is `in_comments(true)`. An occurrence that only
+overlaps a comment counts.
+
+**S-2.4 Word.** `Query::word(address)` finds the word tokens with that address
+(compared in upper case). Conditions narrow it: `value(v)` (repeatable: any of
+the values), `min(v)` and `max(v)` (inclusive). Values compare by number, so
+`F300` and `F300.0` are equal. With any condition, a word whose value is not a
+number (a macro value or an expression) does not match. **Deviation:** a number
+of more than 18 digits (L-5.2) never satisfies a condition; the reference
+compares it.
+
+**S-2.5 Code.** `Query::code(code)` takes `G` or `M` (either case) followed by
+digits and an optional fraction, such as `G01`, `g0`, `M8` or `G54.1`, and finds
+the words with that address and that value: `G01` finds `G1`, `G01` and `G1.0`.
+Any other code is refused with the error `bad-code`.
+
+**S-2.6 Matches.** A match gives its line, the byte range of the occurrence in
+the line's content, the matched text, and the line's block number (L-6.1).
+Matches come in order of line, then of position.
+
+## 3. Navigation
+
+**S-3.1 Tool changes.** `tool_changes(lines, address)` yields the lines whose
+first word with `address` (in practice `T`) selects a different tool from the
+last tool change before it: its tool is the word's value when that is an integer
+number, and none otherwise. A line whose tool is none is always a change; a line
+whose tool equals the last change's tool is not. The first line with the
+address is a change.
+
+**S-3.2 Motion modes.** `motion_mode_lines(lines)` yields the lines that have a
+`G` word whose value is the integer 0, 1, 2 or 3 (`G0`, `G01`, `G2.0`, …).
+
+**S-3.3 Blocks.** `block(lines, number)` is the first line whose block number
+(L-6.1) is `number`, or none.
+
+## 4. Cost
+
+**S-4.1** Every query is one pass over its lines. A line that cannot match (its
+content lacks the literal's first letter in either case, or the address letter)
+is skipped without reading its tokens. Results are produced lazily, and nothing
+is allocated per line or per match.
