@@ -1,6 +1,6 @@
 [package]
 name = "nclex"
-version = "0.0.0"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
 description = "Lossless, dialect-aware lexer for CNC (G-code) programs with exact decimal values"
@@ -19,9 +19,6 @@ include = [
     "/LICENSE-MIT",
     "/LICENSE-APACHE",
 ]
-# Removed in M1, when 0.1.0 is ready (docs/roadmap.md). Prevents an accidental
-# placeholder publication.
-publish = false
 
 [features]
 ## `Serialize` and `Deserialize` for dialects, to load them from TOML or JSON.

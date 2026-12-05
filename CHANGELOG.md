@@ -8,11 +8,12 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-05
+
+The first release: the lexer (milestone 1). Minimum supported Rust version: 1.85.
+
 ### Added
 
-- Project goals, roadmap, architecture, lexical specification, testing and release
-  policies.
-- Cargo workspace with the `nclex` crate, CI and licences.
 - `number::Decimal`: exact fixed-point decimals with up to 18 digits, compared
   and hashed by value, printed with their written scale.
 - `text::lines`: split a program into lines at `\r\n`, `\n` and `\r`, keeping
@@ -33,3 +34,6 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 - Lexing a 100 000-block CAM program (3.7 MB): 17 ms, about 210 MiB/s, with no
   allocation; line splitting alone about 970 MiB/s (`cargo bench`, x86-64
   desktop, Windows, Rust 1.100).
+
+[Unreleased]: https://github.com/0ndrec/nclex/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/0ndrec/nclex/releases/tag/v0.1.0
