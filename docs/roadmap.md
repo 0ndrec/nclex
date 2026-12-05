@@ -47,7 +47,7 @@ or a whole text.
 
 Whole programs in one buffer, queried without per-line objects.
 
-- [ ] `Program`: source buffer + line index + columnar token storage
+- [x] `Program`: source buffer + line index + columnar token storage
 - [x] Line classification: kind (header, motion, prep, M-code, other, blank,
       comment), block number, block-skip level
 - [ ] Edits by line range (for editors) that relex only the changed lines

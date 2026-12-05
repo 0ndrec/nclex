@@ -18,11 +18,20 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 - `Dialect::axes`, `Dialect::is_axis` and `Dialect::with_axes`, with the axes of
   the nctab profiles for the built-in dialects; `axes` in dialect files;
   `DialectErrorKind::InvalidAxis`.
+- `program::Program`: a whole program in one buffer, lexed once, with its lines
+  (`Line`: content, terminator, span, tokens, facts) found by index in O(1) or by
+  byte offset in O(log lines), and its tokens read back without allocation
+  (program store specification). Memory is exact: the source, 8 bytes per line,
+  8 per token and 8 more per word. Sources over 4 GiB are refused with
+  `ProgramErrorKind::TooLarge`.
 
 ### Performance
 
 - Lexing with line facts: 21 ms for the 100 000-block program, about
   170 MiB/s; lexing alone is unchanged at about 210 MiB/s.
+- Building a `Program` from the 100 000-block program: 25 ms, about 145 MiB/s,
+  holding 12.0 MB besides the 3.7 MB source; reading all its tokens back: 6.6 ms,
+  about 540 MiB/s; the facts of all its lines: 9.2 ms, about 390 MiB/s.
 
 ## [0.1.0] - 2026-12-05
 

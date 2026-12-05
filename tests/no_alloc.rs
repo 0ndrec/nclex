@@ -1,4 +1,5 @@
-//! Lexing allocates nothing (goal G6): lines and tokens borrow the source.
+//! Lexing and reading a program allocate nothing (goal G6, P-4.4): lines and
+//! tokens borrow the source.
 #![allow(
     unsafe_code,
     reason = "a counting global allocator needs `unsafe impl`"
@@ -55,5 +56,30 @@ fn lexing_a_program_allocates_nothing() {
     let allocations = ALLOCATIONS.load(Ordering::Relaxed) - before;
 
     assert!(count > program.len());
+    assert_eq!(allocations, 0);
+
+    // In the same test: the counter is global, so no other test may run
+    // meanwhile.
+    reading_a_program_allocates_nothing();
+}
+
+fn reading_a_program_allocates_nothing() {
+    let source = include_str!("../corpus/macro_b.nc").repeat(20);
+    let program = nclex::program::Program::new(source, Dialect::fanuc_mill()).unwrap();
+
+    let before = ALLOCATIONS.load(Ordering::Relaxed);
+    let mut count = 0;
+    for line in program.lines() {
+        for token in line.tokens() {
+            count += token.text().len();
+        }
+        count += usize::from(line.facts().is_skipped());
+    }
+    for offset in (0..program.source().len()).step_by(97) {
+        count += program.line_at(offset).map_or(0, |line| line.index());
+    }
+    let allocations = ALLOCATIONS.load(Ordering::Relaxed) - before;
+
+    assert!(count > 0);
     assert_eq!(allocations, 0);
 }

@@ -90,6 +90,12 @@ impl Decimal {
         Some(Self { mantissa, scale })
     }
 
+    /// A decimal from parts that came from a valid decimal, for the program
+    /// store; out-of-range parts give a wrong value, never undefined behaviour.
+    pub(crate) const fn from_valid_parts(mantissa: i64, scale: u8) -> Self {
+        Self { mantissa, scale }
+    }
+
     /// The digits of the value as an integer, sign included.
     #[must_use]
     pub const fn mantissa(self) -> i64 {

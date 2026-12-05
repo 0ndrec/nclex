@@ -144,7 +144,7 @@ fn p3_1_tokens_are_those_of_lex_tokens() {
                     dialect.name(),
                     reference.content()
                 );
-                assert_eq!(line.tokens().len(), expected.len());
+                assert_eq!(line.tokens().count(), expected.len());
                 assert_eq!(line.token_count(), expected.len());
                 assert_eq!(
                     line.facts(),

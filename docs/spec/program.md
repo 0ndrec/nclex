@@ -48,8 +48,14 @@ and diagnostics, in order.
 24 bytes per token + a constant of heap memory (goal G6). Measured by the
 `program_memory` test.
 
-**P-4.3** Looking up a line by index is O(1); by offset, O(log lines). Iterating a
-line's tokens allocates nothing.
+**P-4.3 Layout.** The heap memory of a program is exactly predictable: the source,
+8 bytes per line plus 8, 8 bytes per token, and 8 more bytes per word (its value).
+The `program_memory` test checks the exact figure, so any change to the layout is
+deliberate.
+
+**P-4.4** Looking up a line by index is O(1); by offset, O(log lines). Iterating a
+line's tokens allocates nothing, and counting them takes time proportional to
+their number.
 
 [`text::lines`]: lexical.md#1-programs-and-lines
 [`lex::tokens`]: lexical.md#4-tokens-of-a-line

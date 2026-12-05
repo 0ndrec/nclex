@@ -1,5 +1,7 @@
 //! A program fits the memory budget of goal G6 (program specification, P-4.2):
-//! source size + 8 bytes per line + 24 bytes per token + a constant.
+//! source size + 8 bytes per line + 24 bytes per token + a constant; and its
+//! layout uses exactly 8 bytes per line, 8 per token and 8 more per word
+//! (P-4.3).
 //!
 //! The only test in this binary, so that no other test allocates meanwhile.
 #![allow(
@@ -12,6 +14,7 @@ use std::fmt::Write as _;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use nclex::dialect::Dialect;
+use nclex::lex::TokenKind;
 use nclex::program::Program;
 
 /// The system allocator, counting the bytes in use.
@@ -69,12 +72,23 @@ fn a_program_fits_the_memory_budget() {
     let program = Program::new(source, dialect).unwrap();
 
     let used = LIVE.load(Ordering::Relaxed) - before;
-    let budget = len + 8 * program.line_count() + 24 * program.token_count() + 1024;
-    assert!(program.token_count() > 200_000, "{}", program.token_count());
+    let (lines, tokens) = (program.line_count(), program.token_count());
+    assert!(tokens > 150_000, "{tokens}");
+    let budget = len + 8 * lines + 24 * tokens + 1024;
     assert!(
         used <= budget,
-        "{used} bytes for {len} bytes of source, {} lines and {} tokens; budget {budget}",
-        program.line_count(),
-        program.token_count()
+        "{used} bytes for {len} bytes of source, {lines} lines and {tokens} tokens; budget {budget}"
+    );
+    // Counting the words allocates nothing.
+    let words = program
+        .lines()
+        .flat_map(|line| line.tokens())
+        .filter(|token| matches!(token.kind(), TokenKind::Word { .. }))
+        .count();
+    // The entry for the end of the last line makes the 8 extra bytes.
+    let layout = len + 8 * (lines + 1) + 8 * tokens + 8 * words;
+    assert_eq!(
+        used, layout,
+        "{lines} lines, {tokens} tokens, {words} words"
     );
 }

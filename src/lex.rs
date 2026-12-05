@@ -395,6 +395,26 @@ pub struct Token<'a> {
 }
 
 impl<'a> Token<'a> {
+    /// A token from its parts, for the program store.
+    pub(crate) const fn from_parts(
+        kind: TokenKind<'a>,
+        text: &'a str,
+        start: usize,
+        diagnostic: Option<DiagnosticCode>,
+    ) -> Self {
+        Self {
+            kind,
+            text,
+            start,
+            diagnostic,
+        }
+    }
+
+    /// The diagnostic code alone, for the program store.
+    pub(crate) const fn code(&self) -> Option<DiagnosticCode> {
+        self.diagnostic
+    }
+
     /// What the token is.
     #[must_use]
     pub const fn kind(&self) -> TokenKind<'a> {
@@ -540,6 +560,29 @@ impl DiagnosticCode {
         Self::UnexpectedChar,
         Self::NumberOutOfRange,
     ];
+
+    /// The code as a small number, for the program store: 1 to 5.
+    pub(crate) const fn to_u8(self) -> u8 {
+        match self {
+            Self::UnclosedComment => 1,
+            Self::BadMacro => 2,
+            Self::WordNoValue => 3,
+            Self::UnexpectedChar => 4,
+            Self::NumberOutOfRange => 5,
+        }
+    }
+
+    /// The code [`to_u8`](Self::to_u8) gave this number, if any.
+    pub(crate) const fn from_u8(n: u8) -> Option<Self> {
+        match n {
+            1 => Some(Self::UnclosedComment),
+            2 => Some(Self::BadMacro),
+            3 => Some(Self::WordNoValue),
+            4 => Some(Self::UnexpectedChar),
+            5 => Some(Self::NumberOutOfRange),
+            _ => None,
+        }
+    }
 
     /// The stable name of the code.
     #[must_use]

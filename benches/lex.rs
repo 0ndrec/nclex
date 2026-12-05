@@ -9,6 +9,7 @@ use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use nclex::dialect::Dialect;
 use nclex::lex::{LineFacts, LineKind, tokens};
 use nclex::number::Decimal;
+use nclex::program::Program;
 use nclex::text::lines;
 
 /// A CAM-style milling program: numbered linear moves with three axes and a
@@ -76,6 +77,33 @@ fn benches(c: &mut Criterion) {
     });
     group.bench_function("lines_only_100k_blocks", |b| {
         b.iter(|| lines(black_box(&program)).count());
+    });
+    group.finish();
+
+    let mut group = c.benchmark_group("program");
+    group.throughput(Throughput::Bytes(program.len() as u64));
+    group.bench_function("build_100k_blocks", |b| {
+        b.iter(|| Program::new(black_box(program.as_str()), dialect.clone()));
+    });
+    let built = Program::new(program.as_str(), dialect.clone()).unwrap_or_else(|_| {
+        // The bench program is a few megabytes, far below the 4 GiB limit.
+        std::process::abort()
+    });
+    group.bench_function("read_tokens_100k_blocks", |b| {
+        b.iter(|| {
+            black_box(&built)
+                .lines()
+                .map(|line| line.tokens().map(|t| t.text().len()).sum::<usize>())
+                .sum::<usize>()
+        });
+    });
+    group.bench_function("read_facts_100k_blocks", |b| {
+        b.iter(|| {
+            black_box(&built)
+                .lines()
+                .filter(|line| line.facts().kind() == LineKind::Motion)
+                .count()
+        });
     });
     group.finish();
 
