@@ -92,6 +92,7 @@ Python bindings (`pip install nclex`) are planned; the first consumer is
 | [Architecture](docs/architecture.md) | Layers, data layout, API principles |
 | [Lexical specification](docs/spec/lexical.md) | The normative token grammar the tests are written from |
 | [Program store specification](docs/spec/program.md) | Whole programs: lines, tokens and memory bounds |
+| [Streaming and decoding specification](docs/spec/stream.md) | Reading programs line by line from any `BufRead`; decoding files as the reference does |
 | [Testing](docs/testing.md) | Test-driven workflow and the kinds of tests we keep |
 | [Releasing](docs/releasing.md) | The crates.io quality bar and release checklist |
 
