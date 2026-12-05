@@ -1,11 +1,11 @@
 //! Differential test against the nctab reference tokeniser (goal G5).
 //!
-//! `tests/differential/reference.jsonl` holds the reference's lines and tokens
-//! for the corpus and for generated programs; `generate.py` next to it writes
-//! the file, and CI checks that it matches the pinned nctab release.
+//! `tests/differential/reference.jsonl` holds the reference's lines, tokens and
+//! line facts for the corpus and for generated programs; `generate.py` next to
+//! it writes the file, and CI checks that it matches the pinned nctab release.
 
 use nclex::dialect::Dialect;
-use nclex::lex::{DiagnosticCode, Token, TokenKind, Value, tokens};
+use nclex::lex::{DiagnosticCode, LineFacts, Token, TokenKind, Value, tokens};
 use nclex::number::Decimal;
 use nclex::text::lines;
 use serde_json::Value as Json;
@@ -120,19 +120,32 @@ fn nclex_agrees_with_the_reference() {
                 .filter(|&code| code != DiagnosticCode::NumberOutOfRange)
                 .map(DiagnosticCode::as_str)
                 .collect();
+            let facts = LineFacts::of(ours.iter().copied(), &dialect);
+            let ours_facts = (
+                facts.kind().as_str(),
+                facts.block_number().map(|n| n.to_string()),
+                facts.is_skipped(),
+            );
+            let reference_facts = &reference_line[4];
+            let reference_facts = (
+                reference_facts[0].as_str().unwrap(),
+                reference_facts[1].as_str().map(str::to_owned),
+                reference_facts[2].as_bool().unwrap(),
+            );
             let agrees = (line.content(), line.terminator()) == (content, terminator)
                 && ours.len() == reference_tokens.len()
                 && ours.iter().zip(&reference_tokens).all(|(t, r)| same(t, r))
-                && codes == reference_codes;
+                && codes == reference_codes
+                && ours_facts == reference_facts;
             if !agrees {
                 mismatches.push(format!(
-                    "{} {content:?}\n  nclex:     {ours:?} {codes:?}\n  reference: {reference_tokens:?} {reference_codes:?}",
+                    "{} {content:?}\n  nclex:     {ours:?} {codes:?} {ours_facts:?}\n  reference: {reference_tokens:?} {reference_codes:?} {reference_facts:?}",
                     dialect.name()
                 ));
             }
         }
     }
-    assert!(checked_lines > 2000, "only {checked_lines} reference lines");
+    assert!(checked_lines > 3000, "only {checked_lines} reference lines");
     assert!(
         mismatches.is_empty(),
         "{} of {checked_lines} lines differ from the reference; first ones:\n{}",

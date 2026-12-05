@@ -104,3 +104,40 @@ fn the_block_address_is_a_letter() {
         assert_eq!(error.kind(), DialectErrorKind::InvalidAddress(address));
     }
 }
+
+// --- Axes, read by the line facts (section 6) ---------------------------------
+
+fn axes(d: &Dialect) -> String {
+    d.axes().collect()
+}
+
+#[test]
+fn built_in_dialects_have_the_specified_axes() {
+    assert_eq!(axes(&Dialect::fanuc_mill()), "XYZABC");
+    assert_eq!(axes(&Dialect::haas_mill()), "XYZABC");
+    assert_eq!(axes(&Dialect::siemens_iso()), "XYZABC");
+    assert_eq!(axes(&Dialect::fanuc_turn()), "XYZBCUW");
+    assert_eq!(axes(&Dialect::generic_iso()), "XYZABCUVW");
+}
+
+#[test]
+fn axes_are_letters_kept_in_upper_case_and_conventional_order() {
+    let dialect = Dialect::new("x")
+        .with_axes(['q', 'X', 'x', 'E', 'a'])
+        .unwrap();
+    assert_eq!(axes(&dialect), "XAEQ");
+    assert!(dialect.is_axis('x'));
+    assert!(dialect.is_axis('Q'));
+    assert!(!dialect.is_axis('Y'));
+    assert!(!dialect.is_axis('\u{00e9}'));
+    assert_eq!(axes(&Dialect::new("x").with_axes([]).unwrap()), "");
+}
+
+#[test]
+fn an_axis_is_a_letter() {
+    for address in ['1', '/', ' ', '\u{00e9}'] {
+        let error = Dialect::new("x").with_axes(['X', address]).unwrap_err();
+        assert_eq!(error.kind(), DialectErrorKind::InvalidAxis(address));
+        assert!(error.to_string().contains("axis"), "{error}");
+    }
+}

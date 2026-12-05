@@ -8,7 +8,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use nclex::dialect::Dialect;
-use nclex::lex::tokens;
+use nclex::lex::{facts, tokens};
 use nclex::text::lines;
 
 /// The system allocator, counting allocations.
@@ -48,6 +48,8 @@ fn lexing_a_program_allocates_nothing() {
                 count += token.text().len();
                 count += usize::from(token.diagnostic().is_some());
             }
+            let facts = facts(line.content(), dialect);
+            count += usize::from(facts.is_skipped()) + facts.kind().as_str().len();
         }
     }
     let allocations = ALLOCATIONS.load(Ordering::Relaxed) - before;

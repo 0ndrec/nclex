@@ -55,6 +55,7 @@ pub struct Dialect {
     skip_mark: Option<u8>,
     program_delimiters: AsciiSet,
     block_address: u8,
+    axes: AsciiSet,
 }
 
 impl Dialect {
@@ -133,6 +134,7 @@ impl Dialect {
             skip_mark: Some(b'/'),
             program_delimiters: AsciiSet::EMPTY.with(b'%'),
             block_address: b'N',
+            axes: AsciiSet::EMPTY,
         }
     }
 
@@ -185,6 +187,20 @@ impl Dialect {
     #[must_use]
     pub fn block_address(&self) -> char {
         char::from(self.block_address)
+    }
+
+    /// The addresses of axis words, in the conventional order `X Y Z A B C U V
+    /// W` and then alphabetically.
+    pub fn axes(&self) -> impl Iterator<Item = char> + '_ {
+        let _ = self.axes;
+        core::iter::empty()
+    }
+
+    /// Whether `address` (in either case) is an axis address.
+    #[must_use]
+    pub fn is_axis(&self, address: char) -> bool {
+        let _ = address;
+        false
     }
 
     /// Sets whether `( … )` is a comment.
@@ -262,6 +278,17 @@ impl Dialect {
             _ => Err(DialectError::new(DialectErrorKind::InvalidAddress(address))),
         }
     }
+
+    /// Sets the addresses of axis words; they are stored in upper case.
+    ///
+    /// # Errors
+    ///
+    /// [`InvalidAxis`](DialectErrorKind::InvalidAxis) unless every address is
+    /// an ASCII letter.
+    pub fn with_axes(self, axes: impl IntoIterator<Item = char>) -> Result<Self, DialectError> {
+        let _ = axes.into_iter();
+        Ok(self)
+    }
 }
 
 impl Default for Dialect {
@@ -330,6 +357,8 @@ pub enum DialectErrorKind {
     ConflictingMark(char),
     /// The character cannot be a block-number address.
     InvalidAddress(char),
+    /// The character cannot be an axis address.
+    InvalidAxis(char),
 }
 
 impl fmt::Display for DialectError {
@@ -344,6 +373,7 @@ impl fmt::Display for DialectError {
             DialectErrorKind::InvalidAddress(c) => {
                 write!(f, "{c:?} cannot be a block-number address")
             }
+            DialectErrorKind::InvalidAxis(c) => write!(f, "{c:?} cannot be an axis address"),
         }
     }
 }

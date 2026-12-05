@@ -38,7 +38,8 @@ fn every_lexical_field_can_be_set() {
         program_delimiters = ["%", "$"]
         skip_address = ""
         block_number = "n"
-        axes = ["X", "Z"]   # unknown keys are left to other tools
+        axes = ["x", "Z"]
+        arc_r = true        # unknown keys are left to other tools
     "#;
     let expected = Dialect::new("shop")
         .with_paren_comments(false)
@@ -47,6 +48,8 @@ fn every_lexical_field_can_be_set() {
         .with_program_delimiters(['%', '$'])
         .unwrap()
         .with_block_address('N')
+        .unwrap()
+        .with_axes(['X', 'Z'])
         .unwrap();
     assert_eq!(load(text).unwrap(), expected);
 }
@@ -96,6 +99,16 @@ fn invalid_values_are_rejected_with_a_reason() {
             program_delimiters = ["/"]"#,
             "both the skip mark and a program delimiter",
         ),
+        (
+            r#"id = "x"
+            axes = ["XY"]"#,
+            "one character",
+        ),
+        (
+            r#"id = "x"
+            axes = ["1"]"#,
+            "axis",
+        ),
     ] {
         let error = load(text).unwrap_err();
         assert!(error.message().contains(reason), "{text}: {error}");
@@ -109,6 +122,8 @@ fn dialects_round_trip_through_toml() {
         .with_program_delimiters(['$'])
         .unwrap()
         .with_skip_mark(None)
+        .unwrap()
+        .with_axes(['Z', 'q'])
         .unwrap();
     for dialect in Dialect::BUILT_IN
         .iter()
@@ -125,6 +140,6 @@ fn files_use_the_nctab_field_names() {
     let text = toml::to_string(&Dialect::siemens_iso()).unwrap();
     assert_eq!(
         text,
-        "id = \"siemens-iso\"\ncomment = [\";\"]\nprogram_delimiters = [\"%\"]\nskip_address = \"/\"\nblock_number = \"N\"\n"
+        "id = \"siemens-iso\"\ncomment = [\";\"]\nprogram_delimiters = [\"%\"]\nskip_address = \"/\"\nblock_number = \"N\"\naxes = [\"X\", \"Y\", \"Z\", \"A\", \"B\", \"C\"]\n"
     );
 }
