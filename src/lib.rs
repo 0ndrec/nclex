@@ -1,21 +1,46 @@
 //! Lossless, dialect-aware lexing of CNC programs (G-code, ISO 6983).
 //!
-//! **This crate is in development and has no public API yet.** The first release,
-//! 0.1.0, will provide:
-//!
-//! - **Lossless lexing.** Every byte of the input belongs to exactly one token;
-//!   joining the tokens gives the input back, line endings included.
-//! - **Exact numbers.** Values are fixed-point decimals that keep their written
-//!   form: `X010.500` stays `X010.500`.
-//! - **Dialects as data.** Comment syntax, block skip, block numbers and the other
-//!   controller differences are described by a [dialect] value, with built-in
+//! - **Lossless.** Every byte of the input belongs to exactly one token; joining
+//!   the tokens and line terminators gives the input back, byte for byte.
+//! - **Exact numbers.** Values are fixed-point [`Decimal`](number::Decimal)s, never
+//!   floating point; each token keeps its written text (`X010.500`).
+//! - **Dialects are data.** Comment syntax, block skip, program delimiters and
+//!   block numbers come from a [`Dialect`](dialect::Dialect) value, with built-in
 //!   dialects for common controls.
-//! - **No failures on content.** Any input produces tokens; problems are reported
-//!   as diagnostics with stable codes and byte spans.
+//! - **Never fails.** Any input produces tokens; problems are reported as
+//!   [`Diagnostic`](lex::Diagnostic)s with stable codes and byte spans.
+//! - **No allocation.** Lines and tokens borrow the source.
 //!
-//! See the [goals], the [roadmap] and the [lexical specification] for details.
+//! # Example
 //!
-//! [dialect]: https://github.com/0ndrec/nclex/blob/main/docs/goals.md#g4--dialects-are-data
+//! ```
+//! use nclex::dialect::Dialect;
+//! use nclex::lex::{tokens, TokenKind};
+//! use nclex::text::lines;
+//!
+//! let dialect = Dialect::fanuc_mill();
+//! let program = "N10 G0 X1 (rapid)\r\nN20 G1 X2 F300\r\n";
+//!
+//! let words: usize = lines(program)
+//!     .map(|line| {
+//!         tokens(line.content(), &dialect)
+//!             .filter(|t| matches!(t.kind(), TokenKind::Word { .. }))
+//!             .count()
+//!     })
+//!     .sum();
+//! assert_eq!(words, 7);
+//! ```
+//!
+//! # Modules
+//!
+//! - [`text`]: splitting a program into lines, keeping their terminators.
+//! - [`lex`]: the tokens of one line and their diagnostics.
+//! - [`number`]: exact fixed-point decimals.
+//! - [`dialect`]: controller dialects.
+//!
+//! The behaviour is defined by the [lexical specification]. See also the
+//! [goals] and the [roadmap].
+//!
 //! [goals]: https://github.com/0ndrec/nclex/blob/main/docs/goals.md
 //! [roadmap]: https://github.com/0ndrec/nclex/blob/main/docs/roadmap.md
 //! [lexical specification]: https://github.com/0ndrec/nclex/blob/main/docs/spec/lexical.md
@@ -27,3 +52,8 @@ pub mod dialect;
 pub mod lex;
 pub mod number;
 pub mod text;
+
+// The README example runs as a doctest.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;

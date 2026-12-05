@@ -12,4 +12,13 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 
 - Project goals, roadmap, architecture, lexical specification, testing and release
   policies.
-- Cargo workspace with the `nclex` crate (no public API yet), CI and licences.
+- Cargo workspace with the `nclex` crate, CI and licences.
+- `number::Decimal`: exact fixed-point decimals with up to 18 digits, compared
+  and hashed by value, printed with their written scale.
+- `text::lines`: split a program into lines at `\r\n`, `\n` and `\r`, keeping
+  each terminator.
+- `dialect::Dialect`: the built-in dialects `fanuc-mill`, `fanuc-turn`,
+  `haas-mill`, `siemens-iso` and `generic-iso`, and validated custom dialects.
+- `lex::tokens`: lossless, allocation-free tokens of a line as the lexical
+  specification defines, with the diagnostics `unclosed-comment`, `bad-macro`,
+  `word-no-value`, `unexpected-char` and `number-out-of-range`.

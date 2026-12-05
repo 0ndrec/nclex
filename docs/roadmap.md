@@ -30,11 +30,11 @@ or a whole text.
 
 - [ ] `Dialect` value with the five built-in dialects (G4) and TOML loading behind
       the `serde` feature
-- [ ] Line splitting that preserves `\r\n`, `\n`, `\r` and a missing final terminator
-- [ ] Tokens with kinds, byte spans and exact numeric values for every rule in the
+- [x] Line splitting that preserves `\r\n`, `\n`, `\r` and a missing final terminator
+- [x] Tokens with kinds, byte spans and exact numeric values for every rule in the
       [lexical specification](spec/lexical.md)
-- [ ] Diagnostics `unclosed-comment`, `bad-macro`, `word-no-value`, `unexpected-char`
-- [ ] Fixed-point decimal type: parse, compare, format in the written form (G3)
+- [x] Diagnostics `unclosed-comment`, `bad-macro`, `word-no-value`, `unexpected-char`
+- [x] Fixed-point decimal type: parse, compare, format in the written form (G3)
 - [ ] Shared corpus imported from nctab, with expected token dumps (snapshot tests)
 - [ ] Differential test against the nctab reference tokeniser (G5)
 - [ ] Fuzz target for losslessness and panics (G1, G2)
