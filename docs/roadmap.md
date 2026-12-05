@@ -15,7 +15,7 @@ release-ready.
 - [x] Goals, roadmap, architecture, lexical specification, testing and release docs
 - [x] Cargo workspace with the `nclex` crate: complete crates.io metadata, lints,
       MSRV 1.85, edition 2024
-- [ ] CI: format, clippy (warnings denied), tests on Linux/Windows/macOS, MSRV build,
+- [x] CI: format, clippy (warnings denied), tests on Linux/Windows/macOS, MSRV build,
       docs with warnings denied, `cargo deny`, `cargo package` dry run
 - [x] Dual MIT / Apache-2.0 licence, contributing guide, security policy,
       code of conduct, changelog
