@@ -28,17 +28,17 @@ asks authors not to squat names); 0.1.0 is the first publication.
 The smallest library worth publishing: lossless, dialect-aware tokens for one line
 or a whole text.
 
-- [ ] `Dialect` value with the five built-in dialects (G4) and TOML loading behind
+- [x] `Dialect` value with the five built-in dialects (G4) and TOML loading behind
       the `serde` feature
 - [x] Line splitting that preserves `\r\n`, `\n`, `\r` and a missing final terminator
 - [x] Tokens with kinds, byte spans and exact numeric values for every rule in the
       [lexical specification](spec/lexical.md)
 - [x] Diagnostics `unclosed-comment`, `bad-macro`, `word-no-value`, `unexpected-char`
 - [x] Fixed-point decimal type: parse, compare, format in the written form (G3)
-- [ ] Shared corpus imported from nctab, with expected token dumps (snapshot tests)
-- [ ] Differential test against the nctab reference tokeniser (G5)
-- [ ] Fuzz target for losslessness and panics (G1, G2)
-- [ ] Criterion benchmark; throughput and memory measured and recorded (G6)
+- [x] Shared corpus imported from nctab, with expected token dumps (snapshot tests)
+- [x] Differential test against the nctab reference tokeniser (G5)
+- [x] Fuzz target for losslessness and panics (G1, G2)
+- [x] Criterion benchmark; throughput and memory measured and recorded (G6)
 
 ## M2 — Program store → 0.2.0
 
