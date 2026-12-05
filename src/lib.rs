@@ -24,5 +24,6 @@
 extern crate alloc;
 
 pub mod dialect;
+pub mod lex;
 pub mod number;
 pub mod text;
