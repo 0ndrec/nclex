@@ -62,7 +62,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.120
+      # The toolchain is an input, not the action's ref: Dependabot reads a
+      # ref such as `@1.85` as an action version and "updates" it.
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.85"
       - uses: Swatinem/rust-cache@v2
       # The library must build on the MSRV; dev-dependencies may need newer Rust.
       - run: cargo build --workspace --all-features --locked
