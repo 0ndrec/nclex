@@ -211,7 +211,11 @@ impl PartialOrd for Decimal {
 }
 
 impl Ord for Decimal {
+    #[inline]
     fn cmp(&self, other: &Self) -> Ordering {
+        if self.scale == other.scale {
+            return self.mantissa.cmp(&other.mantissa);
+        }
         // Bring both to the larger scale; |mantissa| < 10^18 and the factor is at
         // most 10^18, so the products fit in i128.
         let scale = self.scale.max(other.scale);

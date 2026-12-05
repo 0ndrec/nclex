@@ -10,6 +10,7 @@ use nclex::dialect::Dialect;
 use nclex::lex::{LineFacts, LineKind, tokens};
 use nclex::number::Decimal;
 use nclex::program::Program;
+use nclex::query::{Query, motion_mode_lines, tool_changes};
 use nclex::stream::Reader;
 use nclex::text::lines;
 
@@ -64,6 +65,37 @@ fn classify_program(text: &str, dialect: &Dialect) -> usize {
         .count()
 }
 
+/// Queries over the built program: a literal in most lines, a rare one, a
+/// word with a condition, a code on every block, and the navigation passes.
+fn bench_queries(c: &mut Criterion, built: &Program, bytes: u64) {
+    let mut group = c.benchmark_group("query");
+    group.throughput(Throughput::Bytes(bytes));
+    let searches = [
+        ("text_common_100k_blocks", Query::text("y-1")),
+        ("text_rare_100k_blocks", Query::text("pass")),
+        (
+            "word_range_100k_blocks",
+            Decimal::new(5, 0).map_or_else(|| Query::word('Z'), |v| Query::word('Z').min(v)),
+        ),
+        (
+            "code_100k_blocks",
+            Query::code("G1").unwrap_or_else(|_| std::process::abort()),
+        ),
+    ];
+    for (name, query) in &searches {
+        group.bench_function(*name, |b| {
+            b.iter(|| query.find(black_box(built).lines()).count());
+        });
+    }
+    group.bench_function("tool_changes_100k_blocks", |b| {
+        b.iter(|| tool_changes(black_box(built).lines(), 'T').count());
+    });
+    group.bench_function("motion_mode_lines_100k_blocks", |b| {
+        b.iter(|| motion_mode_lines(black_box(built).lines()).count());
+    });
+    group.finish();
+}
+
 fn benches(c: &mut Criterion) {
     let dialect = Dialect::fanuc_mill();
     let program = cam_program(100_000);
@@ -107,6 +139,8 @@ fn benches(c: &mut Criterion) {
         });
     });
     group.finish();
+
+    bench_queries(c, &built, program.len() as u64);
 
     let mut group = c.benchmark_group("stream");
     group.throughput(Throughput::Bytes(program.len() as u64));

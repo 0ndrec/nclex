@@ -41,7 +41,8 @@ compares it.
 **S-2.5 Code.** `Query::code(code)` takes `G` or `M` (either case) followed by
 digits and an optional fraction, such as `G01`, `g0`, `M8` or `G54.1`, and finds
 the words with that address and that value: `G01` finds `G1`, `G01` and `G1.0`.
-Any other code is refused with the error `bad-code`.
+Any other code is refused with the error `bad-code`. **Deviation:** so is a
+code whose number does not fit in 18 digits (L-5.2); the reference accepts it.
 
 **S-2.6 Matches.** A match gives its line, the byte range of the occurrence in
 the line's content, the matched text, and the line's block number (L-6.1).

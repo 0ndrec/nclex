@@ -173,8 +173,13 @@ impl Program {
     /// The lines `range`, clamped to the program (S-1.1).
     #[must_use]
     pub fn lines_in(&self, range: Range<usize>) -> Lines<'_> {
-        let _ = range;
-        self.lines()
+        let back = range.end.min(self.line_count());
+        let front = range.start.min(back);
+        Lines {
+            program: self,
+            front,
+            back,
+        }
     }
 
     /// Replaces the bytes `range` of the source with `text`, lexing only the
@@ -430,6 +435,19 @@ impl<'p> Line<'p> {
     pub fn facts(&self) -> LineFacts {
         LineFacts::of(self.tokens(), self.program.dialect())
     }
+
+    /// Whether the line is blank (L-6.3: nothing but spaces), read from the
+    /// packed kinds alone.
+    #[inline]
+    pub(crate) fn is_blank(&self) -> bool {
+        let mut tokens = self.tokens();
+        while let Some((_, kind)) = tokens.next_extent() {
+            if kind != Meta::SPACE {
+                return false;
+            }
+        }
+        true
+    }
 }
 
 impl fmt::Debug for Line<'_> {
@@ -552,6 +570,50 @@ impl<'p> Iterator for LineTokens<'p> {
 
 impl FusedIterator for LineTokens<'_> {}
 
+impl<'p> LineTokens<'p> {
+    /// Steps over the next token without decoding it; gives its end and its
+    /// packed kind.
+    #[inline]
+    fn next_extent(&mut self) -> Option<(usize, u8)> {
+        let (record, rest) = self.slots.split_first()?;
+        let meta = Meta(record.0[1]);
+        self.slots = if meta.has_value() {
+            rest.get(1..).unwrap_or_default()
+        } else {
+            rest
+        };
+        let end = self
+            .slots
+            .first()
+            .map_or(self.content.len(), |next| widen(next.0[0]));
+        Some((end, meta.kind_byte()))
+    }
+
+    /// Steps over the next token without decoding it; gives its end and
+    /// whether it is a comment.
+    #[inline]
+    pub(crate) fn next_comment_extent(&mut self) -> Option<(usize, bool)> {
+        self.next_extent()
+            .map(|(end, kind)| (end, kind == Meta::COMMENT))
+    }
+
+    /// The next word with `address` (in upper case), decoding no other token.
+    #[inline]
+    pub(crate) fn next_word(&mut self, address: u8) -> Option<Token<'p>> {
+        loop {
+            let (record, rest) = self.slots.split_first()?;
+            let meta = Meta(record.0[1]);
+            if !meta.has_value() {
+                self.slots = rest;
+            } else if meta.address() == address {
+                return self.next();
+            } else {
+                self.slots = rest.get(1..).unwrap_or_default();
+            }
+        }
+    }
+}
+
 /// The lines an edit changed (P-5.4): the lines
 /// [`old_lines`](Self::old_lines) were replaced by the lines
 /// [`new_lines`](Self::new_lines), from the same index on.
@@ -653,6 +715,16 @@ impl Meta {
     /// Whether the token is a word, followed by a value slot.
     const fn has_value(self) -> bool {
         self.0 & 0xff >= Self::NUMBER as u32
+    }
+
+    /// The kind byte: one of the constants above.
+    const fn kind_byte(self) -> u8 {
+        self.0.to_le_bytes()[0]
+    }
+
+    /// The address of a word, in upper case; 0 for other tokens.
+    const fn address(self) -> u8 {
+        self.0.to_le_bytes()[1]
     }
 
     #[inline]

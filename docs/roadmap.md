@@ -52,7 +52,7 @@ Whole programs in one buffer, queried without per-line objects.
       comment), block number, block-skip level
 - [x] Edits by line range (for editors) that relex only the changed lines
 - [x] Streaming reader over `BufRead` for constant-memory passes
-- [ ] Queries: literal and address/value search, tool changes, motion-mode changes,
+- [x] Queries: literal and address/value search, tool changes, motion-mode changes,
       block-number lookup
 
 ## M3 — Modal state (`sim` feature) → 0.3.0

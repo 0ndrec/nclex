@@ -36,6 +36,15 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 - `text::decode`: decode the bytes of a whole file as nctab does (byte order
   mark, UTF-8, Windows-1251, Latin-1); it agrees with nctab 0.2.1 on 253 byte
   strings, invalid UTF-8 included.
+- `query`: find text (`Query::text`, either case or exact, comments skipped
+  unless asked), words with value conditions (`Query::word` with `value`, `min`,
+  `max`) and G/M codes (`Query::code`, so `G01` finds `G1` and `G1.0`; anything
+  else is refused with `QueryErrorKind::BadCode`); walk the tool changes
+  (`tool_changes`) and the lines that set a motion mode (`motion_mode_lines`);
+  find a block by number (`block`). Each is one lazy pass over the lines,
+  without allocation per line or per match, over `Program::lines` or the new
+  `Program::lines_in` (query specification). The results agree with nctab
+  0.2.1's search and editor navigation on 456 programs.
 
 ### Performance
 
@@ -48,6 +57,13 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   about 165 MiB/s, against 19 ms for the same work on text already in memory.
 - Replacing one block of that program: 1.2 µs at the end, 170 µs in the middle,
   350 µs at the start (the rest of the program is moved, not lexed again).
+- Queries over the built 100 000-block program: a literal found in half the
+  lines 7.4 ms, a literal found in none 2.6 ms (about 1.4 GiB/s), a word with a
+  value range 6.5 ms, a G code on every block 5.4 ms, the tool changes 1.8 ms and
+  the motion-mode lines 2.3 ms. Lines that cannot match are skipped by a byte
+  scan, eight bytes at a time; words are picked out of the token store without
+  decoding the other tokens.
+- Comparing two `Decimal`s of the same scale no longer widens them to 128 bits.
 
 ## [0.1.0] - 2026-12-05
 
