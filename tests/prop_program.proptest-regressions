@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 99f44fa85430548d743ad524b11cf8a87d9b8e2edd3abfe4d11c331562440230 # shrinks to text = "", dialect = Dialect { name: "fanuc-mill", paren_comments: true, semicolon_comments: true, skip_mark: Some(47), program_delimiters: AsciiSet(137438953472), block_address: 78, axes: AsciiSet(2166395327003832513007190016) }
+cc 99f44fa85430548d743ad524b11cf8a87d9b8e2edd3abfe4d11c331562440230 # shrinks to text = ""

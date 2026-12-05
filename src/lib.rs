@@ -36,6 +36,7 @@
 //! - [`text`]: splitting a program into lines, keeping their terminators.
 //! - [`lex`]: the tokens of one line, their diagnostics, and the line's facts:
 //!   kind (motion, comment, …), block number and block skip.
+//! - [`program`]: a whole program in one buffer, with its lines and tokens.
 //! - [`number`]: exact fixed-point decimals.
 //! - [`dialect`]: controller dialects.
 //!
@@ -53,6 +54,7 @@ extern crate alloc;
 pub mod dialect;
 pub mod lex;
 pub mod number;
+pub mod program;
 pub mod text;
 
 // The README example runs as a doctest.
