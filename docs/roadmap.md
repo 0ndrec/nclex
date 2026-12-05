@@ -41,7 +41,7 @@ or a whole text.
 - [x] Criterion benchmark; throughput and memory measured and recorded (G6)
 - [x] Release workflow with trusted publishing, and an hour-long fuzzing run that
       gates every release ([releasing](releasing.md))
-- [ ] 0.1.0 published on crates.io; trusted publishing configured for later versions
+- [x] 0.1.0 published on crates.io; trusted publishing configured for later versions
 
 ## M2 — Program store → 0.2.0
 
@@ -54,6 +54,7 @@ Whole programs in one buffer, queried without per-line objects.
 - [x] Streaming reader over `BufRead` for constant-memory passes
 - [x] Queries: literal and address/value search, tool changes, motion-mode changes,
       block-number lookup
+- [x] 0.2.0 published on crates.io by the release workflow (trusted publishing)
 
 ## M3 — Modal state (`sim` feature) → 0.3.0
 
