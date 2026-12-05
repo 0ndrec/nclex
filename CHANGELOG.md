@@ -8,6 +8,20 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 
 ## [Unreleased]
 
+### Performance
+
+- Queries skip runs of lines that cannot match with one scan over their text
+  instead of one per line, then jump to the line of the next candidate. On the
+  100 000-block program, a literal found in no line takes 0.82 ms instead of
+  2.6 ms (about 4.2 GiB/s) and the tool changes 0.36 ms instead of 1.8 ms;
+  queries that match on most lines are unchanged (within 1 %).
+
+### Documentation
+
+- The README has an example for each strength of the crate: lossless edits,
+  exact decimals, dialects in code and from TOML, line facts, and streaming a
+  Windows-1251 file. Every example runs as a doctest.
+
 ## [0.2.0] - 2026-12-05
 
 The program store (milestone 2): whole programs with line kinds, edits,

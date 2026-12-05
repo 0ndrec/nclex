@@ -128,7 +128,10 @@ impl Query {
 
     /// The matches in `lines`, in order (S-2.6).
     #[must_use]
-    pub fn find<'p, 'q>(&'q self, lines: Lines<'p>) -> Matches<'p, 'q> {
+    pub fn find<'p, 'q>(&'q self, mut lines: Lines<'p>) -> Matches<'p, 'q> {
+        if matches!(&self.pattern, Pattern::Text(literal) if literal.is_empty()) {
+            lines.finish();
+        }
         Matches {
             query: self,
             lines,
@@ -136,19 +139,34 @@ impl Query {
         }
     }
 
+    /// A byte every matching line holds, and whether it compares exactly or
+    /// in either ASCII case.
+    fn lead(&self) -> Option<(u8, bool)> {
+        match &self.pattern {
+            Pattern::Text(literal) => literal
+                .as_bytes()
+                .first()
+                .map(|&byte| (byte, self.case_sensitive)),
+            Pattern::Word { address, .. } => ascii(*address).map(|byte| (byte, false)),
+        }
+    }
+
     /// Where the matches in `line` start, or `None` when it has none for sure
-    /// (S-4.1).
+    /// (S-4.1). The line holds the query's lead byte.
     fn start<'p>(&self, line: Line<'p>) -> Option<Cursor<'p>> {
-        let content = line.content();
         let at = match &self.pattern {
             Pattern::Text(literal) => {
-                let at = find(content, 0, literal, self.case_sensitive)?;
+                let at = find(line.content(), 0, literal, self.case_sensitive)?;
                 if line.is_blank() {
                     return None;
                 }
                 at
             }
-            Pattern::Word { address, .. } => may_contain(content, *address).then_some(0)?,
+            Pattern::Word { address, .. } => {
+                let letter = ascii(*address)?;
+                position(line.content().as_bytes(), letter, false)?;
+                0
+            }
         };
         Some(Cursor {
             line,
@@ -255,6 +273,7 @@ fn same(a: u8, b: u8, exact: bool) -> bool {
 /// unless `exact`. Eight bytes at a time: a letter's two cases differ only in
 /// bit `0x20`, so setting that bit in every byte makes one comparison find
 /// both.
+#[inline]
 fn position(hay: &[u8], byte: u8, exact: bool) -> Option<usize> {
     const ONES: u64 = u64::from_ne_bytes([0x01; 8]);
     const HIGHS: u64 = u64::from_ne_bytes([0x80; 8]);
@@ -291,6 +310,7 @@ fn position(hay: &[u8], byte: u8, exact: bool) -> Option<usize> {
 /// The first occurrence of `needle` in `haystack` at or after `from`. Matching
 /// bytes of a valid UTF-8 needle only ever start and end on character
 /// boundaries, since non-ASCII bytes compare exactly.
+#[inline]
 fn find(haystack: &str, from: usize, needle: &str, exact: bool) -> Option<usize> {
     let hay = haystack.as_bytes().get(from..)?;
     let (&first, rest) = needle.as_bytes().split_first()?;
@@ -306,12 +326,40 @@ fn find(haystack: &str, from: usize, needle: &str, exact: bool) -> Option<usize>
     None
 }
 
-/// Whether `content` may hold a word with `address`: false only when the
-/// letter is in neither case (S-4.1).
-fn may_contain(content: &str, address: char) -> bool {
-    u8::try_from(address).map_or(true, |letter| {
-        position(content.as_bytes(), letter, false).is_some()
-    })
+/// The byte of an ASCII address letter; words have no other addresses.
+#[inline]
+fn ascii(address: char) -> Option<u8> {
+    u8::try_from(address).ok().filter(u8::is_ascii)
+}
+
+/// Skips the lines of `lines` before the first one that holds `byte` (S-4.1),
+/// scanning the text of all of them at once rather than line by line; false,
+/// with nothing left, when none does. Called after a line without a match, so
+/// that a run of such lines costs one scan.
+#[inline]
+fn skip_ahead(lines: &mut Lines<'_>, byte: u8, exact: bool) -> bool {
+    let (text, start) = lines.rest();
+    if let Some(at) = position(text, byte, exact) {
+        lines.skip_to(start + at);
+        true
+    } else {
+        lines.finish();
+        false
+    }
+}
+
+/// The next line of `lines` that holds `byte`: the next line itself when it
+/// does, else the first found by [`skip_ahead`].
+#[inline]
+fn next_with_byte<'p>(lines: &mut Lines<'p>, byte: u8, exact: bool) -> Option<Line<'p>> {
+    let line = lines.next()?;
+    if position(line.content().as_bytes(), byte, exact).is_some() {
+        return Some(line);
+    }
+    if !skip_ahead(lines, byte, exact) {
+        return None;
+    }
+    lines.next()
 }
 
 /// The value of a word as an integer, if it is one.
@@ -323,11 +371,8 @@ fn integer(value: Value<'_>) -> Option<i64> {
 }
 
 /// The value of the first word with `address` in `line`, if it has one.
-fn first_word(line: Line<'_>, address: char) -> Option<Value<'_>> {
-    if !may_contain(line.content(), address) {
-        return None;
-    }
-    match line.tokens().next_word(u8::try_from(address).ok()?)?.kind() {
+fn first_word(line: Line<'_>, address: u8) -> Option<Value<'_>> {
+    match line.tokens().next_word(address)?.kind() {
         TokenKind::Word { value, .. } => Some(value),
         _ => None,
     }
@@ -355,6 +400,13 @@ impl<'p> Iterator for Matches<'p, '_> {
             }
             let line = self.lines.next()?;
             self.cursor = query.start(line);
+            if self.cursor.is_none() {
+                if let Some((byte, exact)) = query.lead() {
+                    if !skip_ahead(&mut self.lines, byte, exact) {
+                        return None;
+                    }
+                }
+            }
         }
     }
 }
@@ -443,8 +495,9 @@ impl<'p> Iterator for ToolChanges<'p> {
     type Item = ToolChange<'p>;
 
     fn next(&mut self) -> Option<ToolChange<'p>> {
-        let address = self.address;
-        for line in self.lines.by_ref() {
+        // Words have ASCII addresses only.
+        let address = ascii(self.address)?;
+        while let Some(line) = next_with_byte(&mut self.lines, address, false) {
             let Some(value) = first_word(line, address) else {
                 continue;
             };
@@ -479,20 +532,17 @@ impl<'p> Iterator for MotionModeLines<'p> {
     type Item = Line<'p>;
 
     fn next(&mut self) -> Option<Line<'p>> {
-        self.lines.by_ref().find(|line| {
-            if !may_contain(line.content(), 'G') {
-                return false;
-            }
+        while let Some(line) = next_with_byte(&mut self.lines, b'G', false) {
             let mut tokens = line.tokens();
             while let Some(token) = tokens.next_word(b'G') {
                 if let TokenKind::Word { value, .. } = token.kind() {
                     if matches!(integer(value), Some(0..=3)) {
-                        return true;
+                        return Some(line);
                     }
                 }
             }
-            false
-        })
+        }
+        None
     }
 }
 
