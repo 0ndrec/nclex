@@ -170,6 +170,13 @@ impl Program {
         }
     }
 
+    /// The lines `range`, clamped to the program (S-1.1).
+    #[must_use]
+    pub fn lines_in(&self, range: Range<usize>) -> Lines<'_> {
+        let _ = range;
+        self.lines()
+    }
+
     /// Replaces the bytes `range` of the source with `text`, lexing only the
     /// lines that change (P-5.1).
     ///

@@ -64,6 +64,17 @@ fn lexing_a_program_allocates_nothing() {
     streaming_allocates_nothing_after_the_longest_line();
 }
 
+/// One query of each kind.
+fn queries() -> Vec<nclex::query::Query> {
+    use nclex::query::Query;
+    vec![
+        Query::text("x1"),
+        Query::text("#1").case_sensitive(true).in_comments(true),
+        Query::word('G').min("1".parse().unwrap()),
+        Query::code("M30").unwrap(),
+    ]
+}
+
 /// R-4.1: once its buffer holds the longest line, a reader allocates nothing.
 fn streaming_allocates_nothing_after_the_longest_line() {
     let longest = format!("({})\r\n", "LONG ".repeat(40));
@@ -101,7 +112,25 @@ fn reading_a_program_allocates_nothing() {
     for offset in (0..program.source().len()).step_by(97) {
         count += program.line_at(offset).map_or(0, |line| line.index());
     }
-    let allocations = ALLOCATIONS.load(Ordering::Relaxed) - before;
+    let reading = ALLOCATIONS.load(Ordering::Relaxed) - before;
+
+    let queries = queries();
+    let built = ALLOCATIONS.load(Ordering::Relaxed);
+    // S-4.1: queries allocate nothing per line or per match.
+    let mut found = 0;
+    for query in &queries {
+        found += query
+            .find(program.lines())
+            .map(|m| m.text().len())
+            .sum::<usize>();
+    }
+    found += nclex::query::tool_changes(program.lines(), 'T').count();
+    found += nclex::query::motion_mode_lines(program.lines()).count();
+    found += nclex::query::block(program.lines(), 1000).map_or(0, |line| line.index());
+    let searching = ALLOCATIONS.load(Ordering::Relaxed) - built;
+    assert!(found > 0);
+    assert_eq!(searching, 0);
+    let allocations = reading;
 
     assert!(count > 0);
     assert_eq!(allocations, 0);
