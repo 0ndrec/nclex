@@ -8,6 +8,11 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-05
+
+The program store (milestone 2): whole programs with line kinds, edits,
+streaming and queries. Minimum supported Rust version: 1.85.
+
 ### Added
 
 - `lex::facts` and `lex::LineFacts`: what a line is (`LineKind`: blank, header,
@@ -92,5 +97,6 @@ The first release: the lexer (milestone 1). Minimum supported Rust version: 1.85
   allocation; line splitting alone about 970 MiB/s (`cargo bench`, x86-64
   desktop, Windows, Rust 1.100).
 
-[Unreleased]: https://github.com/0ndrec/nclex/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/0ndrec/nclex/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/0ndrec/nclex/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/0ndrec/nclex/releases/tag/v0.1.0

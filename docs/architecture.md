@@ -32,6 +32,8 @@ nclex
 ├── number      fixed-point decimal: parse, compare, format
 ├── lex         tokens of one line, diagnostics
 ├── program     source buffer + line index + token columns, edits     (M2)
+├── stream      line-by-line reading from BufRead, decoding           (M2)
+├── query       search, tool changes, motion modes, blocks            (M2)
 ├── sim         modal state, snapshots, geometry           feature    (M3)
 ├── lint        Rule trait and rules                       feature    (M4)
 ├── edit        formatting and transforms                  feature    (M5)

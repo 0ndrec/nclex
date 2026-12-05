@@ -8,9 +8,10 @@
 **A lossless, dialect-aware lexer and toolkit for CNC programs (ISO 6983 / RS-274
 "G-code"), built for tools that must handle programs of millions of lines exactly.**
 
-> **Status: 0.1.** The lexer (milestone 1) is released. The program store and the
-> later milestones are in progress, and the API may change between 0.x versions.
-> See the [roadmap](docs/roadmap.md).
+> **Status: 0.2.** The lexer (milestone 1) and the program store with edits,
+> streaming and queries (milestone 2) are released. Modal state and the later
+> milestones are in progress, and the API may change between 0.x versions. See
+> the [roadmap](docs/roadmap.md).
 
 ## Why
 
@@ -36,7 +37,7 @@ shared foundation:
 ## Installation
 
 ```bash
-cargo add nclex                    # the lexer
+cargo add nclex                    # lexer, program store, streaming, queries
 cargo add nclex --features serde   # also load dialects from TOML or JSON
 ```
 
@@ -71,7 +72,37 @@ assert_eq!(problems, ["line 4: 7..8: unexpected-char: unexpected character"]);
 assert_eq!(rebuilt, program); // byte for byte
 ```
 
-Whole-program storage with line kinds and queries (`Program`) follows in 0.2.0.
+A whole program lives in one buffer: lines by index, line kinds, edits that
+relex only what changed, and queries that allocate nothing per match.
+
+```rust
+use nclex::dialect::Dialect;
+use nclex::lex::LineKind;
+use nclex::program::Program;
+use nclex::query::{Query, tool_changes};
+
+let source = "%\nO1000\nT1 M6\nN10 G0 X0 Y0\nN20 G01 X10. F300\nT2 M6\nN30 G1 Y5. F250\n%\n";
+let mut program = Program::new(source, Dialect::fanuc_mill())?;
+
+let line = program.line(4).expect("line 5 exists");
+assert_eq!(line.facts().kind(), LineKind::Motion);
+assert_eq!(line.facts().block_number(), Some(20));
+
+// `G01` finds G1 and G01; feeds of 300 or more.
+let moves: Vec<_> = Query::code("G01")?.find(program.lines()).map(|m| m.text()).collect();
+assert_eq!(moves, ["G01", "G1"]);
+let fast = Query::word('F').min("300".parse()?).find(program.lines()).count();
+assert_eq!(fast, 1);
+
+let tools: Vec<_> = tool_changes(program.lines(), 'T').map(|c| c.tool()).collect();
+assert_eq!(tools, [Some(1), Some(2)]);
+
+// Edit one line; only it is lexed again.
+let change = program.replace_lines(6..7, "N30 G1 Y5. F350\n")?;
+assert_eq!(change.new_lines(), 6..7);
+assert_eq!(Query::word('F').min("300".parse()?).find(program.lines()).count(), 2);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
 
 ## Scope
 
