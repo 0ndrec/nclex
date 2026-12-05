@@ -29,8 +29,8 @@ reproduces the bug.
 | Doc | `///` examples on public items | The documented API works as shown |
 | Property | `tests/prop_*.rs` (proptest) | Invariants over generated input: losslessness (G1), totality (G2), value round-trip (G3) |
 | Snapshot | `tests/corpus.rs` + `tests/snapshots/*.tokens` | Token dumps of every corpus program stay as reviewed |
-| Differential | `tests/differential/` + CI job | Same tokens and diagnostics as the nctab reference (G5) |
-| Fuzz | `fuzz/` (cargo-fuzz) | No panics and losslessness on arbitrary bytes |
+| Differential | `tests/differential/` + CI job | Same tokens, diagnostics, line facts, decodings and query results as the nctab reference (G5) |
+| Fuzz | `fuzz/` (cargo-fuzz) | `lex`: no panics and losslessness on arbitrary bytes; `program`: any sequence of edits leaves the program a fresh build would give |
 | Benchmark | `benches/` (criterion) | Throughput and memory targets (G6); not pass/fail in CI, reported in PRs |
 
 ## Corpus
@@ -48,11 +48,12 @@ for them.
 cargo test --all-features          # unit, specification, doc, property, snapshot
 NCLEX_BLESS=1 cargo test --test corpus   # accept new or changed snapshots, then review the diff
 cargo +nightly fuzz run lex fuzz/corpus/lex corpus -- -max_total_time=60 -dict=fuzz/nc.dict
+cargo +nightly fuzz run program fuzz/corpus/program corpus -- -max_total_time=60 -dict=fuzz/nc.dict
 uv run --no-project --with nctab==0.2.1 python tests/differential/generate.py   # refresh the reference
 cargo bench
 ```
 
-CI fuzzes every change for 60 seconds. Longer runs use the *Fuzz* workflow, started
+CI fuzzes every change for 60 seconds per target. Longer runs use the *Fuzz* workflow, started
 by hand; a release needs a passing run of at least 60 minutes on its commit
 ([releasing](releasing.md)):
 

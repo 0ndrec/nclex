@@ -33,9 +33,14 @@
 //!
 //! # Modules
 //!
-//! - [`text`]: splitting a program into lines, keeping their terminators.
+//! - [`text`]: splitting a program into lines, keeping their terminators, and
+//!   decoding files.
 //! - [`lex`]: the tokens of one line, their diagnostics, and the line's facts:
 //!   kind (motion, comment, …), block number and block skip.
+//! - [`program`]: a whole program in one buffer, with its lines and tokens.
+//! - [`query`]: finding text, words, codes, tool changes, motion modes and
+//!   blocks in a program.
+//! - [`stream`]: reading a program line by line from any `BufRead`.
 //! - [`number`]: exact fixed-point decimals.
 //! - [`dialect`]: controller dialects.
 //!
@@ -53,6 +58,9 @@ extern crate alloc;
 pub mod dialect;
 pub mod lex;
 pub mod number;
+pub mod program;
+pub mod query;
+pub mod stream;
 pub mod text;
 
 // The README example runs as a doctest.

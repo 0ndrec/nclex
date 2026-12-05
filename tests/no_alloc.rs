@@ -1,4 +1,5 @@
-//! Lexing allocates nothing (goal G6): lines and tokens borrow the source.
+//! Lexing and reading a program allocate nothing (goal G6, P-4.4): lines and
+//! tokens borrow the source.
 #![allow(
     unsafe_code,
     reason = "a counting global allocator needs `unsafe impl`"
@@ -55,5 +56,82 @@ fn lexing_a_program_allocates_nothing() {
     let allocations = ALLOCATIONS.load(Ordering::Relaxed) - before;
 
     assert!(count > program.len());
+    assert_eq!(allocations, 0);
+
+    // In the same test: the counter is global, so no other test may run
+    // meanwhile.
+    reading_a_program_allocates_nothing();
+    streaming_allocates_nothing_after_the_longest_line();
+}
+
+/// One query of each kind.
+fn queries() -> Vec<nclex::query::Query> {
+    use nclex::query::Query;
+    vec![
+        Query::text("x1"),
+        Query::text("#1").case_sensitive(true).in_comments(true),
+        Query::word('G').min("1".parse().unwrap()),
+        Query::code("M30").unwrap(),
+    ]
+}
+
+/// R-4.1: once its buffer holds the longest line, a reader allocates nothing.
+fn streaming_allocates_nothing_after_the_longest_line() {
+    let longest = format!("({})\r\n", "LONG ".repeat(40));
+    let text = longest + &include_str!("../corpus/macro_b.nc").repeat(20);
+    let mut reader = nclex::stream::Reader::new(
+        std::io::BufReader::with_capacity(64, text.as_bytes()),
+        Dialect::fanuc_mill(),
+    );
+    let first = reader.next_line().unwrap().unwrap().text().len();
+
+    let before = ALLOCATIONS.load(Ordering::Relaxed);
+    let mut count = first;
+    while let Some(line) = reader.next_line() {
+        let line = line.unwrap();
+        count += line.text().len() + line.tokens().count() + usize::from(line.facts().is_skipped());
+    }
+    let allocations = ALLOCATIONS.load(Ordering::Relaxed) - before;
+
+    assert!(count > text.len());
+    assert_eq!(allocations, 0);
+}
+
+fn reading_a_program_allocates_nothing() {
+    let source = include_str!("../corpus/macro_b.nc").repeat(20);
+    let program = nclex::program::Program::new(source, Dialect::fanuc_mill()).unwrap();
+
+    let before = ALLOCATIONS.load(Ordering::Relaxed);
+    let mut count = 0;
+    for line in program.lines() {
+        for token in line.tokens() {
+            count += token.text().len();
+        }
+        count += usize::from(line.facts().is_skipped());
+    }
+    for offset in (0..program.source().len()).step_by(97) {
+        count += program.line_at(offset).map_or(0, |line| line.index());
+    }
+    let reading = ALLOCATIONS.load(Ordering::Relaxed) - before;
+
+    let queries = queries();
+    let built = ALLOCATIONS.load(Ordering::Relaxed);
+    // S-4.1: queries allocate nothing per line or per match.
+    let mut found = 0;
+    for query in &queries {
+        found += query
+            .find(program.lines())
+            .map(|m| m.text().len())
+            .sum::<usize>();
+    }
+    found += nclex::query::tool_changes(program.lines(), 'T').count();
+    found += nclex::query::motion_mode_lines(program.lines()).count();
+    found += nclex::query::block(program.lines(), 1000).map_or(0, |line| line.index());
+    let searching = ALLOCATIONS.load(Ordering::Relaxed) - built;
+    assert!(found > 0);
+    assert_eq!(searching, 0);
+    let allocations = reading;
+
+    assert!(count > 0);
     assert_eq!(allocations, 0);
 }

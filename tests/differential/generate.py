@@ -1,5 +1,5 @@
-"""Write the reference tokens and line facts that tests/differential.rs compares
-nclex with.
+"""Write the reference tokens, line facts, decodings and query results that
+tests/differential.rs compares nclex with.
 
 Run with the nctab version pinned in .github/workflows/ci.yml:
 
@@ -67,7 +67,174 @@ def record(dialect: str, text: str) -> dict:
     return {"dialect": dialect, "text": text, "lines": lines}
 
 
+DECODING_OUTPUT = ROOT / "tests" / "differential" / "decoding.jsonl"
+ENCODING_NAMES = {"utf-8": "utf8", "cp1251": "cp1251", "latin-1": "latin1"}
+
+# Byte strings at the edges of decoding: the byte order mark, invalid UTF-8 of
+# every shape, Windows-1251 text and its one undefined byte.
+DECODING_CASES = [
+    b"",
+    b"G0 X1\r\n",
+    "N10 (é中)\n".encode(),
+    b"\xef\xbb\xbf",
+    b"\xef\xbb\xbfG0\n",
+    b"\xef\xbb\xbf\xef\xbb\xbfG0",
+    b"\xef\xbb",
+    b"(\xcf\xd0\xc8\xc2\xc5\xd2)\r\n",
+    b"(\x98)",
+    b"(\x98\xcf)",
+    b"\xff\xfe",
+]
+INVALID_UTF8 = [
+    b"\x80", b"\xbf", b"\xc0\x80", b"\xc1\xbf", b"\xc2", b"\xe2\x82", b"\xe0\x80\x80",
+    b"\xed\xa0\x80", b"\xf0\x80\x80\x80", b"\xf4\x90\x80\x80", b"\xf5", b"\xff",
+    b"\xf0\x9f\x98", b"\xe2\x28\xa1",
+]
+
+
+def decoding_records(rng: random.Random) -> list:
+    from nctab.core.io import decode_bytes
+
+    cases = list(DECODING_CASES)
+    for bad in INVALID_UTF8:
+        cases += [b"\xef\xbb\xbf(" + bad + b")", b"X" + bad, bad + b"\xc3\xa9"]
+    pieces = [b"G0", b" ", b"\r\n", b"\xc3\xa9", b"\xcf", b"\x98", b"\xef\xbb\xbf"] + INVALID_UTF8
+    for _ in range(200):
+        cases.append(b"".join(rng.choice(pieces) for _ in range(rng.randint(0, 8))))
+    records = []
+    for data in cases:
+        text, encoding, bom = decode_bytes(data)
+        records.append({"bytes": data.hex(), "text": text, "encoding": ENCODING_NAMES[encoding], "bom": bom})
+    return records
+
+
+QUERIES_OUTPUT = ROOT / "tests" / "differential" / "queries.jsonl"
+QUERY_PROGRAMS_PER_DIALECT = 150
+# Literals for text queries: ASCII only (deviation S-2.2).
+LITERALS = ["X1", "x", "G0", "(", ")", " ", "  ", "#1", "1 (", "0.", "N", "IF", "go", ";", "/"]
+CODES = ["G0", "G00", "G1", "G01", "G1.0", "G2", "G3", "G17", "G54.1", "M3", "M08", "M30", "g0", "m6"]
+
+
+def decimal_text(rng: random.Random) -> str:
+    return rng.choice(["0", "1", "1.0", "2", "3", "10", "-1", "0.5", "100", "123.4"])
+
+
+def text_query(rng: random.Random, text: str) -> dict:
+    # A third of the literals come from the program, so that most queries find
+    # something.
+    lines = [line for line in text.splitlines() if line.strip() and line.isascii()]
+    roll = rng.random()
+    if lines and roll < 0.35:
+        line = rng.choice(lines)
+        start = rng.randrange(len(line))
+        literal = line[start : start + rng.randint(1, 4)]
+    elif roll < 0.7:
+        literal = rng.choice(LITERALS)
+    else:
+        literal = "".join(rng.choice(PIECES) for _ in range(rng.randint(1, 3)))
+    return {
+        "kind": "text",
+        "literal": literal,
+        "case_sensitive": rng.random() < 0.3,
+        "in_comments": rng.random() < 0.3,
+    }
+
+
+def word_query(rng: random.Random) -> dict:
+    query = {"kind": "word", "address": rng.choice("GXYZNMFTgxf"), "values": []}
+    if rng.random() < 0.4:
+        query["values"] = [decimal_text(rng) for _ in range(rng.randint(1, 2))]
+    if rng.random() < 0.3:
+        query["min"] = decimal_text(rng)
+    if rng.random() < 0.3:
+        query["max"] = decimal_text(rng)
+    return query
+
+
+def reference_query(query: dict):
+    from decimal import Decimal
+
+    from nctab.ops.find import Query
+
+    if query["kind"] == "text":
+        return Query(
+            text=query["literal"],
+            ignore_case=not query["case_sensitive"],
+            in_comments=query["in_comments"],
+        )
+    if query["kind"] == "code":
+        return Query(code=query["code"])
+    optional = {k: Decimal(query[k]) for k in ("min", "max") if k in query}
+    return Query(
+        addr=query["address"],
+        values=tuple(Decimal(v) for v in query["values"]),
+        min_value=optional.get("min"),
+        max_value=optional.get("max"),
+    )
+
+
+def query_record(dialect: str, text: str, rng: random.Random) -> dict:
+    from types import SimpleNamespace
+
+    from nctab.core.parse import parse_text
+    from nctab.ops.find import find
+    from nctab.tui.editor import NcEditor
+
+    profile = load_profile(dialect)
+    program = parse_text(text, profile)
+    queries = [text_query(rng, text), text_query(rng, text), word_query(rng), word_query(rng)]
+    queries.append({"kind": "code", "code": rng.choice(CODES)})
+    for query in queries:
+        query["matches"] = [
+            [m.line, m.col, m.length, m.text, m.block_number]
+            for m in find(program, profile, reference_query(query))
+        ]
+    # The editor's navigation, on a stand-in for the editor widget.
+    landed = []
+    editor = SimpleNamespace(
+        program=program,
+        profile=profile,
+        goto_line=lambda line, *_, **__: landed.append(line),
+    )
+    tools = [[stop.line, stop.tool] for stop in NcEditor._tool_stops(editor)]
+    modes = NcEditor._mode_stops(editor)
+    numbers = sorted({line.block_number for line in program.lines if line.block_number is not None})
+    blocks = []
+    for number in numbers[:4] + [rng.randint(0, 99)]:
+        landed.clear()
+        found = NcEditor.goto_block(editor, number)
+        blocks.append([number, landed[0] if found else None])
+    return {
+        "dialect": dialect,
+        "text": text,
+        "tool_address": profile.tool_word,
+        "queries": queries,
+        "tools": tools,
+        "modes": modes,
+        "blocks": blocks,
+    }
+
+
+def query_records() -> list:
+    rng = random.Random(SEED)
+    records = []
+    for path in sorted((ROOT / "corpus").glob("*.nc")):
+        records.append(query_record("fanuc-mill", path.read_bytes().decode("utf-8"), rng))
+    for dialect in ("fanuc-mill", "siemens-iso", "fanuc-turn"):
+        for _ in range(QUERY_PROGRAMS_PER_DIALECT):
+            records.append(query_record(dialect, random_program(rng), rng))
+    return records
+
+
+def jsonl(records: list) -> bytes:
+    return "".join(
+        json.dumps(r, ensure_ascii=True, separators=(",", ":")) + "\n" for r in records
+    ).encode("ascii")
+
+
 def main() -> None:
+    DECODING_OUTPUT.write_bytes(jsonl(decoding_records(random.Random(SEED))))
+    QUERIES_OUTPUT.write_bytes(jsonl(query_records()))
     records = []
     for path in sorted((ROOT / "corpus").glob("*.nc")):
         records.append(record("fanuc-mill", path.read_bytes().decode("utf-8")))
@@ -75,9 +242,7 @@ def main() -> None:
     for dialect in ("fanuc-mill", "siemens-iso", "fanuc-turn"):
         for _ in range(PROGRAMS_PER_DIALECT):
             records.append(record(dialect, random_program(rng)))
-    data = "".join(
-        json.dumps(r, ensure_ascii=True, separators=(",", ":")) + "\n" for r in records
-    ).encode("ascii")
+    data = jsonl(records)
     if "--stdout" in sys.argv:
         sys.stdout.buffer.write(data)
     else:

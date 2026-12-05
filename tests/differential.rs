@@ -7,7 +7,7 @@
 use nclex::dialect::Dialect;
 use nclex::lex::{DiagnosticCode, LineFacts, Token, TokenKind, Value, tokens};
 use nclex::number::Decimal;
-use nclex::text::lines;
+use nclex::text::{Encoding, decode, lines};
 use serde_json::Value as Json;
 
 /// One reference token: kind, text, address, value.
@@ -157,4 +157,171 @@ fn nclex_agrees_with_the_reference() {
             .collect::<Vec<_>>()
             .join("\n")
     );
+}
+
+/// `text::decode` decodes as the reference's `decode_bytes` does (R-1).
+#[test]
+fn decoding_agrees_with_the_reference() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/differential/decoding.jsonl"
+    );
+    let reference = std::fs::read_to_string(path).unwrap();
+    let mut checked = 0;
+    for record in reference
+        .lines()
+        .map(|line| serde_json::from_str::<Json>(line).unwrap())
+    {
+        let hex = record["bytes"].as_str().unwrap();
+        let bytes: Vec<u8> = (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect();
+        let decoded = decode(&bytes);
+        let encoding = match decoded.encoding() {
+            Encoding::Utf8 => "utf8",
+            Encoding::Cp1251 => "cp1251",
+            Encoding::Latin1 => "latin1",
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(
+            (decoded.text(), encoding, decoded.had_bom()),
+            (
+                record["text"].as_str().unwrap(),
+                record["encoding"].as_str().unwrap(),
+                record["bom"].as_bool().unwrap()
+            ),
+            "bytes {hex}"
+        );
+        checked += 1;
+    }
+    assert!(checked > 250, "only {checked} decodings");
+}
+
+/// A reference query as an nclex query.
+fn query_of(json: &Json) -> nclex::query::Query {
+    use nclex::query::Query;
+    let number = |v: &Json| v.as_str().unwrap().parse::<Decimal>().unwrap();
+    match json["kind"].as_str().unwrap() {
+        "text" => Query::text(json["literal"].as_str().unwrap())
+            .case_sensitive(json["case_sensitive"].as_bool().unwrap())
+            .in_comments(json["in_comments"].as_bool().unwrap()),
+        "code" => Query::code(json["code"].as_str().unwrap()).unwrap(),
+        "word" => {
+            let address = json["address"].as_str().unwrap().chars().next().unwrap();
+            let mut query = Query::word(address);
+            for value in json["values"].as_array().unwrap() {
+                query = query.value(number(value));
+            }
+            if let Some(min) = json.get("min") {
+                query = query.min(number(min));
+            }
+            if let Some(max) = json.get("max") {
+                query = query.max(number(max));
+            }
+            query
+        }
+        other => panic!("{other}"),
+    }
+}
+
+/// Queries, tool changes, motion-mode lines and blocks agree with the
+/// reference's search and editor navigation (query specification).
+#[test]
+fn queries_agree_with_the_reference() {
+    use nclex::program::Program;
+    use nclex::query::{block, motion_mode_lines, tool_changes};
+
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/differential/queries.jsonl"
+    );
+    let reference = std::fs::read_to_string(path).unwrap();
+    let (mut programs, mut matches) = (0, 0);
+    for record in reference
+        .lines()
+        .map(|line| serde_json::from_str::<Json>(line).unwrap())
+    {
+        let dialect = Dialect::built_in(record["dialect"].as_str().unwrap()).unwrap();
+        let text = record["text"].as_str().unwrap();
+        let program = Program::new(text, dialect).unwrap();
+        let within = |what: &str| format!("{what} in {text:?}");
+
+        for query in record["queries"].as_array().unwrap() {
+            // The reference counts columns in characters.
+            let ours: Vec<_> = query_of(query)
+                .find(program.lines())
+                .map(|m| {
+                    let content = m.line().content();
+                    let column = content[..m.span().start].chars().count();
+                    (
+                        m.line().index(),
+                        column,
+                        m.text().chars().count(),
+                        m.text().to_owned(),
+                        m.block_number(),
+                    )
+                })
+                .collect();
+            let expected: Vec<_> = query["matches"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|m| {
+                    (
+                        usize::try_from(m[0].as_u64().unwrap()).unwrap(),
+                        usize::try_from(m[1].as_u64().unwrap()).unwrap(),
+                        usize::try_from(m[2].as_u64().unwrap()).unwrap(),
+                        m[3].as_str().unwrap().to_owned(),
+                        m[4].as_i64(),
+                    )
+                })
+                .collect();
+            assert_eq!(ours, expected, "{}", within(&query.to_string()));
+            matches += ours.len();
+        }
+
+        let address = record["tool_address"]
+            .as_str()
+            .unwrap()
+            .chars()
+            .next()
+            .unwrap();
+        let tools: Vec<_> = tool_changes(program.lines(), address)
+            .map(|c| (c.line().index(), c.tool()))
+            .collect();
+        let expected: Vec<_> = record["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| {
+                (
+                    usize::try_from(t[0].as_u64().unwrap()).unwrap(),
+                    t[1].as_i64(),
+                )
+            })
+            .collect();
+        assert_eq!(tools, expected, "{}", within("tool changes"));
+
+        let modes: Vec<_> = motion_mode_lines(program.lines())
+            .map(|l| l.index())
+            .collect();
+        let expected: Vec<_> = record["modes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| usize::try_from(m.as_u64().unwrap()).unwrap())
+            .collect();
+        assert_eq!(modes, expected, "{}", within("motion modes"));
+
+        for pair in record["blocks"].as_array().unwrap() {
+            let number = pair[0].as_i64().unwrap();
+            let line = block(program.lines(), number).map(|l| l.index());
+            let expected = pair[1].as_u64().map(|i| usize::try_from(i).unwrap());
+            assert_eq!(line, expected, "{}", within(&format!("block {number}")));
+        }
+        programs += 1;
+    }
+    assert!(programs > 450, "only {programs} programs");
+    assert!(matches > 700, "only {matches} matches");
 }

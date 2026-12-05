@@ -1,0 +1,253 @@
+{"bytes":"","text":"","encoding":"utf8","bom":false}
+{"bytes":"47302058310d0a","text":"G0 X1\r\n","encoding":"utf8","bom":false}
+{"bytes":"4e31302028c3a9e4b8ad290a","text":"N10 (\u00e9\u4e2d)\n","encoding":"utf8","bom":false}
+{"bytes":"efbbbf","text":"","encoding":"utf8","bom":true}
+{"bytes":"efbbbf47300a","text":"G0\n","encoding":"utf8","bom":true}
+{"bytes":"efbbbfefbbbf4730","text":"\ufeffG0","encoding":"utf8","bom":true}
+{"bytes":"efbb","text":"\u043f\u00bb","encoding":"cp1251","bom":false}
+{"bytes":"28cfd0c8c2c5d2290d0a","text":"(\u041f\u0420\u0418\u0412\u0415\u0422)\r\n","encoding":"cp1251","bom":false}
+{"bytes":"289829","text":"(\u0098)","encoding":"latin1","bom":false}
+{"bytes":"2898cf29","text":"(\u0098\u00cf)","encoding":"latin1","bom":false}
+{"bytes":"fffe","text":"\u044f\u044e","encoding":"cp1251","bom":false}
+{"bytes":"efbbbf288029","text":"(\ufffd)","encoding":"utf8","bom":true}
+{"bytes":"5880","text":"X\u0402","encoding":"cp1251","bom":false}
+{"bytes":"80c3a9","text":"\u0402\u0413\u00a9","encoding":"cp1251","bom":false}
+{"bytes":"efbbbf28bf29","text":"(\ufffd)","encoding":"utf8","bom":true}
+{"bytes":"58bf","text":"X\u0457","encoding":"cp1251","bom":false}
+{"bytes":"bfc3a9","text":"\u0457\u0413\u00a9","encoding":"cp1251","bom":false}
+{"bytes":"efbbbf28c08029","text":"(\ufffd\ufffd)","encoding":"utf8","bom":true}
+{"bytes":"58c080","text":"X\u0410\u0402","encoding":"cp1251","bom":false}
+{"bytes":"c080c3a9","text":"\u0410\u0402\u0413\u00a9","encoding":"cp1251","bom":false}
+{"bytes":"efbbbf28c1bf29","text":"(\ufffd\ufffd)","encoding":"utf8","bom":true}
+{"bytes":"58c1bf","text":"X\u0411\u0457","encoding":"cp1251","bom":false}
+{"bytes":"c1bfc3a9","text":"\u0411\u0457\u0413\u00a9","encoding":"cp1251","bom":false}
+{"bytes":"efbbbf28c229","text":"(\ufffd)","encoding":"utf8","bom":true}
+{"bytes":"58c2","text":"X\u0412","encoding":"cp1251","bom":false}
+{"bytes":"c2c3a9","text":"\u0412\u0413\u00a9","encoding":"cp1251","bom":false}
+{"bytes":"efbbbf28e28229","text":"(\ufffd)","encoding":"utf8","bom":true}
+{"bytes":"58e282","text":"X\u0432\u201a","encoding":"cp1251","bom":false}
+{"bytes":"e282c3a9","text":"\u0432\u201a\u0413\u00a9","encoding":"cp1251","bom":false}
+{"bytes":"efbbbf28e0808029","text":"(\ufffd\ufffd\ufffd)","encoding":"utf8","bom":true}
+{"bytes":"58e08080","text":"X\u0430\u0402\u0402","encoding":"cp1251","bom":false}
+{"bytes":"e08080c3a9","text":"\u0430\u0402\u0402\u0413\u00a9","encoding":"cp1251","bom":false}
+{"bytes":"efbbbf28eda08029","text":"(\ufffd\ufffd\ufffd)","encoding":"utf8","bom":true}
+{"bytes":"58eda080","text":"X\u043d\u00a0\u0402","encoding":"cp1251","bom":false}
+{"bytes":"eda080c3a9","text":"\u043d\u00a0\u0402\u0413\u00a9","encoding":"cp1251","bom":false}
+{"bytes":"efbbbf28f080808029","text":"(\ufffd\ufffd\ufffd\ufffd)","encoding":"utf8","bom":true}
+{"bytes":"58f0808080","text":"X\u0440\u0402\u0402\u0402","encoding":"cp1251","bom":false}
+{"bytes":"f0808080c3a9","text":"\u0440\u0402\u0402\u0402\u0413\u00a9","encoding":"cp1251","bom":false}
+{"bytes":"efbbbf28f490808029","text":"(\ufffd\ufffd\ufffd\ufffd)","encoding":"utf8","bom":true}
+{"bytes":"58f4908080","text":"X\u0444\u0452\u0402\u0402","encoding":"cp1251","bom":false}
+{"bytes":"f4908080c3a9","text":"\u0444\u0452\u0402\u0402\u0413\u00a9","encoding":"cp1251","bom":false}
+{"bytes":"efbbbf28f529","text":"(\ufffd)","encoding":"utf8","bom":true}
+{"bytes":"58f5","text":"X\u0445","encoding":"cp1251","bom":false}
+{"bytes":"f5c3a9","text":"\u0445\u0413\u00a9","encoding":"cp1251","bom":false}
+{"bytes":"efbbbf28ff29","text":"(\ufffd)","encoding":"utf8","bom":true}
+{"bytes":"58ff","text":"X\u044f","encoding":"cp1251","bom":false}
+{"bytes":"ffc3a9","text":"\u044f\u0413\u00a9","encoding":"cp1251","bom":false}
+{"bytes":"efbbbf28f09f9829","text":"(\ufffd)","encoding":"utf8","bom":true}
+{"bytes":"58f09f98","text":"X\u00f0\u009f\u0098","encoding":"latin1","bom":false}
+{"bytes":"f09f98c3a9","text":"\u00f0\u009f\u0098\u00c3\u00a9","encoding":"latin1","bom":false}
+{"bytes":"efbbbf28e228a129","text":"(\ufffd(\ufffd)","encoding":"utf8","bom":true}
+{"bytes":"58e228a1","text":"X\u0432(\u040e","encoding":"cp1251","bom":false}
+{"bytes":"e228a1c3a9","text":"\u0432(\u040e\u0413\u00a9","encoding":"cp1251","bom":false}
+{"bytes":"","text":"","encoding":"utf8","bom":false}
+{"bytes":"c3a9","text":"\u00e9","encoding":"utf8","bom":false}
+{"bytes":"f490808098c2f0808080eda08080cf","text":"\u00f4\u0090\u0080\u0080\u0098\u00c2\u00f0\u0080\u0080\u0080\u00ed\u00a0\u0080\u0080\u00cf","encoding":"latin1","bom":false}
+{"bytes":"98c20d0acf","text":"\u0098\u00c2\r\n\u00cf","encoding":"latin1","bom":false}
+{"bytes":"f0808080ff98c080c1bfff","text":"\u00f0\u0080\u0080\u0080\u00ff\u0098\u00c0\u0080\u00c1\u00bf\u00ff","encoding":"latin1","bom":false}
+{"bytes":"eda080c3a9f08080800d0ac080c080c2","text":"\u043d\u00a0\u0402\u0413\u00a9\u0440\u0402\u0402\u0402\r\n\u0410\u0402\u0410\u0402\u0412","encoding":"cp1251","bom":false}
+{"bytes":"808080f5","text":"\u0402\u0402\u0402\u0445","encoding":"cp1251","bom":false}
+{"bytes":"80","text":"\u0402","encoding":"cp1251","bom":false}
+{"bytes":"c2c1bff0808080c3a9c3a9e28220c2","text":"\u0412\u0411\u0457\u0440\u0402\u0402\u0402\u0413\u00a9\u0413\u00a9\u0432\u201a \u0412","encoding":"cp1251","bom":false}
+{"bytes":"e282f4908080","text":"\u0432\u201a\u0444\u0452\u0402\u0402","encoding":"cp1251","bom":false}
+{"bytes":"c080c3a9c3a920e228a1c080","text":"\u0410\u0402\u0413\u00a9\u0413\u00a9 \u0432(\u040e\u0410\u0402","encoding":"cp1251","bom":false}
+{"bytes":"bfcfefbbbff080808098","text":"\u00bf\u00cf\u00ef\u00bb\u00bf\u00f0\u0080\u0080\u0080\u0098","encoding":"latin1","bom":false}
+{"bytes":"9847300d0a","text":"\u0098G0\r\n","encoding":"latin1","bom":false}
+{"bytes":"f0808080804730","text":"\u0440\u0402\u0402\u0402\u0402G0","encoding":"cp1251","bom":false}
+{"bytes":"cff5f0808080e228a1","text":"\u041f\u0445\u0440\u0402\u0402\u0402\u0432(\u040e","encoding":"cp1251","bom":false}
+{"bytes":"c3a9e08080ffc2e28220c2cf","text":"\u0413\u00a9\u0430\u0402\u0402\u044f\u0412\u0432\u201a \u0412\u041f","encoding":"cp1251","bom":false}
+{"bytes":"98e228a1","text":"\u0098\u00e2(\u00a1","encoding":"latin1","bom":false}
+{"bytes":"c3a9e08080e282eda080efbbbf0d0a","text":"\u0413\u00a9\u0430\u0402\u0402\u0432\u201a\u043d\u00a0\u0402\u043f\u00bb\u0457\r\n","encoding":"cp1251","bom":false}
+{"bytes":"0d0ac3a90d0aeda080c2f5c2f4908080","text":"\r\n\u0413\u00a9\r\n\u043d\u00a0\u0402\u0412\u0445\u0412\u0444\u0452\u0402\u0402","encoding":"cp1251","bom":false}
+{"bytes":"ffc1bfc2fffff4908080c3a9","text":"\u044f\u0411\u0457\u0412\u044f\u044f\u0444\u0452\u0402\u0402\u0413\u00a9","encoding":"cp1251","bom":false}
+{"bytes":"80c20d0ac3a9f4908080","text":"\u0402\u0412\r\n\u0413\u00a9\u0444\u0452\u0402\u0402","encoding":"cp1251","bom":false}
+{"bytes":"c3a9","text":"\u00e9","encoding":"utf8","bom":false}
+{"bytes":"98c2ffeda080f0808080","text":"\u0098\u00c2\u00ff\u00ed\u00a0\u0080\u00f0\u0080\u0080\u0080","encoding":"latin1","bom":false}
+{"bytes":"4730200d0ae228a180cfcf","text":"G0 \r\n\u0432(\u040e\u0402\u041f\u041f","encoding":"cp1251","bom":false}
+{"bytes":"eda0804730e08080f598c080bf","text":"\u00ed\u00a0\u0080G0\u00e0\u0080\u0080\u00f5\u0098\u00c0\u0080\u00bf","encoding":"latin1","bom":false}
+{"bytes":"e228a1f4908080e08080c080e228a1","text":"\u0432(\u040e\u0444\u0452\u0402\u0402\u0430\u0402\u0402\u0410\u0402\u0432(\u040e","encoding":"cp1251","bom":false}
+{"bytes":"","text":"","encoding":"utf8","bom":false}
+{"bytes":"","text":"","encoding":"utf8","bom":false}
+{"bytes":"f09f98f490808020","text":"\u00f0\u009f\u0098\u00f4\u0090\u0080\u0080 ","encoding":"latin1","bom":false}
+{"bytes":"ff20","text":"\u044f ","encoding":"cp1251","bom":false}
+{"bytes":"80f4908080e282","text":"\u0402\u0444\u0452\u0402\u0402\u0432\u201a","encoding":"cp1251","bom":false}
+{"bytes":"bfc3a9eda080f4908080eda080f4908080cfe08080","text":"\u0457\u0413\u00a9\u043d\u00a0\u0402\u0444\u0452\u0402\u0402\u043d\u00a0\u0402\u0444\u0452\u0402\u0402\u041f\u0430\u0402\u0402","encoding":"cp1251","bom":false}
+{"bytes":"f5cf4730cf98","text":"\u00f5\u00cfG0\u00cf\u0098","encoding":"latin1","bom":false}
+{"bytes":"4730c080c3a9c3a9","text":"G0\u0410\u0402\u0413\u00a9\u0413\u00a9","encoding":"cp1251","bom":false}
+{"bytes":"0d0a20f520f5bfc1bfbf","text":"\r\n \u0445 \u0445\u0457\u0411\u0457\u0457","encoding":"cp1251","bom":false}
+{"bytes":"c3a9c3a9efbbbf98cf","text":"\u00c3\u00a9\u00c3\u00a9\u00ef\u00bb\u00bf\u0098\u00cf","encoding":"latin1","bom":false}
+{"bytes":"20c080c080f0808080c2","text":" \u0410\u0402\u0410\u0402\u0440\u0402\u0402\u0402\u0412","encoding":"cp1251","bom":false}
+{"bytes":"20e080800d0a","text":" \u0430\u0402\u0402\r\n","encoding":"cp1251","bom":false}
+{"bytes":"98f0808080","text":"\u0098\u00f0\u0080\u0080\u0080","encoding":"latin1","bom":false}
+{"bytes":"c3a9","text":"\u00e9","encoding":"utf8","bom":false}
+{"bytes":"ffc1bfc1bfc2f4908080","text":"\u044f\u0411\u0457\u0411\u0457\u0412\u0444\u0452\u0402\u0402","encoding":"cp1251","bom":false}
+{"bytes":"f4908080204730c2","text":"\u0444\u0452\u0402\u0402 G0\u0412","encoding":"cp1251","bom":false}
+{"bytes":"473020eda080efbbbf","text":"G0 \u043d\u00a0\u0402\u043f\u00bb\u0457","encoding":"cp1251","bom":false}
+{"bytes":"0d0a20","text":"\r\n ","encoding":"utf8","bom":false}
+{"bytes":"0d0ac3a9f09f9880","text":"\r\n\u00e9\ud83d\ude00","encoding":"utf8","bom":false}
+{"bytes":"4730bff4908080c3a9","text":"G0\u0457\u0444\u0452\u0402\u0402\u0413\u00a9","encoding":"cp1251","bom":false}
+{"bytes":"bff0808080e08080","text":"\u0457\u0440\u0402\u0402\u0402\u0430\u0402\u0402","encoding":"cp1251","bom":false}
+{"bytes":"fff08080800d0abf","text":"\u044f\u0440\u0402\u0402\u0402\r\n\u0457","encoding":"cp1251","bom":false}
+{"bytes":"80c080c0804730f0808080","text":"\u0402\u0410\u0402\u0410\u0402G0\u0440\u0402\u0402\u0402","encoding":"cp1251","bom":false}
+{"bytes":"f0808080f5f09f9880","text":"\u00f0\u0080\u0080\u0080\u00f5\u00f0\u009f\u0098\u0080","encoding":"latin1","bom":false}
+{"bytes":"f5","text":"\u0445","encoding":"cp1251","bom":false}
+{"bytes":"e0808020eda080c3a9c3a9","text":"\u0430\u0402\u0402 \u043d\u00a0\u0402\u0413\u00a9\u0413\u00a9","encoding":"cp1251","bom":false}
+{"bytes":"e228a1c3a9cf98efbbbf","text":"\u00e2(\u00a1\u00c3\u00a9\u00cf\u0098\u00ef\u00bb\u00bf","encoding":"latin1","bom":false}
+{"bytes":"","text":"","encoding":"utf8","bom":false}
+{"bytes":"cfeda080","text":"\u041f\u043d\u00a0\u0402","encoding":"cp1251","bom":false}
+{"bytes":"cff4908080f0808080","text":"\u041f\u0444\u0452\u0402\u0402\u0440\u0402\u0402\u0402","encoding":"cp1251","bom":false}
+{"bytes":"c3a9","text":"\u00e9","encoding":"utf8","bom":false}
+{"bytes":"c1bff09f980d0aefbbbf","text":"\u00c1\u00bf\u00f0\u009f\u0098\r\n\u00ef\u00bb\u00bf","encoding":"latin1","bom":false}
+{"bytes":"4730f5","text":"G0\u0445","encoding":"cp1251","bom":false}
+{"bytes":"e282","text":"\u0432\u201a","encoding":"cp1251","bom":false}
+{"bytes":"","text":"","encoding":"utf8","bom":false}
+{"bytes":"e228a1ffc080","text":"\u0432(\u040e\u044f\u0410\u0402","encoding":"cp1251","bom":false}
+{"bytes":"c2c20d0a","text":"\u0412\u0412\r\n","encoding":"cp1251","bom":false}
+{"bytes":"","text":"","encoding":"utf8","bom":false}
+{"bytes":"efbbbfefbbbfc3a9ff980d0abf","text":"\ufeff\u00e9\ufffd\ufffd\r\n\ufffd","encoding":"utf8","bom":true}
+{"bytes":"c2f5eda080ffe228a1e08080f0808080","text":"\u0412\u0445\u043d\u00a0\u0402\u044f\u0432(\u040e\u0430\u0402\u0402\u0440\u0402\u0402\u0402","encoding":"cp1251","bom":false}
+{"bytes":"4730bf80","text":"G0\u0457\u0402","encoding":"cp1251","bom":false}
+{"bytes":"80efbbbf8020c1bf","text":"\u0402\u043f\u00bb\u0457\u0402 \u0411\u0457","encoding":"cp1251","bom":false}
+{"bytes":"e228a18020c3a9cfff4730e282","text":"\u0432(\u040e\u0402 \u0413\u00a9\u041f\u044fG0\u0432\u201a","encoding":"cp1251","bom":false}
+{"bytes":"eda080c220eda080e282bf","text":"\u043d\u00a0\u0402\u0412 \u043d\u00a0\u0402\u0432\u201a\u0457","encoding":"cp1251","bom":false}
+{"bytes":"e08080c1bfc080f09f98f09f98","text":"\u00e0\u0080\u0080\u00c1\u00bf\u00c0\u0080\u00f0\u009f\u0098\u00f0\u009f\u0098","encoding":"latin1","bom":false}
+{"bytes":"47300d0a","text":"G0\r\n","encoding":"utf8","bom":false}
+{"bytes":"c1bfc080f09f98e282f5e228a120","text":"\u00c1\u00bf\u00c0\u0080\u00f0\u009f\u0098\u00e2\u0082\u00f5\u00e2(\u00a1 ","encoding":"latin1","bom":false}
+{"bytes":"4730f0808080c2","text":"G0\u0440\u0402\u0402\u0402\u0412","encoding":"cp1251","bom":false}
+{"bytes":"","text":"","encoding":"utf8","bom":false}
+{"bytes":"bfe08080e282c1bf","text":"\u0457\u0430\u0402\u0402\u0432\u201a\u0411\u0457","encoding":"cp1251","bom":false}
+{"bytes":"","text":"","encoding":"utf8","bom":false}
+{"bytes":"f080808080f0808080","text":"\u0440\u0402\u0402\u0402\u0402\u0440\u0402\u0402\u0402","encoding":"cp1251","bom":false}
+{"bytes":"cf80eda080cf98","text":"\u00cf\u0080\u00ed\u00a0\u0080\u00cf\u0098","encoding":"latin1","bom":false}
+{"bytes":"e282bf","text":"\u20bf","encoding":"utf8","bom":false}
+{"bytes":"eda080c2f0808080f0808080e282eda08080","text":"\u043d\u00a0\u0402\u0412\u0440\u0402\u0402\u0402\u0440\u0402\u0402\u0402\u0432\u201a\u043d\u00a0\u0402\u0402","encoding":"cp1251","bom":false}
+{"bytes":"0d0ac1bf80c3a9efbbbfeda080","text":"\r\n\u0411\u0457\u0402\u0413\u00a9\u043f\u00bb\u0457\u043d\u00a0\u0402","encoding":"cp1251","bom":false}
+{"bytes":"c2c3a9e228a180c2f0808080","text":"\u0412\u0413\u00a9\u0432(\u040e\u0402\u0412\u0440\u0402\u0402\u0402","encoding":"cp1251","bom":false}
+{"bytes":"","text":"","encoding":"utf8","bom":false}
+{"bytes":"cfff","text":"\u041f\u044f","encoding":"cp1251","bom":false}
+{"bytes":"4730f09f98cfcfc080","text":"G0\u00f0\u009f\u0098\u00cf\u00cf\u00c0\u0080","encoding":"latin1","bom":false}
+{"bytes":"eda080e08080f5e282e08080f09f98c1bf0d0a","text":"\u00ed\u00a0\u0080\u00e0\u0080\u0080\u00f5\u00e2\u0082\u00e0\u0080\u0080\u00f0\u009f\u0098\u00c1\u00bf\r\n","encoding":"latin1","bom":false}
+{"bytes":"","text":"","encoding":"utf8","bom":false}
+{"bytes":"e08080f09f98f4908080f0808080c1bff5c3a9c080","text":"\u00e0\u0080\u0080\u00f0\u009f\u0098\u00f4\u0090\u0080\u0080\u00f0\u0080\u0080\u0080\u00c1\u00bf\u00f5\u00c3\u00a9\u00c0\u0080","encoding":"latin1","bom":false}
+{"bytes":"c2e282c080c3a9","text":"\u0412\u0432\u201a\u0410\u0402\u0413\u00a9","encoding":"cp1251","bom":false}
+{"bytes":"c298c1bff5","text":"\u00c2\u0098\u00c1\u00bf\u00f5","encoding":"latin1","bom":false}
+{"bytes":"e08080f09f98f0808080202098f520","text":"\u00e0\u0080\u0080\u00f0\u009f\u0098\u00f0\u0080\u0080\u0080  \u0098\u00f5 ","encoding":"latin1","bom":false}
+{"bytes":"ffbfc1bfc2","text":"\u044f\u0457\u0411\u0457\u0412","encoding":"cp1251","bom":false}
+{"bytes":"efbbbfc2","text":"\ufffd","encoding":"utf8","bom":true}
+{"bytes":"c080efbbbff09f98eda080eda08098204730","text":"\u00c0\u0080\u00ef\u00bb\u00bf\u00f0\u009f\u0098\u00ed\u00a0\u0080\u00ed\u00a0\u0080\u0098 G0","encoding":"latin1","bom":false}
+{"bytes":"e228a14730e282e228a1c080","text":"\u0432(\u040eG0\u0432\u201a\u0432(\u040e\u0410\u0402","encoding":"cp1251","bom":false}
+{"bytes":"efbbbfc1bfff20e282e228a1c3a9","text":"\ufffd\ufffd\ufffd \ufffd\ufffd(\ufffd\u00e9","encoding":"utf8","bom":true}
+{"bytes":"4730","text":"G0","encoding":"utf8","bom":false}
+{"bytes":"0d0ae228a1f09f98f09f98","text":"\r\n\u00e2(\u00a1\u00f0\u009f\u0098\u00f0\u009f\u0098","encoding":"latin1","bom":false}
+{"bytes":"f4908080e228a1efbbbff0808080f09f9880","text":"\u00f4\u0090\u0080\u0080\u00e2(\u00a1\u00ef\u00bb\u00bf\u00f0\u0080\u0080\u0080\u00f0\u009f\u0098\u0080","encoding":"latin1","bom":false}
+{"bytes":"f09f98","text":"\u00f0\u009f\u0098","encoding":"latin1","bom":false}
+{"bytes":"eda080cf4730eda080c3a9eda080","text":"\u043d\u00a0\u0402\u041fG0\u043d\u00a0\u0402\u0413\u00a9\u043d\u00a0\u0402","encoding":"cp1251","bom":false}
+{"bytes":"bfc2","text":"\u0457\u0412","encoding":"cp1251","bom":false}
+{"bytes":"efbbbfcff09f98bf","text":"\ufffd\ud83d\ude3f","encoding":"utf8","bom":true}
+{"bytes":"","text":"","encoding":"utf8","bom":false}
+{"bytes":"0d0ac2bfefbbbf4730f5bf","text":"\r\n\u0412\u0457\u043f\u00bb\u0457G0\u0445\u0457","encoding":"cp1251","bom":false}
+{"bytes":"c1bf","text":"\u0411\u0457","encoding":"cp1251","bom":false}
+{"bytes":"","text":"","encoding":"utf8","bom":false}
+{"bytes":"c0800d0aefbbbf98e08080","text":"\u00c0\u0080\r\n\u00ef\u00bb\u00bf\u0098\u00e0\u0080\u0080","encoding":"latin1","bom":false}
+{"bytes":"bff580","text":"\u0457\u0445\u0402","encoding":"cp1251","bom":false}
+{"bytes":"efbbbf","text":"","encoding":"utf8","bom":true}
+{"bytes":"0d0af0808080c080e2820d0abfbf","text":"\r\n\u0440\u0402\u0402\u0402\u0410\u0402\u0432\u201a\r\n\u0457\u0457","encoding":"cp1251","bom":false}
+{"bytes":"e228a10d0ae08080f5f5","text":"\u0432(\u040e\r\n\u0430\u0402\u0402\u0445\u0445","encoding":"cp1251","bom":false}
+{"bytes":"0d0af4908080f0808080c1bfc1bff598","text":"\r\n\u00f4\u0090\u0080\u0080\u00f0\u0080\u0080\u0080\u00c1\u00bf\u00c1\u00bf\u00f5\u0098","encoding":"latin1","bom":false}
+{"bytes":"e228a1c3a9eda080e2820d0ac3a980","text":"\u0432(\u040e\u0413\u00a9\u043d\u00a0\u0402\u0432\u201a\r\n\u0413\u00a9\u0402","encoding":"cp1251","bom":false}
+{"bytes":"f0808080e282","text":"\u0440\u0402\u0402\u0402\u0432\u201a","encoding":"cp1251","bom":false}
+{"bytes":"e282efbbbf80efbbbfc080efbbbff5bf","text":"\u0432\u201a\u043f\u00bb\u0457\u0402\u043f\u00bb\u0457\u0410\u0402\u043f\u00bb\u0457\u0445\u0457","encoding":"cp1251","bom":false}
+{"bytes":"c1bff08080800d0af09f98","text":"\u00c1\u00bf\u00f0\u0080\u0080\u0080\r\n\u00f0\u009f\u0098","encoding":"latin1","bom":false}
+{"bytes":"f0808080eda080e228a120c1bfe228a1","text":"\u0440\u0402\u0402\u0402\u043d\u00a0\u0402\u0432(\u040e \u0411\u0457\u0432(\u040e","encoding":"cp1251","bom":false}
+{"bytes":"80","text":"\u0402","encoding":"cp1251","bom":false}
+{"bytes":"cfc080c2c3a9f4908080","text":"\u041f\u0410\u0402\u0412\u0413\u00a9\u0444\u0452\u0402\u0402","encoding":"cp1251","bom":false}
+{"bytes":"0d0ae228a1cf","text":"\r\n\u0432(\u040e\u041f","encoding":"cp1251","bom":false}
+{"bytes":"fff4908080e080800d0af4908080f09f98f5","text":"\u00ff\u00f4\u0090\u0080\u0080\u00e0\u0080\u0080\r\n\u00f4\u0090\u0080\u0080\u00f0\u009f\u0098\u00f5","encoding":"latin1","bom":false}
+{"bytes":"f09f9880f4908080cf80e228a1","text":"\u00f0\u009f\u0098\u0080\u00f4\u0090\u0080\u0080\u00cf\u0080\u00e2(\u00a1","encoding":"latin1","bom":false}
+{"bytes":"","text":"","encoding":"utf8","bom":false}
+{"bytes":"bfc080c1bfe282f0808080c08020eda080","text":"\u0457\u0410\u0402\u0411\u0457\u0432\u201a\u0440\u0402\u0402\u0402\u0410\u0402 \u043d\u00a0\u0402","encoding":"cp1251","bom":false}
+{"bytes":"","text":"","encoding":"utf8","bom":false}
+{"bytes":"f4908080f09f98cf20efbbbf","text":"\u00f4\u0090\u0080\u0080\u00f0\u009f\u0098\u00cf \u00ef\u00bb\u00bf","encoding":"latin1","bom":false}
+{"bytes":"c3a9e282c1bf4730c2","text":"\u0413\u00a9\u0432\u201a\u0411\u0457G0\u0412","encoding":"cp1251","bom":false}
+{"bytes":"f09f98e228a1c1bf98","text":"\u00f0\u009f\u0098\u00e2(\u00a1\u00c1\u00bf\u0098","encoding":"latin1","bom":false}
+{"bytes":"eda080","text":"\u043d\u00a0\u0402","encoding":"cp1251","bom":false}
+{"bytes":"c1bfe228a1c3a9","text":"\u0411\u0457\u0432(\u040e\u0413\u00a9","encoding":"cp1251","bom":false}
+{"bytes":"","text":"","encoding":"utf8","bom":false}
+{"bytes":"e228a180fff5bfbf","text":"\u0432(\u040e\u0402\u044f\u0445\u0457\u0457","encoding":"cp1251","bom":false}
+{"bytes":"980d0af5e08080","text":"\u0098\r\n\u00f5\u00e0\u0080\u0080","encoding":"latin1","bom":false}
+{"bytes":"cff0808080","text":"\u041f\u0440\u0402\u0402\u0402","encoding":"cp1251","bom":false}
+{"bytes":"e228a1f09f98c2c2bff54730eda080","text":"\u00e2(\u00a1\u00f0\u009f\u0098\u00c2\u00c2\u00bf\u00f5G0\u00ed\u00a0\u0080","encoding":"latin1","bom":false}
+{"bytes":"c2e228a1f4908080f0808080","text":"\u0412\u0432(\u040e\u0444\u0452\u0402\u0402\u0440\u0402\u0402\u0402","encoding":"cp1251","bom":false}
+{"bytes":"4730e2820d0aff","text":"G0\u0432\u201a\r\n\u044f","encoding":"cp1251","bom":false}
+{"bytes":"c080f0808080c2c3a9f0808080e2824730","text":"\u0410\u0402\u0440\u0402\u0402\u0402\u0412\u0413\u00a9\u0440\u0402\u0402\u0402\u0432\u201aG0","encoding":"cp1251","bom":false}
+{"bytes":"80f5","text":"\u0402\u0445","encoding":"cp1251","bom":false}
+{"bytes":"f0808080984730","text":"\u00f0\u0080\u0080\u0080\u0098G0","encoding":"latin1","bom":false}
+{"bytes":"0d0a20e282e2820d0abf","text":"\r\n \u0432\u201a\u0432\u201a\r\n\u0457","encoding":"cp1251","bom":false}
+{"bytes":"","text":"","encoding":"utf8","bom":false}
+{"bytes":"f0808080eda080e282f09f980d0a","text":"\u00f0\u0080\u0080\u0080\u00ed\u00a0\u0080\u00e2\u0082\u00f0\u009f\u0098\r\n","encoding":"latin1","bom":false}
+{"bytes":"f5efbbbff4908080c080","text":"\u0445\u043f\u00bb\u0457\u0444\u0452\u0402\u0402\u0410\u0402","encoding":"cp1251","bom":false}
+{"bytes":"20f09f98","text":" \u00f0\u009f\u0098","encoding":"latin1","bom":false}
+{"bytes":"c2c08098c3a9efbbbf","text":"\u00c2\u00c0\u0080\u0098\u00c3\u00a9\u00ef\u00bb\u00bf","encoding":"latin1","bom":false}
+{"bytes":"98","text":"\u0098","encoding":"latin1","bom":false}
+{"bytes":"80c08080cf98ff","text":"\u0080\u00c0\u0080\u0080\u00cf\u0098\u00ff","encoding":"latin1","bom":false}
+{"bytes":"","text":"","encoding":"utf8","bom":false}
+{"bytes":"200d0a","text":" \r\n","encoding":"utf8","bom":false}
+{"bytes":"0d0ac3a90d0a0d0ac1bfc2e228a180","text":"\r\n\u0413\u00a9\r\n\r\n\u0411\u0457\u0412\u0432(\u040e\u0402","encoding":"cp1251","bom":false}
+{"bytes":"fff0808080e282fff5f09f98f4908080e08080","text":"\u00ff\u00f0\u0080\u0080\u0080\u00e2\u0082\u00ff\u00f5\u00f0\u009f\u0098\u00f4\u0090\u0080\u0080\u00e0\u0080\u0080","encoding":"latin1","bom":false}
+{"bytes":"","text":"","encoding":"utf8","bom":false}
+{"bytes":"c3a9c1bfc3a9e08080c2cf4730f5","text":"\u0413\u00a9\u0411\u0457\u0413\u00a9\u0430\u0402\u0402\u0412\u041fG0\u0445","encoding":"cp1251","bom":false}
+{"bytes":"","text":"","encoding":"utf8","bom":false}
+{"bytes":"c3a9c1bf","text":"\u0413\u00a9\u0411\u0457","encoding":"cp1251","bom":false}
+{"bytes":"","text":"","encoding":"utf8","bom":false}
+{"bytes":"4730eda080","text":"G0\u043d\u00a0\u0402","encoding":"cp1251","bom":false}
+{"bytes":"efbbbfc2","text":"\ufffd","encoding":"utf8","bom":true}
+{"bytes":"47300d0a","text":"G0\r\n","encoding":"utf8","bom":false}
+{"bytes":"ffe08080","text":"\u044f\u0430\u0402\u0402","encoding":"cp1251","bom":false}
+{"bytes":"eda080c2ffbfffcf98","text":"\u00ed\u00a0\u0080\u00c2\u00ff\u00bf\u00ff\u00cf\u0098","encoding":"latin1","bom":false}
+{"bytes":"c080f4908080e228a14730cfefbbbf","text":"\u0410\u0402\u0444\u0452\u0402\u0402\u0432(\u040eG0\u041f\u043f\u00bb\u0457","encoding":"cp1251","bom":false}
+{"bytes":"20c1bfbf0d0af4908080","text":" \u0411\u0457\u0457\r\n\u0444\u0452\u0402\u0402","encoding":"cp1251","bom":false}
+{"bytes":"c3a9e08080cfc2f490808080cf","text":"\u0413\u00a9\u0430\u0402\u0402\u041f\u0412\u0444\u0452\u0402\u0402\u0402\u041f","encoding":"cp1251","bom":false}
+{"bytes":"","text":"","encoding":"utf8","bom":false}
+{"bytes":"e282e228a1e228a1e228a1c1bf","text":"\u0432\u201a\u0432(\u040e\u0432(\u040e\u0432(\u040e\u0411\u0457","encoding":"cp1251","bom":false}
+{"bytes":"0d0ae08080","text":"\r\n\u0430\u0402\u0402","encoding":"cp1251","bom":false}
+{"bytes":"f5","text":"\u0445","encoding":"cp1251","bom":false}
+{"bytes":"c1bf","text":"\u0411\u0457","encoding":"cp1251","bom":false}
+{"bytes":"ffeda080e080800d0af490808080c080e282","text":"\u044f\u043d\u00a0\u0402\u0430\u0402\u0402\r\n\u0444\u0452\u0402\u0402\u0402\u0410\u0402\u0432\u201a","encoding":"cp1251","bom":false}
+{"bytes":"cf4730","text":"\u041fG0","encoding":"cp1251","bom":false}
+{"bytes":"0d0aefbbbfc220","text":"\r\n\u043f\u00bb\u0457\u0412 ","encoding":"cp1251","bom":false}
+{"bytes":"80f09f98efbbbfe228a1f09f98","text":"\u0080\u00f0\u009f\u0098\u00ef\u00bb\u00bf\u00e2(\u00a1\u00f0\u009f\u0098","encoding":"latin1","bom":false}
+{"bytes":"e228a1e08080c3a998ff80","text":"\u00e2(\u00a1\u00e0\u0080\u0080\u00c3\u00a9\u0098\u00ff\u0080","encoding":"latin1","bom":false}
+{"bytes":"c080cf8098e228a1","text":"\u00c0\u0080\u00cf\u0080\u0098\u00e2(\u00a1","encoding":"latin1","bom":false}
+{"bytes":"bff490808020e08080","text":"\u0457\u0444\u0452\u0402\u0402 \u0430\u0402\u0402","encoding":"cp1251","bom":false}
+{"bytes":"fff09f98","text":"\u00ff\u00f0\u009f\u0098","encoding":"latin1","bom":false}
+{"bytes":"0d0a0d0ae282c08080ff","text":"\r\n\r\n\u0432\u201a\u0410\u0402\u0402\u044f","encoding":"cp1251","bom":false}
+{"bytes":"","text":"","encoding":"utf8","bom":false}
+{"bytes":"e228a1","text":"\u0432(\u040e","encoding":"cp1251","bom":false}
+{"bytes":"c220eda080bf","text":"\u0412 \u043d\u00a0\u0402\u0457","encoding":"cp1251","bom":false}
+{"bytes":"eda080","text":"\u043d\u00a0\u0402","encoding":"cp1251","bom":false}
+{"bytes":"bfc1bfc2","text":"\u0457\u0411\u0457\u0412","encoding":"cp1251","bom":false}
+{"bytes":"ffffbfeda080f09f98efbbbfe228a1","text":"\u00ff\u00ff\u00bf\u00ed\u00a0\u0080\u00f0\u009f\u0098\u00ef\u00bb\u00bf\u00e2(\u00a1","encoding":"latin1","bom":false}
+{"bytes":"c080c080","text":"\u0410\u0402\u0410\u0402","encoding":"cp1251","bom":false}
+{"bytes":"c1bfe228a1eda080e08080cf98f0808080c1bf","text":"\u00c1\u00bf\u00e2(\u00a1\u00ed\u00a0\u0080\u00e0\u0080\u0080\u00cf\u0098\u00f0\u0080\u0080\u0080\u00c1\u00bf","encoding":"latin1","bom":false}
+{"bytes":"","text":"","encoding":"utf8","bom":false}
+{"bytes":"e282e080804730f09f98","text":"\u00e2\u0082\u00e0\u0080\u0080G0\u00f0\u009f\u0098","encoding":"latin1","bom":false}
+{"bytes":"","text":"","encoding":"utf8","bom":false}
+{"bytes":"ffc2f0808080c080cff0808080bfbf","text":"\u044f\u0412\u0440\u0402\u0402\u0402\u0410\u0402\u041f\u0440\u0402\u0402\u0402\u0457\u0457","encoding":"cp1251","bom":false}
+{"bytes":"e2820d0a809820f0808080e282c2","text":"\u00e2\u0082\r\n\u0080\u0098 \u00f0\u0080\u0080\u0080\u00e2\u0082\u00c2","encoding":"latin1","bom":false}
+{"bytes":"f0808080bff09f982080","text":"\u00f0\u0080\u0080\u0080\u00bf\u00f0\u009f\u0098 \u0080","encoding":"latin1","bom":false}
+{"bytes":"c080e228a1980d0ac080cf","text":"\u00c0\u0080\u00e2(\u00a1\u0098\r\n\u00c0\u0080\u00cf","encoding":"latin1","bom":false}
+{"bytes":"e228a10d0ac080c080f5","text":"\u0432(\u040e\r\n\u0410\u0402\u0410\u0402\u0445","encoding":"cp1251","bom":false}
+{"bytes":"","text":"","encoding":"utf8","bom":false}
+{"bytes":"800d0a98c080efbbbf","text":"\u0080\r\n\u0098\u00c0\u0080\u00ef\u00bb\u00bf","encoding":"latin1","bom":false}
+{"bytes":"bf98f4908080f4908080e282cf0d0a20","text":"\u00bf\u0098\u00f4\u0090\u0080\u0080\u00f4\u0090\u0080\u0080\u00e2\u0082\u00cf\r\n ","encoding":"latin1","bom":false}

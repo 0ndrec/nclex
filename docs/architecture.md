@@ -32,6 +32,8 @@ nclex
 ├── number      fixed-point decimal: parse, compare, format
 ├── lex         tokens of one line, diagnostics
 ├── program     source buffer + line index + token columns, edits     (M2)
+├── stream      line-by-line reading from BufRead, decoding           (M2)
+├── query       search, tool changes, motion modes, blocks            (M2)
 ├── sim         modal state, snapshots, geometry           feature    (M3)
 ├── lint        Rule trait and rules                       feature    (M4)
 ├── edit        formatting and transforms                  feature    (M5)
@@ -47,10 +49,21 @@ library's dependency tree stays clean for Rust users.
 
 ## Data layout
 
-- **One buffer.** A program owns its source text once. Lines are `(start, end,
-  terminator)` offsets; tokens are rows in parallel arrays: start offset, length,
-  kind, address letter, mantissa, scale. A token is a small `Copy` handle that
-  borrows the program.
+- **One buffer.** A program owns its source text once, and two columns
+  describe it. The line column has 8 bytes per line: its start and where its
+  tokens start in the token column. The token column has an 8-byte slot per
+  token (start within its line; kind, address, diagnostic and scale packed in
+  32 bits) and, for a word, a second slot with its 64-bit value right after it.
+  Lengths are not stored: a token ends where the next begins, a line's
+  terminator is read from the source. Spaces and comments, a large share of real programs, cost 8 bytes,
+  and a word's value is next to it when it is read. A `Line` is a small `Copy`
+  handle that borrows the program; tokens are rebuilt from the slots on the fly.
+- **Local edits.** An edit lexes the lines it touches and stops where the line
+  splitting meets an old line start past the inserted text. Token starts are
+  relative to their line, so the slots after the edit move unchanged; only the
+  line column after it is shifted.
+- **Exact memory.** The heap use of a program is the source + 8 bytes per line +
+  8 per token + 8 per word, plus 8; a test checks the figure to the byte.
 - **Offsets are `u32`.** One program is limited to 4 GiB of source. Larger input
   is reported as an error at load time rather than silently truncated.
 - **Zero-copy text.** Token text is a `&str` slice of the buffer. Nothing is copied

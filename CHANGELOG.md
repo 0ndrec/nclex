@@ -8,6 +8,11 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-05
+
+The program store (milestone 2): whole programs with line kinds, edits,
+streaming and queries. Minimum supported Rust version: 1.85.
+
 ### Added
 
 - `lex::facts` and `lex::LineFacts`: what a line is (`LineKind`: blank, header,
@@ -18,11 +23,52 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 - `Dialect::axes`, `Dialect::is_axis` and `Dialect::with_axes`, with the axes of
   the nctab profiles for the built-in dialects; `axes` in dialect files;
   `DialectErrorKind::InvalidAxis`.
+- `program::Program`: a whole program in one buffer, lexed once, with its lines
+  (`Line`: content, terminator, span, tokens, facts) found by index in O(1) or by
+  byte offset in O(log lines), and its tokens read back without allocation
+  (program store specification). Memory is exact: the source, 8 bytes per line,
+  8 per token and 8 more per word. Sources over 4 GiB are refused with
+  `ProgramErrorKind::TooLarge`.
+- `Program::replace` and `Program::replace_lines`: edit a program by byte or
+  line range; only the lines the edit touches are lexed again, and the returned
+  `Change` names the old and new lines (program specification, section 5).
+  Refused edits (`OutOfBounds`, `NotCharBoundary`, `TooLarge`) change nothing.
+  `Program::shrink_to_fit` gives back the spare capacity edits leave.
+- `stream::Reader`: read a program line by line from any `BufRead`, in memory
+  bounded by its longest line, with UTF-8, Windows-1251 or Latin-1 decoding, an
+  optional line-length limit and errors that name the line (streaming
+  specification).
+- `text::decode`: decode the bytes of a whole file as nctab does (byte order
+  mark, UTF-8, Windows-1251, Latin-1); it agrees with nctab 0.2.1 on 253 byte
+  strings, invalid UTF-8 included.
+- `query`: find text (`Query::text`, either case or exact, comments skipped
+  unless asked), words with value conditions (`Query::word` with `value`, `min`,
+  `max`) and G/M codes (`Query::code`, so `G01` finds `G1` and `G1.0`; anything
+  else is refused with `QueryErrorKind::BadCode`); walk the tool changes
+  (`tool_changes`) and the lines that set a motion mode (`motion_mode_lines`);
+  find a block by number (`block`). Each is one lazy pass over the lines,
+  without allocation per line or per match, over `Program::lines` or the new
+  `Program::lines_in` (query specification). The results agree with nctab
+  0.2.1's search and editor navigation on 456 programs.
 
 ### Performance
 
 - Lexing with line facts: 21 ms for the 100 000-block program, about
   170 MiB/s; lexing alone is unchanged at about 210 MiB/s.
+- Building a `Program` from the 100 000-block program: 22 ms, about 165 MiB/s,
+  holding 12.0 MB besides the 3.7 MB source; reading all its tokens back: 3.6 ms,
+  about 990 MiB/s; the facts of all its lines: 6.8 ms, about 525 MiB/s.
+- Streaming that program through `stream::Reader` with line facts: 22 ms,
+  about 165 MiB/s, against 19 ms for the same work on text already in memory.
+- Replacing one block of that program: 1.2 µs at the end, 170 µs in the middle,
+  350 µs at the start (the rest of the program is moved, not lexed again).
+- Queries over the built 100 000-block program: a literal found in half the
+  lines 7.4 ms, a literal found in none 2.6 ms (about 1.4 GiB/s), a word with a
+  value range 6.5 ms, a G code on every block 5.4 ms, the tool changes 1.8 ms and
+  the motion-mode lines 2.3 ms. Lines that cannot match are skipped by a byte
+  scan, eight bytes at a time; words are picked out of the token store without
+  decoding the other tokens.
+- Comparing two `Decimal`s of the same scale no longer widens them to 128 bits.
 
 ## [0.1.0] - 2026-12-05
 
@@ -51,5 +97,6 @@ The first release: the lexer (milestone 1). Minimum supported Rust version: 1.85
   allocation; line splitting alone about 970 MiB/s (`cargo bench`, x86-64
   desktop, Windows, Rust 1.100).
 
-[Unreleased]: https://github.com/0ndrec/nclex/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/0ndrec/nclex/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/0ndrec/nclex/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/0ndrec/nclex/releases/tag/v0.1.0

@@ -1,0 +1,539 @@
+//! Finding text, words, codes, tool changes, motion modes and blocks in the
+//! lines of a [`Program`](crate::program::Program).
+//!
+//! Queries read lines lazily, in order, and allocate nothing per line or per
+//! match. The behaviour is defined by the [query specification].
+//!
+//! [query specification]: https://github.com/0ndrec/nclex/blob/main/docs/spec/query.md
+
+use alloc::boxed::Box;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::fmt;
+use core::iter::FusedIterator;
+use core::ops::Range;
+
+use crate::lex::{TokenKind, Value};
+use crate::number::Decimal;
+use crate::program::{Line, LineTokens, Lines};
+
+/// What to look for: text, a word or a G/M code.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Query {
+    pattern: Pattern,
+    case_sensitive: bool,
+    in_comments: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Pattern {
+    Text(Box<str>),
+    Word {
+        address: char,
+        values: Vec<Decimal>,
+        min: Option<Decimal>,
+        max: Option<Decimal>,
+    },
+}
+
+impl Query {
+    /// Occurrences of `literal` in line contents (S-2.1).
+    pub fn text(literal: impl Into<String>) -> Self {
+        Self {
+            pattern: Pattern::Text(literal.into().into_boxed_str()),
+            case_sensitive: false,
+            in_comments: false,
+        }
+    }
+
+    /// Words with `address`, in either case (S-2.4).
+    #[must_use]
+    pub fn word(address: char) -> Self {
+        Self {
+            pattern: Pattern::Word {
+                address: address.to_ascii_uppercase(),
+                values: Vec::new(),
+                min: None,
+                max: None,
+            },
+            case_sensitive: false,
+            in_comments: false,
+        }
+    }
+
+    /// The words of a G or M code such as `G01` or `M8` (S-2.5).
+    ///
+    /// # Errors
+    ///
+    /// [`BadCode`](QueryErrorKind::BadCode) unless `code` is `G` or `M` and a
+    /// number.
+    pub fn code(code: &str) -> Result<Self, QueryError> {
+        let bad = QueryError {
+            kind: QueryErrorKind::BadCode,
+        };
+        let mut chars = code.chars();
+        let Some(address @ ('G' | 'g' | 'M' | 'm')) = chars.next() else {
+            return Err(bad);
+        };
+        let number = chars.as_str();
+        let (integer, fraction) = number.split_once('.').unwrap_or((number, "1"));
+        let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+        if !digits(integer) || !digits(fraction) {
+            return Err(bad);
+        }
+        let value: Decimal = number.parse().map_err(|_| bad.clone())?;
+        Ok(Self::word(address).value(value))
+    }
+
+    /// Whether text matches letters in their case only (S-2.2).
+    #[must_use]
+    pub const fn case_sensitive(mut self, yes: bool) -> Self {
+        self.case_sensitive = yes;
+        self
+    }
+
+    /// Whether text inside comments counts (S-2.3).
+    #[must_use]
+    pub const fn in_comments(mut self, yes: bool) -> Self {
+        self.in_comments = yes;
+        self
+    }
+
+    /// Also matches words of this value (S-2.4); text queries ignore it.
+    #[must_use]
+    pub fn value(mut self, value: Decimal) -> Self {
+        if let Pattern::Word { values, .. } = &mut self.pattern {
+            values.push(value);
+        }
+        self
+    }
+
+    /// Matches words of at least this value (S-2.4); text queries ignore it.
+    #[must_use]
+    pub fn min(mut self, value: Decimal) -> Self {
+        if let Pattern::Word { min, .. } = &mut self.pattern {
+            *min = Some(value);
+        }
+        self
+    }
+
+    /// Matches words of at most this value (S-2.4); text queries ignore it.
+    #[must_use]
+    pub fn max(mut self, value: Decimal) -> Self {
+        if let Pattern::Word { max, .. } = &mut self.pattern {
+            *max = Some(value);
+        }
+        self
+    }
+
+    /// The matches in `lines`, in order (S-2.6).
+    #[must_use]
+    pub fn find<'p, 'q>(&'q self, lines: Lines<'p>) -> Matches<'p, 'q> {
+        Matches {
+            query: self,
+            lines,
+            cursor: None,
+        }
+    }
+
+    /// Where the matches in `line` start, or `None` when it has none for sure
+    /// (S-4.1).
+    fn start<'p>(&self, line: Line<'p>) -> Option<Cursor<'p>> {
+        let content = line.content();
+        let at = match &self.pattern {
+            Pattern::Text(literal) => {
+                let at = find(content, 0, literal, self.case_sensitive)?;
+                if line.is_blank() {
+                    return None;
+                }
+                at
+            }
+            Pattern::Word { address, .. } => may_contain(content, *address).then_some(0)?,
+        };
+        Some(Cursor {
+            line,
+            at,
+            tokens: line.tokens(),
+            token_end: 0,
+            in_comment: false,
+        })
+    }
+
+    /// The next match at or after the cursor, if any.
+    fn next_in<'p>(&self, cursor: &mut Cursor<'p>) -> Option<Match<'p>> {
+        let content = cursor.line.content();
+        match &self.pattern {
+            Pattern::Text(literal) => loop {
+                let start = find(content, cursor.at, literal, self.case_sensitive)?;
+                let end = start + literal.len();
+                cursor.at = end;
+                if !self.in_comments && cursor.inside_comment(start, end) {
+                    continue;
+                }
+                return Some(Match {
+                    line: cursor.line,
+                    span: start..end,
+                    text: content.get(start..end).unwrap_or_default(),
+                });
+            },
+            Pattern::Word {
+                address,
+                values,
+                min,
+                max,
+            } => {
+                let unconditional = values.is_empty() && min.is_none() && max.is_none();
+                let accepts = |value: Value<'_>| {
+                    if unconditional {
+                        return true;
+                    }
+                    let Value::Number(value) = value else {
+                        return false;
+                    };
+                    (values.is_empty() || values.contains(&value))
+                        && min.is_none_or(|min| value >= min)
+                        && max.is_none_or(|max| value <= max)
+                };
+                let letter = u8::try_from(*address).ok()?;
+                while let Some(token) = cursor.tokens.next_word(letter) {
+                    if let TokenKind::Word { value, .. } = token.kind() {
+                        if accepts(value) {
+                            return Some(Match {
+                                line: cursor.line,
+                                span: token.span(),
+                                text: token.text(),
+                            });
+                        }
+                    }
+                }
+                None
+            }
+        }
+    }
+}
+
+/// The search state in one line.
+#[derive(Debug, Clone)]
+struct Cursor<'p> {
+    line: Line<'p>,
+    /// Where a text search resumes in the line's content.
+    at: usize,
+    /// The tokens not yet read.
+    tokens: LineTokens<'p>,
+    /// The end of the token last read, for the comment check.
+    token_end: usize,
+    /// Whether the token last read is a comment.
+    in_comment: bool,
+}
+
+impl Cursor<'_> {
+    /// Whether `start..end` lies wholly inside a comment token (S-2.3). Calls
+    /// come in order of position, so the tokens are read once.
+    fn inside_comment(&mut self, start: usize, end: usize) -> bool {
+        while self.token_end <= start {
+            let Some((end, comment)) = self.tokens.next_comment_extent() else {
+                return false;
+            };
+            self.token_end = end;
+            self.in_comment = comment;
+        }
+        self.in_comment && end <= self.token_end
+    }
+}
+
+/// Whether two bytes are equal, or equal ignoring ASCII case.
+#[inline]
+fn same(a: u8, b: u8, exact: bool) -> bool {
+    if exact {
+        a == b
+    } else {
+        a.eq_ignore_ascii_case(&b)
+    }
+}
+
+/// The first byte of `hay` equal to `byte`, or equal ignoring ASCII case
+/// unless `exact`. Eight bytes at a time: a letter's two cases differ only in
+/// bit `0x20`, so setting that bit in every byte makes one comparison find
+/// both.
+fn position(hay: &[u8], byte: u8, exact: bool) -> Option<usize> {
+    const ONES: u64 = u64::from_ne_bytes([0x01; 8]);
+    const HIGHS: u64 = u64::from_ne_bytes([0x80; 8]);
+    let mask = if !exact && byte.is_ascii_alphabetic() {
+        0x20
+    } else {
+        0
+    };
+    let target = byte | mask;
+    let (masks, targets) = (
+        u64::from_ne_bytes([mask; 8]),
+        u64::from_ne_bytes([target; 8]),
+    );
+    let mut chunks = hay.chunks_exact(8);
+    let mut offset = 0;
+    for chunk in chunks.by_ref() {
+        let word = u64::from_ne_bytes(<[u8; 8]>::try_from(chunk).unwrap_or_default());
+        let diff = (word | masks) ^ targets;
+        // Whether a byte of `diff` is zero.
+        if diff.wrapping_sub(ONES) & !diff & HIGHS != 0 {
+            if let Some(at) = chunk.iter().position(|&b| b | mask == target) {
+                return Some(offset + at);
+            }
+        }
+        offset += 8;
+    }
+    chunks
+        .remainder()
+        .iter()
+        .position(|&b| b | mask == target)
+        .map(|at| offset + at)
+}
+
+/// The first occurrence of `needle` in `haystack` at or after `from`. Matching
+/// bytes of a valid UTF-8 needle only ever start and end on character
+/// boundaries, since non-ASCII bytes compare exactly.
+fn find(haystack: &str, from: usize, needle: &str, exact: bool) -> Option<usize> {
+    let hay = haystack.as_bytes().get(from..)?;
+    let (&first, rest) = needle.as_bytes().split_first()?;
+    let mut next = 0;
+    while let Some(candidate) = hay.get(next..) {
+        let at = next + position(candidate, first, exact)?;
+        let tail = hay.get(at + 1..at + 1 + rest.len())?;
+        if tail.iter().zip(rest).all(|(&a, &b)| same(a, b, exact)) {
+            return Some(from + at);
+        }
+        next = at + 1;
+    }
+    None
+}
+
+/// Whether `content` may hold a word with `address`: false only when the
+/// letter is in neither case (S-4.1).
+fn may_contain(content: &str, address: char) -> bool {
+    u8::try_from(address).map_or(true, |letter| {
+        position(content.as_bytes(), letter, false).is_some()
+    })
+}
+
+/// The value of a word as an integer, if it is one.
+fn integer(value: Value<'_>) -> Option<i64> {
+    match value {
+        Value::Number(number) => number.to_i64(),
+        _ => None,
+    }
+}
+
+/// The value of the first word with `address` in `line`, if it has one.
+fn first_word(line: Line<'_>, address: char) -> Option<Value<'_>> {
+    if !may_contain(line.content(), address) {
+        return None;
+    }
+    match line.tokens().next_word(u8::try_from(address).ok()?)?.kind() {
+        TokenKind::Word { value, .. } => Some(value),
+        _ => None,
+    }
+}
+
+/// An iterator over the matches of a [`Query`].
+///
+/// Created by [`Query::find`].
+#[derive(Debug, Clone)]
+pub struct Matches<'p, 'q> {
+    query: &'q Query,
+    lines: Lines<'p>,
+    /// The line being searched.
+    cursor: Option<Cursor<'p>>,
+}
+
+impl<'p> Iterator for Matches<'p, '_> {
+    type Item = Match<'p>;
+
+    fn next(&mut self) -> Option<Match<'p>> {
+        let query = self.query;
+        loop {
+            if let Some(found) = self.cursor.as_mut().and_then(|c| query.next_in(c)) {
+                return Some(found);
+            }
+            let line = self.lines.next()?;
+            self.cursor = query.start(line);
+        }
+    }
+}
+
+impl FusedIterator for Matches<'_, '_> {}
+
+/// One match of a [`Query`].
+#[derive(Debug, Clone)]
+pub struct Match<'p> {
+    line: Line<'p>,
+    span: Range<usize>,
+    text: &'p str,
+}
+
+impl<'p> Match<'p> {
+    /// The line of the match.
+    #[must_use]
+    pub const fn line(&self) -> Line<'p> {
+        self.line
+    }
+
+    /// Where the match is in the line's content, in bytes.
+    #[must_use]
+    pub fn span(&self) -> Range<usize> {
+        self.span.clone()
+    }
+
+    /// The matched text.
+    #[must_use]
+    pub const fn text(&self) -> &'p str {
+        self.text
+    }
+
+    /// The block number of the match's line (L-6.1).
+    #[must_use]
+    pub fn block_number(&self) -> Option<i64> {
+        self.line.facts().block_number()
+    }
+}
+
+/// A line that changes the tool, and the tool it selects.
+#[derive(Debug, Clone, Copy)]
+pub struct ToolChange<'p> {
+    line: Line<'p>,
+    tool: Option<i64>,
+}
+
+impl<'p> ToolChange<'p> {
+    /// The line.
+    #[must_use]
+    pub const fn line(&self) -> Line<'p> {
+        self.line
+    }
+
+    /// The tool, or `None` when the word's value is not an integer.
+    #[must_use]
+    pub const fn tool(&self) -> Option<i64> {
+        self.tool
+    }
+}
+
+/// The lines in `lines` that change the tool, the tool being the first word
+/// with `address` on a line (S-3.1).
+#[must_use]
+pub fn tool_changes(lines: Lines<'_>, address: char) -> ToolChanges<'_> {
+    ToolChanges {
+        lines,
+        address: address.to_ascii_uppercase(),
+        last: None,
+    }
+}
+
+/// An iterator over tool changes.
+///
+/// Created by [`tool_changes`].
+#[derive(Debug, Clone)]
+pub struct ToolChanges<'p> {
+    lines: Lines<'p>,
+    address: char,
+    /// The tool of the last change; `None` before the first one, so that it
+    /// is a change whatever its tool.
+    last: Option<i64>,
+}
+
+impl<'p> Iterator for ToolChanges<'p> {
+    type Item = ToolChange<'p>;
+
+    fn next(&mut self) -> Option<ToolChange<'p>> {
+        let address = self.address;
+        for line in self.lines.by_ref() {
+            let Some(value) = first_word(line, address) else {
+                continue;
+            };
+            let tool = integer(value);
+            if tool.is_some() && tool == self.last {
+                continue;
+            }
+            self.last = tool;
+            return Some(ToolChange { line, tool });
+        }
+        None
+    }
+}
+
+impl FusedIterator for ToolChanges<'_> {}
+
+/// The lines in `lines` with a `G0`, `G1`, `G2` or `G3` word (S-3.2).
+#[must_use]
+pub fn motion_mode_lines(lines: Lines<'_>) -> MotionModeLines<'_> {
+    MotionModeLines { lines }
+}
+
+/// An iterator over the lines that set a motion mode.
+///
+/// Created by [`motion_mode_lines`].
+#[derive(Debug, Clone)]
+pub struct MotionModeLines<'p> {
+    lines: Lines<'p>,
+}
+
+impl<'p> Iterator for MotionModeLines<'p> {
+    type Item = Line<'p>;
+
+    fn next(&mut self) -> Option<Line<'p>> {
+        self.lines.by_ref().find(|line| {
+            if !may_contain(line.content(), 'G') {
+                return false;
+            }
+            let mut tokens = line.tokens();
+            while let Some(token) = tokens.next_word(b'G') {
+                if let TokenKind::Word { value, .. } = token.kind() {
+                    if matches!(integer(value), Some(0..=3)) {
+                        return true;
+                    }
+                }
+            }
+            false
+        })
+    }
+}
+
+impl FusedIterator for MotionModeLines<'_> {}
+
+/// The first line in `lines` with block number `number` (S-3.3).
+#[must_use]
+pub fn block(mut lines: Lines<'_>, number: i64) -> Option<Line<'_>> {
+    lines.find(|line| line.facts().block_number() == Some(number))
+}
+
+/// Why a query could not be made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QueryError {
+    kind: QueryErrorKind,
+}
+
+impl QueryError {
+    /// What was wrong.
+    #[must_use]
+    pub const fn kind(&self) -> QueryErrorKind {
+        self.kind
+    }
+}
+
+/// The kind of a [`QueryError`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum QueryErrorKind {
+    /// The code is not `G` or `M` followed by a number (S-2.5).
+    BadCode,
+}
+
+impl fmt::Display for QueryError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.kind {
+            QueryErrorKind::BadCode => f.write_str(
+                "bad-code: expected G or M and a number of at most 18 digits, such as G01 or M8",
+            ),
+        }
+    }
+}
+
+impl core::error::Error for QueryError {}

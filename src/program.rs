@@ -1,0 +1,889 @@
+//! Whole programs in one buffer.
+//!
+//! A [`Program`] owns a program's source, splits it into lines and lexes every
+//! line once, keeping the results in two compact columns rather than in an
+//! object per line or per token. [`Line`] handles and the [`Token`]s they yield
+//! borrow the program. The behaviour is defined by the [program store
+//! specification].
+//!
+//! # Layout
+//!
+//! Offsets are `u32`. Each line costs 8 bytes: where it starts and where its
+//! tokens start in the token column. The token column is made of 8-byte slots:
+//! each token has one, holding where it starts and a packed word of kind,
+//! address, diagnostic and scale; a word has a second slot right after it for its
+//! 64-bit value (the mantissa of a number, or the length of an expression's
+//! text). Spaces, comments and the other tokens without a value cost 8 bytes, and
+//! reading a word finds its value next to it.
+//!
+//! A token's start is relative to its line, and its end is the next token's
+//! start or the end of the line's content, so it is not stored; a line's
+//! terminator is read back from the source.
+//!
+//! # Edits
+//!
+//! An edit relexes the lines it touches and stops as soon as the line splitting
+//! meets an old line start past the inserted text: from there on, lines are
+//! split and lexed as before. Because token starts are relative, the slots of the
+//! lines after the edit move as they are, and only the line column after it is
+//! adjusted.
+//!
+//! A word is at least two bytes long and every other token at least one, so the
+//! token column never has more slots than the source has bytes, and its indices
+//! fit in `u32` like the offsets.
+//!
+//! [program store specification]: https://github.com/0ndrec/nclex/blob/main/docs/spec/program.md
+
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::fmt;
+use core::iter::FusedIterator;
+use core::ops::Range;
+
+use crate::dialect::Dialect;
+use crate::lex::{DiagnosticCode, LineFacts, Token, TokenKind, Value, tokens};
+use crate::number::Decimal;
+use crate::text;
+
+/// A program: its source, lines and tokens.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::lex::LineKind;
+/// use nclex::program::Program;
+///
+/// let program = Program::new("%\nO1000\nN10 G0 X1\nM30\n%\n", Dialect::fanuc_mill())?;
+/// assert_eq!(program.line_count(), 5);
+///
+/// let moves = program.lines().filter(|line| line.facts().kind() == LineKind::Motion);
+/// assert_eq!(moves.map(|line| line.content()).collect::<Vec<_>>(), ["N10 G0 X1"]);
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
+#[derive(Clone)]
+pub struct Program {
+    source: String,
+    dialect: Dialect,
+    /// One entry per line, then one for the end: `lines + 1` entries.
+    lines: Vec<LineEntry>,
+    /// The tokens of all lines, in order, each word followed by its value.
+    slots: Vec<Slot>,
+    token_count: usize,
+}
+
+impl Program {
+    /// Lexes a whole program.
+    ///
+    /// # Errors
+    ///
+    /// [`TooLarge`](ProgramErrorKind::TooLarge) if the source is longer than
+    /// `u32::MAX` bytes (P-1.3).
+    pub fn new(source: impl Into<String>, dialect: Dialect) -> Result<Self, ProgramError> {
+        let mut source = source.into();
+        let len = offset_limit(source.len())?;
+        source.shrink_to_fit();
+
+        // Typical programs have 25–40 bytes per line and one slot per 2–3 bytes;
+        // reserving that much avoids most regrowth, and the columns are trimmed
+        // at the end. There is never more than one slot per byte.
+        let mut lines = Vec::with_capacity(source.len() / 24 + 2);
+        let mut slots = Vec::with_capacity(source.len() / 2 + 1);
+        let mut token_count = 0;
+
+        for line in text::lines(&source) {
+            lines.push(LineEntry {
+                start: to_u32(line.start()),
+                first: to_u32(slots.len()),
+            });
+            token_count += lex_line(line.content(), &dialect, &mut slots);
+        }
+        lines.push(LineEntry {
+            start: len,
+            first: to_u32(slots.len()),
+        });
+
+        lines.shrink_to_fit();
+        slots.shrink_to_fit();
+        Ok(Self {
+            source,
+            dialect,
+            lines,
+            slots,
+            token_count,
+        })
+    }
+
+    /// The source, exactly as given.
+    #[must_use]
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+
+    /// The dialect the program was lexed with.
+    #[must_use]
+    pub const fn dialect(&self) -> &Dialect {
+        &self.dialect
+    }
+
+    /// The number of lines; at least 1 (P-2.1).
+    #[must_use]
+    pub fn line_count(&self) -> usize {
+        self.lines.len().saturating_sub(1)
+    }
+
+    /// The number of tokens of all lines.
+    #[must_use]
+    pub const fn token_count(&self) -> usize {
+        self.token_count
+    }
+
+    /// Line `index`, counted from 0.
+    #[must_use]
+    #[inline]
+    pub fn line(&self, index: usize) -> Option<Line<'_>> {
+        if index < self.line_count() {
+            Some(Line {
+                program: self,
+                index,
+            })
+        } else {
+            None
+        }
+    }
+
+    /// The line whose text contains the byte `offset`; the end of the source
+    /// belongs to the last line (P-2.3).
+    #[must_use]
+    pub fn line_at(&self, offset: usize) -> Option<Line<'_>> {
+        if offset > self.source.len() {
+            return None;
+        }
+        self.line(self.index_at(offset))
+    }
+
+    /// The lines, in order.
+    #[must_use]
+    pub fn lines(&self) -> Lines<'_> {
+        Lines {
+            program: self,
+            front: 0,
+            back: self.line_count(),
+        }
+    }
+
+    /// The lines `range`, clamped to the program (S-1.1).
+    #[must_use]
+    pub fn lines_in(&self, range: Range<usize>) -> Lines<'_> {
+        let back = range.end.min(self.line_count());
+        let front = range.start.min(back);
+        Lines {
+            program: self,
+            front,
+            back,
+        }
+    }
+
+    /// Replaces the bytes `range` of the source with `text`, lexing only the
+    /// lines that change (P-5.1).
+    ///
+    /// # Errors
+    ///
+    /// [`OutOfBounds`](ProgramErrorKind::OutOfBounds) unless
+    /// `range.start <= range.end <= source().len()`;
+    /// [`NotCharBoundary`](ProgramErrorKind::NotCharBoundary) if an end of the
+    /// range splits a character; [`TooLarge`](ProgramErrorKind::TooLarge) if the
+    /// result would be longer than `u32::MAX` bytes. The program is then
+    /// unchanged.
+    pub fn replace(&mut self, range: Range<usize>, text: &str) -> Result<Change, ProgramError> {
+        let Range { start, end } = range;
+        let len = self.source.len();
+        if start > end || end > len {
+            return Err(ProgramError {
+                kind: ProgramErrorKind::OutOfBounds {
+                    start,
+                    end,
+                    limit: len,
+                },
+            });
+        }
+        if let Some(offset) = [start, end]
+            .into_iter()
+            .find(|&offset| !self.source.is_char_boundary(offset))
+        {
+            return Err(ProgramError {
+                kind: ProgramErrorKind::NotCharBoundary { offset },
+            });
+        }
+        let new_len = (len - (end - start)).checked_add(text.len());
+        offset_limit(new_len.unwrap_or(usize::MAX))?;
+
+        // Relexing starts at the line the edit starts in, or at the line before
+        // when that one ends with `\r` and a `\n` may arrive right after it.
+        let mut first = self.index_at(start);
+        if first > 0
+            && widen(self.entry(first).start) == start
+            && self.source.as_bytes().get(start.wrapping_sub(1)) == Some(&b'\r')
+        {
+            first -= 1;
+        }
+        let from = widen(self.entry(first).start);
+        let base = widen(self.entry(first).first);
+        self.source.replace_range(start..end, text);
+        let inserted_end = start + text.len();
+
+        // Lines are split from a line start by what follows alone, so once a
+        // new line starts past the inserted text where an old line started,
+        // the rest of the program is the old one, shifted.
+        let old_count = self.line_count();
+        let mut resync = old_count;
+        let mut walk = first;
+        let mut entries = Vec::new();
+        let mut slots = Vec::new();
+        let mut added_tokens = 0;
+        for line in text::lines(self.source.get(from..).unwrap_or_default()) {
+            // Splitting an empty rest gives one empty line, which only an empty
+            // source has (L-1).
+            if line.text().is_empty() && from > 0 {
+                break;
+            }
+            let at = from + line.start();
+            if at >= inserted_end {
+                let was = at - inserted_end + end;
+                while walk < old_count && widen(self.entry(walk).start) < was {
+                    walk += 1;
+                }
+                if walk < old_count && widen(self.entry(walk).start) == was {
+                    resync = walk;
+                    break;
+                }
+            }
+            entries.push(LineEntry {
+                start: to_u32(at),
+                first: to_u32(base + slots.len()),
+            });
+            added_tokens += lex_line(line.content(), &self.dialect, &mut slots);
+        }
+
+        let removed = base..widen(self.entry(resync).first);
+        let removed_tokens = LineTokens {
+            content: "",
+            slots: self.slots.get(removed.clone()).unwrap_or_default(),
+        }
+        .count();
+        let (removed_slots, added_slots) = (removed.len(), slots.len());
+        let added_lines = entries.len();
+        self.slots.splice(removed, slots);
+        self.lines.splice(first..resync, entries);
+        for entry in self
+            .lines
+            .get_mut(first + added_lines..)
+            .unwrap_or_default()
+        {
+            entry.start = to_u32((widen(entry.start) + inserted_end).saturating_sub(end));
+            entry.first = to_u32((widen(entry.first) + added_slots).saturating_sub(removed_slots));
+        }
+        self.token_count = self.token_count + added_tokens - removed_tokens;
+        Ok(Change {
+            old: first..resync,
+            new: first..first + added_lines,
+        })
+    }
+
+    /// Replaces the texts of `lines`, terminators included, with `text` (P-5.2).
+    ///
+    /// # Errors
+    ///
+    /// [`OutOfBounds`](ProgramErrorKind::OutOfBounds) unless
+    /// `lines.start <= lines.end <= line_count()`, and the errors of
+    /// [`replace`](Self::replace).
+    pub fn replace_lines(
+        &mut self,
+        lines: Range<usize>,
+        text: &str,
+    ) -> Result<Change, ProgramError> {
+        let count = self.line_count();
+        if lines.start > lines.end || lines.end > count {
+            return Err(ProgramError {
+                kind: ProgramErrorKind::OutOfBounds {
+                    start: lines.start,
+                    end: lines.end,
+                    limit: count,
+                },
+            });
+        }
+        // The entry after the last line holds the source length.
+        let start = widen(self.entry(lines.start).start);
+        let end = widen(self.entry(lines.end).start);
+        self.replace(start..end, text)
+    }
+
+    /// Frees the spare capacity edits may leave, so that the program uses
+    /// exactly its layout again (P-4.3).
+    pub fn shrink_to_fit(&mut self) {
+        self.source.shrink_to_fit();
+        self.lines.shrink_to_fit();
+        self.slots.shrink_to_fit();
+    }
+
+    /// The index of the line whose text contains `offset`, the end of the
+    /// source belonging to the last line.
+    fn index_at(&self, offset: usize) -> usize {
+        // Lines after the first start after the previous one, so the starts are
+        // increasing; the last entry (the source length) is never the answer.
+        let after = self
+            .lines
+            .partition_point(|entry| widen(entry.start) <= offset);
+        after
+            .saturating_sub(1)
+            .min(self.line_count().saturating_sub(1))
+    }
+
+    /// Entry `index` of the line column.
+    fn entry(&self, index: usize) -> LineEntry {
+        self.lines.get(index).copied().unwrap_or_default()
+    }
+}
+
+impl fmt::Debug for Program {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Program")
+            .field("dialect", &self.dialect.name())
+            .field("bytes", &self.source.len())
+            .field("lines", &self.line_count())
+            .field("tokens", &self.token_count())
+            .finish_non_exhaustive()
+    }
+}
+
+/// One line of a [`Program`].
+#[derive(Clone, Copy)]
+pub struct Line<'p> {
+    program: &'p Program,
+    index: usize,
+}
+
+impl<'p> Line<'p> {
+    /// The line's index in the program, from 0.
+    #[must_use]
+    pub const fn index(&self) -> usize {
+        self.index
+    }
+
+    /// The line without its terminator.
+    #[must_use]
+    pub fn content(&self) -> &'p str {
+        let text = self.text();
+        text.get(..text.len() - terminator_len(text))
+            .unwrap_or_default()
+    }
+
+    /// The terminator: `"\r\n"`, `"\n"`, `"\r"` or `""`.
+    #[must_use]
+    pub fn terminator(&self) -> &'p str {
+        let text = self.text();
+        text.get(text.len() - terminator_len(text)..)
+            .unwrap_or_default()
+    }
+
+    /// The content followed by the terminator.
+    #[must_use]
+    pub fn text(&self) -> &'p str {
+        self.program.source.get(self.span()).unwrap_or_default()
+    }
+
+    /// Where the line starts in the source.
+    #[must_use]
+    pub fn start(&self) -> usize {
+        widen(self.program.entry(self.index).start)
+    }
+
+    /// The byte range of the line's text, terminator included, in the source.
+    #[must_use]
+    pub fn span(&self) -> Range<usize> {
+        self.start()..widen(self.program.entry(self.index + 1).start)
+    }
+
+    /// The line's tokens; their spans are relative to the line.
+    #[must_use]
+    #[inline]
+    pub fn tokens(&self) -> LineTokens<'p> {
+        let program = self.program;
+        let (entry, next) = (program.entry(self.index), program.entry(self.index + 1));
+        let text = program
+            .source
+            .get(widen(entry.start)..widen(next.start))
+            .unwrap_or_default();
+        LineTokens {
+            content: text
+                .get(..text.len() - terminator_len(text))
+                .unwrap_or_default(),
+            slots: program
+                .slots
+                .get(widen(entry.first)..widen(next.first))
+                .unwrap_or_default(),
+        }
+    }
+
+    /// The number of tokens on the line.
+    #[must_use]
+    pub fn token_count(&self) -> usize {
+        self.tokens().count()
+    }
+
+    /// The line's kind, block number and block skip.
+    #[must_use]
+    #[inline]
+    pub fn facts(&self) -> LineFacts {
+        LineFacts::of(self.tokens(), self.program.dialect())
+    }
+
+    /// Whether the line is blank (L-6.3: nothing but spaces), read from the
+    /// packed kinds alone.
+    #[inline]
+    pub(crate) fn is_blank(&self) -> bool {
+        let mut tokens = self.tokens();
+        while let Some((_, kind)) = tokens.next_extent() {
+            if kind != Meta::SPACE {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+impl fmt::Debug for Line<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Line")
+            .field("index", &self.index)
+            .field("text", &self.text())
+            .finish()
+    }
+}
+
+/// An iterator over the lines of a [`Program`].
+///
+/// Created by [`Program::lines`].
+#[derive(Debug, Clone)]
+pub struct Lines<'p> {
+    program: &'p Program,
+    front: usize,
+    back: usize,
+}
+
+impl<'p> Iterator for Lines<'p> {
+    type Item = Line<'p>;
+
+    #[inline]
+    fn next(&mut self) -> Option<Line<'p>> {
+        if self.front == self.back {
+            return None;
+        }
+        let line = self.program.line(self.front);
+        self.front += 1;
+        line
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let len = self.back - self.front;
+        (len, Some(len))
+    }
+}
+
+impl DoubleEndedIterator for Lines<'_> {
+    fn next_back(&mut self) -> Option<Self::Item> {
+        if self.front == self.back {
+            return None;
+        }
+        self.back -= 1;
+        self.program.line(self.back)
+    }
+}
+
+impl ExactSizeIterator for Lines<'_> {}
+
+impl FusedIterator for Lines<'_> {}
+
+/// An iterator over the tokens of a program [`Line`].
+///
+/// Created by [`Line::tokens`].
+#[derive(Clone)]
+pub struct LineTokens<'p> {
+    /// The line's content; token starts are offsets into it.
+    content: &'p str,
+    /// The slots not yet read.
+    slots: &'p [Slot],
+}
+
+impl fmt::Debug for LineTokens<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LineTokens")
+            .field("remaining", &self.clone().count())
+            .finish_non_exhaustive()
+    }
+}
+
+impl<'p> Iterator for LineTokens<'p> {
+    type Item = Token<'p>;
+
+    #[inline]
+    fn next(&mut self) -> Option<Token<'p>> {
+        let (record, rest) = self.slots.split_first()?;
+        let [start, meta] = record.0;
+        let meta = Meta(meta);
+        let (value, rest) = match rest.split_first() {
+            Some((value, after)) if meta.has_value() => (value.as_value(), after),
+            _ => (0, rest),
+        };
+        self.slots = rest;
+        // A token ends where the next one starts, or at the end of the content.
+        let end = rest
+            .first()
+            .map_or(self.content.len(), |next| widen(next.0[0]));
+        let start = widen(start);
+        let text = self.content.get(start..end).unwrap_or_default();
+        Some(Token::from_parts(
+            meta.kind(text, value),
+            text,
+            start,
+            meta.diagnostic(),
+        ))
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        // Between one slot per token and two.
+        (self.slots.len().div_ceil(2), Some(self.slots.len()))
+    }
+
+    fn count(self) -> usize {
+        let mut slots = self.slots;
+        let mut count = 0;
+        while let Some((record, rest)) = slots.split_first() {
+            count += 1;
+            slots = if Meta(record.0[1]).has_value() {
+                rest.get(1..).unwrap_or_default()
+            } else {
+                rest
+            };
+        }
+        count
+    }
+}
+
+impl FusedIterator for LineTokens<'_> {}
+
+impl<'p> LineTokens<'p> {
+    /// Steps over the next token without decoding it; gives its end and its
+    /// packed kind.
+    #[inline]
+    fn next_extent(&mut self) -> Option<(usize, u8)> {
+        let (record, rest) = self.slots.split_first()?;
+        let meta = Meta(record.0[1]);
+        self.slots = if meta.has_value() {
+            rest.get(1..).unwrap_or_default()
+        } else {
+            rest
+        };
+        let end = self
+            .slots
+            .first()
+            .map_or(self.content.len(), |next| widen(next.0[0]));
+        Some((end, meta.kind_byte()))
+    }
+
+    /// Steps over the next token without decoding it; gives its end and
+    /// whether it is a comment.
+    #[inline]
+    pub(crate) fn next_comment_extent(&mut self) -> Option<(usize, bool)> {
+        self.next_extent()
+            .map(|(end, kind)| (end, kind == Meta::COMMENT))
+    }
+
+    /// The next word with `address` (in upper case), decoding no other token.
+    #[inline]
+    pub(crate) fn next_word(&mut self, address: u8) -> Option<Token<'p>> {
+        loop {
+            let (record, rest) = self.slots.split_first()?;
+            let meta = Meta(record.0[1]);
+            if !meta.has_value() {
+                self.slots = rest;
+            } else if meta.address() == address {
+                return self.next();
+            } else {
+                self.slots = rest.get(1..).unwrap_or_default();
+            }
+        }
+    }
+}
+
+/// The lines an edit changed (P-5.4): the lines
+/// [`old_lines`](Self::old_lines) were replaced by the lines
+/// [`new_lines`](Self::new_lines), from the same index on.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Change {
+    old: Range<usize>,
+    new: Range<usize>,
+}
+
+impl Change {
+    /// The lines replaced, numbered as before the edit.
+    #[must_use]
+    pub fn old_lines(&self) -> Range<usize> {
+        self.old.clone()
+    }
+
+    /// The lines that replaced them, numbered as after the edit.
+    #[must_use]
+    pub fn new_lines(&self) -> Range<usize> {
+        self.new.clone()
+    }
+}
+
+/// A line's entry in the line column.
+#[derive(Clone, Copy, Default)]
+struct LineEntry {
+    /// Where the line starts in the source.
+    start: u32,
+    /// The index of its first slot in the token column.
+    first: u32,
+}
+
+/// Eight bytes of the token column: a token's record (where it starts, and its
+/// [`Meta`]), or the value of the word recorded just before it.
+#[derive(Clone, Copy)]
+struct Slot([u32; 2]);
+
+impl Slot {
+    const fn record(start: u32, meta: Meta) -> Self {
+        Self([start, meta.0])
+    }
+
+    fn value(value: i64) -> Self {
+        let bits = u64::from_le_bytes(value.to_le_bytes());
+        let low = u32::try_from(bits & 0xffff_ffff).unwrap_or_default();
+        let high = u32::try_from(bits >> 32).unwrap_or_default();
+        Self([low, high])
+    }
+
+    fn as_value(self) -> i64 {
+        let [low, high] = self.0;
+        let bits = (u64::from(high) << 32) | u64::from(low);
+        i64::from_le_bytes(bits.to_le_bytes())
+    }
+}
+
+/// Kind, address, diagnostic and scale of a token, packed in 32 bits:
+/// kind in bits 0–7, address in 8–15, diagnostic code in 16–23, scale in 24–31.
+#[derive(Clone, Copy)]
+struct Meta(u32);
+
+impl Meta {
+    const SPACE: u8 = 0;
+    const COMMENT: u8 = 1;
+    const SKIP: u8 = 2;
+    const DELIMITER: u8 = 3;
+    const MACRO: u8 = 4;
+    const OTHER: u8 = 5;
+    /// The first of the kinds that are words and have a value slot.
+    const NUMBER: u8 = 6;
+    const EXPRESSION: u8 = 7;
+    const OUT_OF_RANGE: u8 = 8;
+
+    /// The packed word of a token, and the value of a word.
+    fn pack(token: &Token<'_>) -> (Self, Option<i64>) {
+        let (kind, address, scale, value) = match token.kind() {
+            TokenKind::Word { address, value } => {
+                let address = u8::try_from(address).unwrap_or(b'?');
+                match value {
+                    Value::Number(n) => (Self::NUMBER, address, n.scale(), Some(n.mantissa())),
+                    Value::Expression(text) => (Self::EXPRESSION, address, 0, Some(len_i64(text))),
+                    Value::OutOfRange(text) => {
+                        (Self::OUT_OF_RANGE, address, 0, Some(len_i64(text)))
+                    }
+                }
+            }
+            TokenKind::Space => (Self::SPACE, 0, 0, None),
+            TokenKind::Comment => (Self::COMMENT, 0, 0, None),
+            TokenKind::Skip => (Self::SKIP, 0, 0, None),
+            TokenKind::Delimiter => (Self::DELIMITER, 0, 0, None),
+            TokenKind::Macro => (Self::MACRO, 0, 0, None),
+            TokenKind::Other => (Self::OTHER, 0, 0, None),
+        };
+        let code = token.code().map_or(0, DiagnosticCode::to_u8);
+        let packed = u32::from_le_bytes([kind, address, code, scale]);
+        (Self(packed), value)
+    }
+
+    /// Whether the token is a word, followed by a value slot.
+    const fn has_value(self) -> bool {
+        self.0 & 0xff >= Self::NUMBER as u32
+    }
+
+    /// The kind byte: one of the constants above.
+    const fn kind_byte(self) -> u8 {
+        self.0.to_le_bytes()[0]
+    }
+
+    /// The address of a word, in upper case; 0 for other tokens.
+    const fn address(self) -> u8 {
+        self.0.to_le_bytes()[1]
+    }
+
+    #[inline]
+    fn kind(self, text: &str, value: i64) -> TokenKind<'_> {
+        let [kind, address, _, scale] = self.0.to_le_bytes();
+        let address = char::from(address);
+        let tail = || {
+            let len = usize::try_from(value).unwrap_or(0);
+            text.get(text.len().saturating_sub(len)..)
+                .unwrap_or_default()
+        };
+        match kind {
+            Self::SPACE => TokenKind::Space,
+            Self::COMMENT => TokenKind::Comment,
+            Self::SKIP => TokenKind::Skip,
+            Self::DELIMITER => TokenKind::Delimiter,
+            Self::MACRO => TokenKind::Macro,
+            Self::NUMBER => TokenKind::Word {
+                address,
+                value: Value::Number(Decimal::from_valid_parts(value, scale)),
+            },
+            Self::EXPRESSION => TokenKind::Word {
+                address,
+                value: Value::Expression(tail()),
+            },
+            Self::OUT_OF_RANGE => TokenKind::Word {
+                address,
+                value: Value::OutOfRange(tail()),
+            },
+            _ => TokenKind::Other,
+        }
+    }
+
+    fn diagnostic(self) -> Option<DiagnosticCode> {
+        DiagnosticCode::from_u8(self.0.to_le_bytes()[2])
+    }
+}
+
+/// Lexes a line's content into `slots`, token starts relative to the line;
+/// returns the number of tokens.
+fn lex_line(content: &str, dialect: &Dialect, slots: &mut Vec<Slot>) -> usize {
+    let mut count = 0;
+    for token in tokens(content, dialect) {
+        let (meta, value) = Meta::pack(&token);
+        slots.push(Slot::record(to_u32(token.span().start), meta));
+        if let Some(value) = value {
+            slots.push(Slot::value(value));
+        }
+        count += 1;
+    }
+    count
+}
+
+/// The length of an expression's text, for its value slot.
+fn len_i64(text: &str) -> i64 {
+    i64::try_from(text.len()).unwrap_or(i64::MAX)
+}
+
+/// The length of the line terminator at the end of a line's text.
+fn terminator_len(text: &str) -> usize {
+    match text.as_bytes() {
+        [.., b'\r', b'\n'] => 2,
+        [.., b'\r' | b'\n'] => 1,
+        _ => 0,
+    }
+}
+
+/// An offset of a source that passed [`offset_limit`].
+fn to_u32(offset: usize) -> u32 {
+    u32::try_from(offset).unwrap_or(u32::MAX)
+}
+
+/// A stored offset as `usize`; `u32` always fits on the targets nclex supports.
+fn widen(offset: u32) -> usize {
+    usize::try_from(offset).unwrap_or(usize::MAX)
+}
+
+/// Why a program could not be built.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProgramError {
+    kind: ProgramErrorKind,
+}
+
+impl ProgramError {
+    /// What was wrong.
+    #[must_use]
+    pub const fn kind(&self) -> ProgramErrorKind {
+        self.kind
+    }
+}
+
+/// The kind of a [`ProgramError`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ProgramErrorKind {
+    /// The source is longer than `u32::MAX` bytes.
+    TooLarge {
+        /// The source's length in bytes.
+        len: usize,
+    },
+    /// An edit's range is reversed or ends past the source (or past the last
+    /// line, for a line edit).
+    OutOfBounds {
+        /// The start of the range.
+        start: usize,
+        /// The end of the range.
+        end: usize,
+        /// The source length, or the line count for a line edit.
+        limit: usize,
+    },
+    /// An end of an edit's range is inside a character.
+    NotCharBoundary {
+        /// The offending offset.
+        offset: usize,
+    },
+}
+
+impl fmt::Display for ProgramError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.kind {
+            ProgramErrorKind::TooLarge { len } => write!(
+                f,
+                "too-large: the source has {len} bytes; a program holds at most {} bytes",
+                u32::MAX
+            ),
+            ProgramErrorKind::OutOfBounds { start, end, limit } => write!(
+                f,
+                "out-of-bounds: the range {start}..{end} is not within 0..{limit}"
+            ),
+            ProgramErrorKind::NotCharBoundary { offset } => write!(
+                f,
+                "not-char-boundary: the offset {offset} is inside a character"
+            ),
+        }
+    }
+}
+
+impl core::error::Error for ProgramError {}
+
+/// The length of a source as a 32-bit offset (P-1.3).
+fn offset_limit(len: usize) -> Result<u32, ProgramError> {
+    u32::try_from(len).map_err(|_| ProgramError {
+        kind: ProgramErrorKind::TooLarge { len },
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn p1_3_sources_over_4_gib_are_refused() {
+        assert_eq!(offset_limit(0), Ok(0));
+        let max = usize::try_from(u32::MAX).unwrap();
+        assert_eq!(offset_limit(max), Ok(u32::MAX));
+        if let Some(over) = max.checked_add(1) {
+            let error = offset_limit(over).unwrap_err();
+            assert_eq!(error.kind(), ProgramErrorKind::TooLarge { len: over });
+            assert!(error.to_string().starts_with("too-large"), "{error}");
+        }
+    }
+}
