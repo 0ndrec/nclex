@@ -31,6 +31,7 @@ serde = ["dep:serde"]
 serde = { version = "1.0.219", optional = true, default-features = false, features = ["std", "derive"] }
 
 [dev-dependencies]
+proptest = "1.11.0"
 toml = "1.2"
 
 [package.metadata.docs.rs]
