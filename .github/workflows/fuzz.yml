@@ -12,7 +12,8 @@ on:
         type: number
         default: 60
 
-run-name: Fuzz lex for ${{ inputs.minutes }} min
+# The release workflow reads the duration from this name.
+run-name: Fuzz for ${{ inputs.minutes }} min
 
 permissions:
   contents: read
@@ -22,9 +23,13 @@ env:
 
 jobs:
   fuzz:
-    name: Fuzz (${{ inputs.minutes }} min)
+    name: Fuzz ${{ matrix.target }} (${{ inputs.minutes }} min)
     runs-on: ubuntu-latest
     timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [lex, program]
     steps:
       - uses: actions/checkout@v5
       - name: Check the duration
@@ -42,23 +47,24 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-fuzz
-      - run: mkdir -p fuzz/corpus/lex
+      - run: mkdir -p fuzz/corpus/${{ matrix.target }}
       - name: Fuzz
         env:
           MINUTES: ${{ inputs.minutes }}
+          TARGET: ${{ matrix.target }}
         run: >-
-          cargo fuzz run --target x86_64-unknown-linux-gnu lex fuzz/corpus/lex corpus
+          cargo fuzz run --target x86_64-unknown-linux-gnu "$TARGET" "fuzz/corpus/$TARGET" corpus
           -- -max_total_time=$(( MINUTES * 60 )) -dict=fuzz/nc.dict
       - name: Keep the failing input
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: fuzz-artifacts
+          name: fuzz-artifacts-${{ matrix.target }}
           path: fuzz/artifacts
       - name: Keep the corpus it grew
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: fuzz-corpus
-          path: fuzz/corpus/lex
+          name: fuzz-corpus-${{ matrix.target }}
+          path: fuzz/corpus/${{ matrix.target }}
           if-no-files-found: ignore

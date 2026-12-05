@@ -20,3 +20,10 @@ path = "fuzz_targets/lex.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "program"
+path = "fuzz_targets/program.rs"
+test = false
+doc = false
+bench = false

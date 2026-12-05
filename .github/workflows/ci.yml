@@ -93,8 +93,12 @@ jobs:
           test -z "$(git status --porcelain tests/differential/)"
 
   fuzz:
-    name: Fuzz (60 s)
+    name: Fuzz ${{ matrix.target }} (60 s)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [lex, program]
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@nightly
@@ -106,15 +110,17 @@ jobs:
           tool: cargo-fuzz
       # The prebuilt cargo-fuzz is a musl binary; build for the runner's target.
       # The first directory collects new inputs; `corpus/` only seeds them.
-      - run: mkdir -p fuzz/corpus/lex
-      - run: >-
-          cargo fuzz run --target x86_64-unknown-linux-gnu lex fuzz/corpus/lex corpus
+      - run: mkdir -p fuzz/corpus/${{ matrix.target }}
+      - env:
+          TARGET: ${{ matrix.target }}
+        run: >-
+          cargo fuzz run --target x86_64-unknown-linux-gnu "$TARGET" "fuzz/corpus/$TARGET" corpus
           -- -max_total_time=60 -dict=fuzz/nc.dict
       - name: Keep the failing input
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: fuzz-artifacts
+          name: fuzz-artifacts-${{ matrix.target }}
           path: fuzz/artifacts
 
   deny:
