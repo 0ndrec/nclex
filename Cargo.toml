@@ -43,6 +43,7 @@ rustdoc-args = ["--cfg", "docsrs"]
 workspace = true
 
 [workspace]
+exclude = ["fuzz"]
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

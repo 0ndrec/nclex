@@ -47,7 +47,8 @@ for them.
 ```bash
 cargo test --all-features          # unit, specification, doc, property, snapshot
 NCLEX_BLESS=1 cargo test --test corpus   # accept new or changed snapshots, then review the diff
-cargo +nightly fuzz run lex -- -max_total_time=60
+cargo +nightly fuzz run lex fuzz/corpus/lex corpus -- -max_total_time=60 -dict=fuzz/nc.dict
+uv run --no-project --with nctab==0.2.1 python tests/differential/generate.py   # refresh the reference
 cargo bench
 ```
 
