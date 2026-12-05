@@ -141,19 +141,18 @@ impl<'a> Tokens<'a> {
     /// Rules L-4.7 to L-4.10, for a token starting with a letter.
     fn letter(&self, bytes: &[u8], start: usize, first: u8) -> Scanned<'a> {
         let after = start + 1;
-        let number = number_end(bytes, after);
+        let number = scan_number(bytes, after);
         if number.is_none() {
             if let Some(keyword) = keyword_end(bytes, start) {
                 return (self.statement_end(bytes, keyword), TokenKind::Macro, None);
             }
         }
         let address = char::from(first.to_ascii_uppercase());
-        if let Some(end) = number {
-            let digits = slice(self.line, skip_spaces(bytes, after), end);
-            let (value, diagnostic) = match digits.parse() {
-                Ok(number) => (Value::Number(number), None),
-                Err(_) => (
-                    Value::OutOfRange(digits),
+        if let Some(Number { start, end, value }) = number {
+            let (value, diagnostic) = match value {
+                Some(number) => (Value::Number(number), None),
+                None => (
+                    Value::OutOfRange(slice(self.line, start, end)),
                     Some(DiagnosticCode::NumberOutOfRange),
                 ),
             };
@@ -234,28 +233,66 @@ fn find(bytes: &[u8], from: usize, target: u8) -> Option<usize> {
     Some(from + offset)
 }
 
-/// The end of an optional run of whitespace, an optional sign and a number
-/// `digits[.digits]` or `.digits` starting at `from` (L-4.8).
-fn number_end(bytes: &[u8], from: usize) -> Option<usize> {
-    let mut at = skip_spaces(bytes, from);
-    if matches!(bytes.get(at), Some(b'+' | b'-')) {
-        at += 1;
-    }
-    let integer_end = digits_end(bytes, at);
-    if integer_end > at {
-        return Some(if bytes.get(integer_end) == Some(&b'.') {
-            digits_end(bytes, integer_end + 1)
-        } else {
-            integer_end
-        });
-    }
-    if bytes.get(at) == Some(&b'.') {
-        let fraction_end = digits_end(bytes, at + 1);
-        if fraction_end > at + 1 {
-            return Some(fraction_end);
+/// A number found by [`scan_number`].
+struct Number {
+    /// Where the sign or first digit is, after any whitespace.
+    start: usize,
+    /// Just past the last digit or point.
+    end: usize,
+    /// The value, or `None` if it does not fit a [`Decimal`] (L-5.2).
+    value: Option<Decimal>,
+}
+
+/// An optional run of whitespace, an optional sign and a number
+/// `digits[.[digits]]` or `.digits` starting at `from` (L-4.8), with its value
+/// computed in the same pass.
+fn scan_number(bytes: &[u8], from: usize) -> Option<Number> {
+    /// Mantissas stay below this: 18 digits.
+    const LIMIT: u64 = 1_000_000_000_000_000_000;
+
+    let start = skip_spaces(bytes, from);
+    let negative = bytes.get(start) == Some(&b'-');
+    let mut at = start + usize::from(matches!(bytes.get(start), Some(b'+' | b'-')));
+    // Below LIMIT before each step, so `× 10 + 9` stays below 10^19 < u64::MAX.
+    let mut magnitude: u64 = 0;
+    let mut fits = true;
+    let mut digits = |at: &mut usize| {
+        let first = *at;
+        while let Some(&b) = bytes.get(*at) {
+            if !b.is_ascii_digit() {
+                break;
+            }
+            if fits {
+                magnitude = magnitude * 10 + u64::from(b - b'0');
+                fits = magnitude < LIMIT;
+            }
+            *at += 1;
         }
+        *at - first
+    };
+    let integer_digits = digits(&mut at);
+    let mut fraction_digits = 0;
+    if bytes.get(at) == Some(&b'.')
+        && (integer_digits > 0 || bytes.get(at + 1).is_some_and(u8::is_ascii_digit))
+    {
+        at += 1;
+        fraction_digits = digits(&mut at);
     }
-    None
+    if integer_digits + fraction_digits == 0 {
+        return None;
+    }
+    let value = u8::try_from(fraction_digits)
+        .ok()
+        .filter(|_| fits)
+        .zip(i64::try_from(magnitude).ok())
+        .and_then(|(scale, magnitude)| {
+            Decimal::new(if negative { -magnitude } else { magnitude }, scale)
+        });
+    Some(Number {
+        start,
+        end: at,
+        value,
+    })
 }
 
 /// The end of a macro variable `#digits` or `#[…]` whose `#` is at `hash`.
