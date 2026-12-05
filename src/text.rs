@@ -25,7 +25,7 @@ pub fn lines(source: &str) -> Lines<'_> {
     Lines {
         source,
         position: 0,
-        finished: true,
+        finished: false,
     }
 }
 
@@ -86,11 +86,28 @@ impl<'a> Iterator for Lines<'a> {
     type Item = Line<'a>;
 
     fn next(&mut self) -> Option<Line<'a>> {
-        let _ = (self.source, self.position);
         if self.finished {
             return None;
         }
-        None
+        let start = self.position;
+        let rest = self.source.as_bytes().get(start..).unwrap_or_default();
+        let (content_len, terminator_len) =
+            match rest.iter().position(|&b| b == b'\n' || b == b'\r') {
+                None => (rest.len(), 0),
+                Some(at) if rest.get(at..at + 2) == Some(b"\r\n") => (at, 2),
+                Some(at) => (at, 1),
+            };
+        let end = start + content_len + terminator_len;
+        // The last line is the one that reaches the end; a final terminator does
+        // not start another line, and the empty program is one empty line.
+        self.finished = end == self.source.len();
+        self.position = end;
+        let text = self.source.get(start..end).unwrap_or_default();
+        Some(Line {
+            text,
+            content_len,
+            start,
+        })
     }
 }
 
