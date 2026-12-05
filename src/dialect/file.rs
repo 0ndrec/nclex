@@ -4,12 +4,18 @@
 //! dialect file; keys this crate does not use are ignored and left to other
 //! tools.
 
-use alloc::string::String;
+use alloc::borrow::ToOwned;
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec;
 use alloc::vec::Vec;
 
 use serde::{Deserialize, Serialize};
 
 use super::Dialect;
+
+const SEMICOLON: &str = ";";
+const PARENTHESES: &str = "()";
 
 /// A dialect as stored in a file.
 #[derive(Serialize, Deserialize)]
@@ -26,37 +32,86 @@ pub(super) struct DialectFile {
 }
 
 fn default_comment() -> Vec<String> {
-    Vec::new()
+    vec![SEMICOLON.to_owned(), PARENTHESES.to_owned()]
 }
 
 fn default_program_delimiters() -> Vec<String> {
-    Vec::new()
+    vec!["%".to_owned()]
 }
 
 fn default_skip_address() -> String {
-    String::new()
+    "/".to_owned()
 }
 
 fn default_block_number() -> String {
-    String::new()
+    "N".to_owned()
+}
+
+/// The single character of a field that holds one.
+fn one_char(field: &str, text: &str) -> Result<char, String> {
+    let mut chars = text.chars();
+    match (chars.next(), chars.next()) {
+        (Some(c), None) => Ok(c),
+        _ => Err(format!("{field} must be one character, not {text:?}")),
+    }
 }
 
 impl TryFrom<DialectFile> for Dialect {
     type Error = String;
 
     fn try_from(file: DialectFile) -> Result<Self, String> {
-        Ok(Self::new(file.id))
+        let mut paren_comments = false;
+        let mut semicolon_comments = false;
+        for form in &file.comment {
+            match form.as_str() {
+                SEMICOLON => semicolon_comments = true,
+                PARENTHESES => paren_comments = true,
+                other => {
+                    return Err(format!(
+                        "unknown comment form {other:?}; expected \"{SEMICOLON}\" or \"{PARENTHESES}\""
+                    ));
+                }
+            }
+        }
+        let skip_mark = match file.skip_address.as_str() {
+            "" => None,
+            text => Some(one_char("skip_address", text)?),
+        };
+        let program_delimiters = file
+            .program_delimiters
+            .iter()
+            .map(|text| one_char("program_delimiters", text))
+            .collect::<Result<Vec<_>, _>>()?;
+        let block_address = one_char("block_number", &file.block_number)?;
+        // Delimiters first, with no skip mark yet, so that the conflict check
+        // compares with the file's skip mark rather than the default one.
+        Self::new(file.id)
+            .with_paren_comments(paren_comments)
+            .with_semicolon_comments(semicolon_comments)
+            .with_skip_mark(None)
+            .and_then(|d| d.with_program_delimiters(program_delimiters))
+            .and_then(|d| d.with_skip_mark(skip_mark))
+            .and_then(|d| d.with_block_address(block_address))
+            .map_err(|error| error.to_string())
     }
 }
 
 impl From<Dialect> for DialectFile {
     fn from(dialect: Dialect) -> Self {
+        let comment = [
+            (dialect.semicolon_comments, SEMICOLON),
+            (dialect.paren_comments, PARENTHESES),
+        ]
+        .into_iter()
+        .filter(|&(enabled, _)| enabled)
+        .map(|(_, form)| form.to_owned())
+        .collect();
         Self {
+            comment,
+            program_delimiters: dialect.program_delimiters().map(String::from).collect(),
+            skip_address: dialect.skip_mark().map(String::from).unwrap_or_default(),
+            block_number: dialect.block_address().into(),
             id: dialect.name.into_owned(),
-            comment: default_comment(),
-            program_delimiters: default_program_delimiters(),
-            skip_address: default_skip_address(),
-            block_number: default_block_number(),
         }
     }
 }
