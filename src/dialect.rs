@@ -147,6 +147,16 @@ impl Dialect {
         u8::try_from(c).is_ok_and(|b| self.program_delimiters.contains(b))
     }
 
+    /// The skip mark as a byte, for the lexer.
+    pub(crate) const fn skip_byte(&self) -> Option<u8> {
+        self.skip_mark
+    }
+
+    /// Whether the byte delimits a program, for the lexer.
+    pub(crate) const fn is_delimiter_byte(&self, b: u8) -> bool {
+        self.program_delimiters.contains(b)
+    }
+
     /// The address letter of block numbers, in upper case.
     #[must_use]
     pub fn block_address(&self) -> char {

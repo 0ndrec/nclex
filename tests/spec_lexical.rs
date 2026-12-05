@@ -14,7 +14,7 @@ fn show(token: &Token<'_>) -> String {
             Value::Number(number) => format!("Word({address},{number},{text:?})"),
             Value::Expression(expr) => format!("Word({address},{expr:?},{text:?})"),
             Value::OutOfRange(digits) => format!("Word({address},!{digits},{text:?})"),
-            _ => unreachable!(),
+            other => format!("Word({address},{other:?},{text:?})"),
         },
         TokenKind::Space => format!("Space({text:?})"),
         TokenKind::Comment => format!("Comment({text:?})"),
@@ -22,7 +22,7 @@ fn show(token: &Token<'_>) -> String {
         TokenKind::Delimiter => format!("Delimiter({text:?})"),
         TokenKind::Macro => format!("Macro({text:?})"),
         TokenKind::Other => format!("Other({text:?})"),
-        _ => unreachable!(),
+        other => format!("{other:?}({text:?})"),
     }
 }
 
@@ -181,7 +181,7 @@ fn v11_hash_without_variable() {
 
 #[test]
 fn v12_macro_keyword_if() {
-    check("IF[#1GT0]GOTO10", &[r##"Macro("IF[#1GT0]GOTO10")"##], &[]);
+    check("IF[#1GT0]GOTO10", &[r#"Macro("IF[#1GT0]GOTO10")"#], &[]);
 }
 
 #[test]
@@ -201,12 +201,12 @@ fn v15_d_zero_one_is_a_word() {
 
 #[test]
 fn v16_word_with_macro_variable() {
-    check("X-#100", &[r##"Word(X,"-#100","X-#100")"##], &[]);
+    check("X-#100", &[r#"Word(X,"-#100","X-#100")"#], &[]);
 }
 
 #[test]
 fn v17_word_with_bracketed_expression() {
-    check("X[#1+2]", &[r##"Word(X,"[#1+2]","X[#1+2]")"##], &[]);
+    check("X[#1+2]", &[r#"Word(X,"[#1+2]","X[#1+2]")"#], &[]);
 }
 
 #[test]
@@ -248,7 +248,7 @@ fn v22_nested_brackets_in_macro() {
 
 #[test]
 fn v23_unclosed_bracket_runs_to_end_of_line() {
-    check("X[#1", &[r##"Word(X,"[#1","X[#1")"##], &[]);
+    check("X[#1", &[r#"Word(X,"[#1","X[#1")"#], &[]);
 }
 
 // --- Section 2: character classes ---------------------------------------------
@@ -441,11 +441,11 @@ fn l_4_7_keywords_ignore_case_and_spacing() {
     check("GO  TO5", &[r#"Macro("GO  TO5")"#], &[]);
     check("END", &[r#"Macro("END")"#], &[]);
     check("END ", &[r#"Macro("END")"#, r#"Space(" ")"#], &[]);
-    check("WHILE[#1LT3]DO1", &[r##"Macro("WHILE[#1LT3]DO1")"##], &[]);
+    check("WHILE[#1LT3]DO1", &[r#"Macro("WHILE[#1LT3]DO1")"#], &[]);
     check(
         "IF [#1 EQ 1] THEN #2=1 ;x",
         &[
-            r##"Macro("IF [#1 EQ 1] THEN #2=1")"##,
+            r#"Macro("IF [#1 EQ 1] THEN #2=1")"#,
             r#"Space(" ")"#,
             r#"Comment(";x")"#,
         ],
@@ -559,7 +559,7 @@ fn diagnostic_codes_are_stable() {
         assert_eq!(code.to_string(), text);
         assert_eq!(text.parse::<DiagnosticCode>(), Ok(code));
         assert_eq!(code.severity(), Severity::Warning);
-        assert!(!code.description().is_empty());
+        assert_ne!(code.description(), "");
     }
     assert!("no-such-code".parse::<DiagnosticCode>().is_err());
 }
