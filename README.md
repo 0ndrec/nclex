@@ -1,14 +1,16 @@
 # nclex
 
+[![crates.io](https://img.shields.io/crates/v/nclex.svg)](https://crates.io/crates/nclex)
+[![docs.rs](https://img.shields.io/docsrs/nclex)](https://docs.rs/nclex)
 [![CI](https://github.com/0ndrec/nclex/actions/workflows/ci.yml/badge.svg)](https://github.com/0ndrec/nclex/actions/workflows/ci.yml)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 
 **A lossless, dialect-aware lexer and toolkit for CNC programs (ISO 6983 / RS-274
 "G-code"), built for tools that must handle programs of millions of lines exactly.**
 
-> **Status: pre-release.** Milestone 1 (the lexer, version 0.1.0) is in progress;
-> nothing is published on crates.io yet, and the API may still change. See the
-> [roadmap](docs/roadmap.md).
+> **Status: 0.1.** The lexer (milestone 1) is released. The program store and the
+> later milestones are in progress, and the API may change between 0.x versions.
+> See the [roadmap](docs/roadmap.md).
 
 ## Why
 
@@ -30,6 +32,13 @@ shared foundation:
   byte spans. The lexer does not panic and does not reject programs.
 - **Fast by design.** Zero-copy tokens over one source buffer, compact columnar
   storage, whole-program passes with no per-token allocation.
+
+## Installation
+
+```bash
+cargo add nclex                    # the lexer
+cargo add nclex --features serde   # also load dialects from TOML or JSON
+```
 
 ## Example
 
