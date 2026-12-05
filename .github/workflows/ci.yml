@@ -101,8 +101,9 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-fuzz
-      # The first directory collects new inputs; `corpus/` only seeds them.
       # The prebuilt cargo-fuzz is a musl binary; build for the runner's target.
+      # The first directory collects new inputs; `corpus/` only seeds them.
+      - run: mkdir -p fuzz/corpus/lex
       - run: >-
           cargo fuzz run --target x86_64-unknown-linux-gnu lex fuzz/corpus/lex corpus
           -- -max_total_time=60 -dict=fuzz/nc.dict
