@@ -87,7 +87,10 @@ jobs:
       - name: Regenerate the reference with the pinned nctab release
         run: uv run --no-project --with nctab==0.2.1 python -I tests/differential/generate.py
       - name: The committed reference is current
-        run: git diff --exit-code tests/differential/reference.jsonl
+        # Untracked files count too: a new reference file must be committed.
+        run: |
+          git diff --exit-code tests/differential/
+          test -z "$(git status --porcelain tests/differential/)"
 
   fuzz:
     name: Fuzz (60 s)

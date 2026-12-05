@@ -7,7 +7,7 @@
 use nclex::dialect::Dialect;
 use nclex::lex::{DiagnosticCode, LineFacts, Token, TokenKind, Value, tokens};
 use nclex::number::Decimal;
-use nclex::text::lines;
+use nclex::text::{Encoding, decode, lines};
 use serde_json::Value as Json;
 
 /// One reference token: kind, text, address, value.
@@ -157,4 +157,43 @@ fn nclex_agrees_with_the_reference() {
             .collect::<Vec<_>>()
             .join("\n")
     );
+}
+
+/// `text::decode` decodes as the reference's `decode_bytes` does (R-1).
+#[test]
+fn decoding_agrees_with_the_reference() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/differential/decoding.jsonl"
+    );
+    let reference = std::fs::read_to_string(path).unwrap();
+    let mut checked = 0;
+    for record in reference
+        .lines()
+        .map(|line| serde_json::from_str::<Json>(line).unwrap())
+    {
+        let hex = record["bytes"].as_str().unwrap();
+        let bytes: Vec<u8> = (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect();
+        let decoded = decode(&bytes);
+        let encoding = match decoded.encoding() {
+            Encoding::Utf8 => "utf8",
+            Encoding::Cp1251 => "cp1251",
+            Encoding::Latin1 => "latin1",
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(
+            (decoded.text(), encoding, decoded.had_bom()),
+            (
+                record["text"].as_str().unwrap(),
+                record["encoding"].as_str().unwrap(),
+                record["bom"].as_bool().unwrap()
+            ),
+            "bytes {hex}"
+        );
+        checked += 1;
+    }
+    assert!(checked > 250, "only {checked} decodings");
 }

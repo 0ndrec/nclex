@@ -12,7 +12,7 @@ use std::io::{self, BufRead};
 
 use crate::dialect::Dialect;
 use crate::lex::{LineFacts, Tokens, tokens};
-use crate::text::Encoding;
+use crate::text::{BOM, Encoding, decode_byte};
 
 /// Reads the lines of a program from a [`BufRead`].
 ///
@@ -39,6 +39,19 @@ pub struct Reader<R> {
     dialect: Dialect,
     encoding: Encoding,
     max_line_len: Option<usize>,
+    /// The bytes of the line being read. With UTF-8 the same allocation moves
+    /// between `raw` and `text`, so there is one buffer.
+    raw: Vec<u8>,
+    /// The decoded line last yielded.
+    text: String,
+    /// The index of the next line.
+    index: u64,
+    /// Where the next line starts in the decoded text.
+    start: u64,
+    /// A line ended with `\r`; a `\n` may still follow in the next read.
+    after_cr: bool,
+    /// The input is exhausted, or an error was reported.
+    done: bool,
 }
 
 impl<R: BufRead> Reader<R> {
@@ -49,6 +62,12 @@ impl<R: BufRead> Reader<R> {
             dialect,
             encoding: Encoding::Utf8,
             max_line_len: None,
+            raw: Vec::new(),
+            text: String::new(),
+            index: 0,
+            start: 0,
+            after_cr: false,
+            done: false,
         }
     }
 
@@ -73,13 +92,139 @@ impl<R: BufRead> Reader<R> {
     /// The errors of [`ReadErrorKind`]; after one, the reader yields nothing
     /// more (R-3.4).
     pub fn next_line(&mut self) -> Option<Result<StreamLine<'_>, ReadError>> {
-        let _ = (&mut self.inner, &self.dialect, self.encoding, self.max_line_len);
-        None
+        if self.done {
+            return None;
+        }
+        match self.read_line() {
+            Ok(true) => {
+                let (index, start) = (self.index, self.start);
+                self.index += 1;
+                self.start += u64::try_from(self.text.len()).unwrap_or(u64::MAX);
+                let content_len = self.text.len() - terminator_len(self.text.as_bytes());
+                Some(Ok(StreamLine {
+                    text: &self.text,
+                    content_len,
+                    index,
+                    start,
+                    dialect: &self.dialect,
+                }))
+            }
+            Ok(false) => {
+                self.done = true;
+                None
+            }
+            Err(error) => {
+                self.done = true;
+                Some(Err(error))
+            }
+        }
     }
 
     /// The underlying reader.
     pub fn into_inner(self) -> R {
         self.inner
+    }
+
+    /// Reads and decodes the next line into `text`; `false` at the end.
+    fn read_line(&mut self) -> Result<bool, ReadError> {
+        let mut raw = core::mem::take(&mut self.raw);
+        if self.encoding == Encoding::Utf8 && raw.capacity() < self.text.capacity() {
+            raw = core::mem::take(&mut self.text).into_bytes();
+        }
+        raw.clear();
+        let read = self.fill(&mut raw);
+        let result = read.and_then(|()| {
+            if raw.is_empty() && self.index > 0 {
+                return Ok(false);
+            }
+            self.decode(&mut raw).map(|()| true)
+        });
+        self.raw = raw;
+        result
+    }
+
+    /// Reads the bytes of one line, terminator included, into `raw`.
+    fn fill(&mut self, raw: &mut Vec<u8>) -> Result<(), ReadError> {
+        loop {
+            let buffer = match self.inner.fill_buf() {
+                Ok(buffer) => buffer,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => {
+                    return Err(ReadError {
+                        kind: ReadErrorKind::Io { kind: error.kind() },
+                        line: self.index,
+                        source: Some(error),
+                    });
+                }
+            };
+            if self.after_cr {
+                // The line ended with `\r`; a `\n` right after it belongs to it.
+                self.after_cr = false;
+                if buffer.first() == Some(&b'\n') {
+                    raw.push(b'\n');
+                    self.inner.consume(1);
+                }
+                return Ok(());
+            }
+            if buffer.is_empty() {
+                return Ok(()); // the end of the input
+            }
+            let found = buffer.iter().position(|&b| b == b'\n' || b == b'\r');
+            let content = raw.len() + found.unwrap_or(buffer.len());
+            if let Some(limit) = self.max_line_len.filter(|&limit| content > limit) {
+                return Err(ReadError {
+                    kind: ReadErrorKind::LineTooLong { limit },
+                    line: self.index,
+                    source: None,
+                });
+            }
+            let taken = found.map_or(buffer.len(), |at| at + 1);
+            raw.extend_from_slice(buffer.get(..taken).unwrap_or_default());
+            let terminator = found.and_then(|at| buffer.get(at)).copied();
+            self.inner.consume(taken);
+            match terminator {
+                Some(b'\n') => return Ok(()),
+                Some(_) => self.after_cr = true,
+                None => {}
+            }
+        }
+    }
+
+    /// Decodes the line's bytes into `text`.
+    fn decode(&mut self, raw: &mut Vec<u8>) -> Result<(), ReadError> {
+        if self.encoding != Encoding::Utf8 {
+            self.text.clear();
+            self.text
+                .extend(raw.iter().map(|&byte| decode_byte(byte, self.encoding)));
+            return Ok(());
+        }
+        if self.index == 0 && raw.starts_with(BOM) {
+            raw.drain(..BOM.len());
+        }
+        match String::from_utf8(core::mem::take(raw)) {
+            Ok(text) => {
+                self.text = text;
+                Ok(())
+            }
+            Err(error) => {
+                let offset = error.utf8_error().valid_up_to();
+                *raw = error.into_bytes();
+                Err(ReadError {
+                    kind: ReadErrorKind::InvalidUtf8 { offset },
+                    line: self.index,
+                    source: None,
+                })
+            }
+        }
+    }
+}
+
+/// The length of the line terminator at the end of a line's bytes.
+fn terminator_len(text: &[u8]) -> usize {
+    match text {
+        [.., b'\r', b'\n'] => 2,
+        [.., b'\r' | b'\n'] => 1,
+        _ => 0,
     }
 }
 

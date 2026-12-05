@@ -10,6 +10,7 @@ use nclex::dialect::Dialect;
 use nclex::lex::{LineFacts, LineKind, tokens};
 use nclex::number::Decimal;
 use nclex::program::Program;
+use nclex::stream::Reader;
 use nclex::text::lines;
 
 /// A CAM-style milling program: numbered linear moves with three axes and a
@@ -103,6 +104,20 @@ fn benches(c: &mut Criterion) {
                 .lines()
                 .filter(|line| line.facts().kind() == LineKind::Motion)
                 .count()
+        });
+    });
+    group.finish();
+
+    let mut group = c.benchmark_group("stream");
+    group.throughput(Throughput::Bytes(program.len() as u64));
+    group.bench_function("read_facts_100k_blocks", |b| {
+        b.iter(|| {
+            let mut reader = Reader::new(black_box(program.as_bytes()), dialect.clone());
+            let mut motion = 0;
+            while let Some(Ok(line)) = reader.next_line() {
+                motion += usize::from(line.facts().kind() == LineKind::Motion);
+            }
+            motion
         });
     });
     group.finish();

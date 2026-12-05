@@ -44,7 +44,8 @@ and its facts `LineFacts::of` them (L-6), for the reader's dialect.
 
 **R-2.4 Encoding.** A reader decodes with one encoding, chosen when it is made:
 `Utf8` (the default), `Cp1251` or `Latin1`. With `Utf8`, a byte order mark at
-the very start is dropped. A stream cannot be decoded by the whole-file rule
+the very start is dropped. With `Cp1251`, the byte `98`, which Windows-1251 leaves
+undefined, is U+0098, as in Latin-1. A stream cannot be decoded by the whole-file rule
 (R-1.1), which needs all of it first; a caller that wants that rule decodes the
 whole file with `text::decode`.
 

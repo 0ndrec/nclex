@@ -29,6 +29,13 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   `Change` names the old and new lines (program specification, section 5).
   Refused edits (`OutOfBounds`, `NotCharBoundary`, `TooLarge`) change nothing.
   `Program::shrink_to_fit` gives back the spare capacity edits leave.
+- `stream::Reader`: read a program line by line from any `BufRead`, in memory
+  bounded by its longest line, with UTF-8, Windows-1251 or Latin-1 decoding, an
+  optional line-length limit and errors that name the line (streaming
+  specification).
+- `text::decode`: decode the bytes of a whole file as nctab does (byte order
+  mark, UTF-8, Windows-1251, Latin-1); it agrees with nctab 0.2.1 on 253 byte
+  strings, invalid UTF-8 included.
 
 ### Performance
 
@@ -37,6 +44,8 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 - Building a `Program` from the 100 000-block program: 22 ms, about 165 MiB/s,
   holding 12.0 MB besides the 3.7 MB source; reading all its tokens back: 3.6 ms,
   about 990 MiB/s; the facts of all its lines: 6.8 ms, about 525 MiB/s.
+- Streaming that program through `stream::Reader` with line facts: 22 ms,
+  about 165 MiB/s, against 19 ms for the same work on text already in memory.
 - Replacing one block of that program: 1.2 µs at the end, 170 µs in the middle,
   350 µs at the start (the rest of the program is moved, not lexed again).
 
