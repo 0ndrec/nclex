@@ -60,8 +60,14 @@ impl Dialect {
     /// ```
     #[must_use]
     pub fn built_in(name: &str) -> Option<Self> {
-        let _ = name;
-        None
+        match name {
+            "fanuc-mill" => Some(Self::fanuc_mill()),
+            "fanuc-turn" => Some(Self::fanuc_turn()),
+            "haas-mill" => Some(Self::haas_mill()),
+            "siemens-iso" => Some(Self::siemens_iso()),
+            "generic-iso" => Some(Self::generic_iso()),
+            _ => None,
+        }
     }
 
     /// Fanuc milling controls (0i, 30i and compatibles).
@@ -85,7 +91,7 @@ impl Dialect {
     /// Siemens Sinumerik in ISO mode: `;` comments only.
     #[must_use]
     pub fn siemens_iso() -> Self {
-        Self::iso(Cow::Borrowed("siemens-iso"))
+        Self::iso(Cow::Borrowed("siemens-iso")).with_paren_comments(false)
     }
 
     /// Plain ISO 6983 with the common extensions: `( )` and `;` comments, `/`
@@ -98,10 +104,10 @@ impl Dialect {
     fn iso(name: Cow<'static, str>) -> Self {
         Self {
             name,
-            paren_comments: false,
-            semicolon_comments: false,
-            skip_mark: None,
-            program_delimiters: AsciiSet::EMPTY,
+            paren_comments: true,
+            semicolon_comments: true,
+            skip_mark: Some(b'/'),
+            program_delimiters: AsciiSet::EMPTY.with(b'%'),
             block_address: b'N',
         }
     }
@@ -170,7 +176,16 @@ impl Dialect {
     /// [`ConflictingMark`](DialectErrorKind::ConflictingMark) if it is a program
     /// delimiter.
     pub fn with_skip_mark(mut self, mark: Option<char>) -> Result<Self, DialectError> {
-        self.skip_mark = mark.and_then(|c| u8::try_from(c).ok());
+        self.skip_mark = match mark {
+            None => None,
+            Some(c) => {
+                let b = validate_mark(c)?;
+                if self.program_delimiters.contains(b) {
+                    return Err(DialectError::new(DialectErrorKind::ConflictingMark(c)));
+                }
+                Some(b)
+            }
+        };
         Ok(self)
     }
 
@@ -188,9 +203,11 @@ impl Dialect {
     ) -> Result<Self, DialectError> {
         let mut set = AsciiSet::EMPTY;
         for c in delimiters {
-            if let Ok(b) = u8::try_from(c) {
-                set.insert(b);
+            let b = validate_mark(c)?;
+            if self.skip_mark == Some(b) {
+                return Err(DialectError::new(DialectErrorKind::ConflictingMark(c)));
             }
+            set = set.with(b);
         }
         self.program_delimiters = set;
         Ok(self)
@@ -203,8 +220,13 @@ impl Dialect {
     /// [`InvalidAddress`](DialectErrorKind::InvalidAddress) unless the address is
     /// an ASCII letter.
     pub fn with_block_address(mut self, address: char) -> Result<Self, DialectError> {
-        self.block_address = u8::try_from(address).unwrap_or(b'N');
-        Ok(self)
+        match u8::try_from(address) {
+            Ok(b) if b.is_ascii_alphabetic() => {
+                self.block_address = b.to_ascii_uppercase();
+                Ok(self)
+            }
+            _ => Err(DialectError::new(DialectErrorKind::InvalidAddress(address))),
+        }
     }
 }
 
@@ -212,6 +234,15 @@ impl Default for Dialect {
     /// [`Dialect::generic_iso`].
     fn default() -> Self {
         Self::generic_iso()
+    }
+}
+
+/// Checks that `c` can be a skip mark or program delimiter: ASCII punctuation
+/// that no other lexical rule gives a meaning.
+fn validate_mark(c: char) -> Result<u8, DialectError> {
+    match u8::try_from(c) {
+        Ok(b) if b.is_ascii_punctuation() && !b"#[]+-.();".contains(&b) => Ok(b),
+        _ => Err(DialectError::new(DialectErrorKind::InvalidMark(c))),
     }
 }
 
@@ -226,10 +257,8 @@ impl AsciiSet {
         b < 128 && self.0 & (1 << b) != 0
     }
 
-    fn insert(&mut self, b: u8) {
-        if b < 128 {
-            self.0 |= 1 << b;
-        }
+    const fn with(self, b: u8) -> Self {
+        if b < 128 { Self(self.0 | 1 << b) } else { self }
     }
 
     fn chars(self) -> impl Iterator<Item = char> {
@@ -246,6 +275,10 @@ pub struct DialectError {
 }
 
 impl DialectError {
+    const fn new(kind: DialectErrorKind) -> Self {
+        Self { kind }
+    }
+
     /// What was wrong.
     #[must_use]
     pub const fn kind(&self) -> DialectErrorKind {
