@@ -41,7 +41,14 @@ cargo add nclex                    # lexer, program store, streaming, queries
 cargo add nclex --features serde   # also load dialects from TOML or JSON
 ```
 
-## Example
+## Examples
+
+Each example runs as a test, so it stays true to the released API.
+
+### Every byte is a token, every problem a diagnostic
+
+Lexing never fails: odd input becomes tokens with a stable diagnostic code and a
+byte span, and the tokens put back together are the file, byte for byte.
 
 ```rust
 use nclex::dialect::Dialect;
@@ -72,6 +79,8 @@ assert_eq!(problems, ["line 4: 7..8: unexpected-char: unexpected character"]);
 assert_eq!(rebuilt, program); // byte for byte
 ```
 
+### Whole programs: line kinds, queries, edits
+
 A whole program lives in one buffer: lines by index, line kinds, edits that
 relex only what changed, and queries that allocate nothing per match.
 
@@ -101,6 +110,136 @@ assert_eq!(tools, [Some(1), Some(2)]);
 let change = program.replace_lines(6..7, "N30 G1 Y5. F350\n")?;
 assert_eq!(change.new_lines(), 6..7);
 assert_eq!(Query::word('F').min("300".parse()?).find(program.lines()).count(), 2);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+### Change one value, keep the rest of the file
+
+An edit replaces exactly the bytes it names. Zero padding, spacing, comments and
+`\r\n` endings elsewhere stay as they were, so a diff of the result shows only
+the change.
+
+```rust
+use nclex::dialect::Dialect;
+use nclex::program::Program;
+use nclex::query::Query;
+
+let source = "N10 G01 X010.500 Y-2. F300 (ROUGH)\r\nN20 X12.  F300\r\n";
+let mut program = Program::new(source, Dialect::fanuc_mill())?;
+
+// Lower every feed of 300 to 250.
+let feed = Query::word('F').value("300".parse()?);
+while let Some(bytes) = feed.find(program.lines()).next().map(|m| {
+    let start = m.line().start() + m.span().start;
+    start..start + m.text().len()
+}) {
+    program.replace(bytes, "F250")?;
+}
+assert_eq!(program.source(), "N10 G01 X010.500 Y-2. F250 (ROUGH)\r\nN20 X12.  F250\r\n");
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+### Exact numbers
+
+Values are fixed-point decimals of up to 18 digits. They keep the scale they were
+written with and compare by value, with no binary rounding in between.
+
+```rust
+use nclex::number::Decimal;
+
+let x: Decimal = "010.500".parse()?;
+assert_eq!(x.to_string(), "10.500");
+assert_eq!(x, "10.5".parse()?);
+
+// Two values that a `f64` cannot tell apart.
+let (a, b): (Decimal, Decimal) = ("1.1".parse()?, "1.09999999999999999".parse()?);
+assert!(a > b);
+assert_eq!(a.to_f64(), b.to_f64());
+# Ok::<(), nclex::number::ParseDecimalError>(())
+```
+
+### Dialects are data
+
+Comment syntax, block skip, delimiters, the block-number address and the axes
+come from a dialect value, not from code paths per controller. The same line
+reads differently on a Fanuc and on a Siemens control in ISO mode, where `( )`
+is not a comment:
+
+```rust
+use nclex::dialect::Dialect;
+use nclex::lex::{facts, tokens, BlockSkip, LineKind, TokenKind};
+
+let line = "/2 N30 G0 X5 (FANUC) ; NOTE";
+let comments = |dialect: &Dialect| {
+    tokens(line, dialect).filter(|t| t.kind() == TokenKind::Comment).count()
+};
+assert_eq!(comments(&Dialect::fanuc_mill()), 2);
+assert_eq!(comments(&Dialect::siemens_iso()), 1);
+
+// Line facts: a motion block, number 30, skipped at block-skip level 2.
+let fanuc = facts(line, &Dialect::fanuc_mill());
+assert_eq!(fanuc.kind(), LineKind::Motion);
+assert_eq!(fanuc.block_number(), Some(30));
+assert_eq!(fanuc.skip().and_then(BlockSkip::level), Some(2));
+
+// A control of your own, in code…
+let lathe = Dialect::new("my-lathe").with_axes(['X', 'Z', 'C'])?;
+assert!(lathe.is_axis('C') && !lathe.is_axis('Y'));
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+…or, with the `serde` feature, from a file in any serde format; the fields are
+those of nctab's machine profiles:
+
+```rust
+# #[cfg(feature = "serde")] {
+use nclex::dialect::Dialect;
+
+let dialect: Dialect = toml::from_str(r#"
+    id = "my-mill"
+    comment = [";"]
+    axes = ["X", "Y", "Z", "A"]
+"#)?;
+assert!(dialect.semicolon_comments() && !dialect.paren_comments());
+assert!(dialect.is_axis('A') && !dialect.is_axis('B'));
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+### Files of any size, in any encoding
+
+`stream::Reader` reads line by line from any `BufRead` (a `File` in a
+`BufReader`, a socket, a pipe) in memory bounded by the longest line. Old
+controls write Windows-1251 or Latin-1; the reader decodes them, and `text::decode`
+detects the encoding of a whole file the way nctab does.
+
+```rust
+use std::io::BufReader;
+
+use nclex::dialect::Dialect;
+use nclex::lex::LineKind;
+use nclex::stream::Reader;
+use nclex::text::{decode, Encoding};
+
+// "(ЧЕРНОВАЯ)", roughing, in Windows-1251.
+let bytes: &[u8] = b"%\r\nO2000 (\xd7\xc5\xd0\xcd\xce\xc2\xc0\xdf)\r\nN10 G0 X0\r\nN20 G1 X5. F200\r\n%\r\n";
+
+let mut reader = Reader::new(BufReader::new(bytes), Dialect::fanuc_mill())
+    .with_encoding(Encoding::Cp1251)
+    .with_max_line_len(64 * 1024);
+let mut moves = 0;
+while let Some(line) = reader.next_line() {
+    let line = line?; // I/O, bad bytes and overlong lines name the line
+    if line.index() == 1 {
+        assert_eq!(line.content(), "O2000 (ЧЕРНОВАЯ)");
+    }
+    moves += usize::from(line.facts().kind() == LineKind::Motion);
+}
+assert_eq!(moves, 2);
+
+let whole = decode(bytes);
+assert_eq!(whole.encoding(), Encoding::Cp1251);
+assert!(whole.text().contains("ЧЕРНОВАЯ"));
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
