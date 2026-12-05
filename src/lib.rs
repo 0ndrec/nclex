@@ -21,5 +21,8 @@
 //! [lexical specification]: https://github.com/0ndrec/nclex/blob/main/docs/spec/lexical.md
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
+extern crate alloc;
+
+pub mod dialect;
 pub mod number;
 pub mod text;
