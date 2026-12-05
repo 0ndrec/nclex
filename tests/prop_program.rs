@@ -52,4 +52,45 @@ proptest! {
         }
         prop_assert!(program.line_at(text.len() + 1).is_none());
     }
+
+    /// A chain of edits leaves the program a fresh build of the edited text
+    /// would give (P-5.3), and each change keeps the lines outside it (P-5.4).
+    #[test]
+    fn edits_agree_with_a_fresh_build(
+        text in programs(),
+        dialect in dialects(),
+        edits in prop::collection::vec((any::<prop::sample::Index>(), any::<prop::sample::Index>(), programs()), 1..6),
+    ) {
+        let mut program = Program::new(text.as_str(), dialect.clone()).unwrap();
+        let mut expected = text;
+        for (a, b, insert) in edits {
+            let boundaries: Vec<usize> =
+                (0..=expected.len()).filter(|&i| expected.is_char_boundary(i)).collect();
+            let (a, b) = (*a.get(&boundaries), *b.get(&boundaries));
+            let range = a.min(b)..a.max(b);
+            let before: Vec<String> = program.lines().map(|line| line.text().to_owned()).collect();
+
+            let change = program.replace(range.clone(), &insert).unwrap();
+            expected.replace_range(range, &insert);
+
+            let (old, new) = (change.old_lines(), change.new_lines());
+            prop_assert_eq!(old.start, new.start);
+            for (index, text) in before.iter().enumerate().take(old.start) {
+                prop_assert_eq!(program.line(index).unwrap().text(), text.as_str());
+            }
+            for (offset, text) in before.iter().skip(old.end).enumerate() {
+                prop_assert_eq!(program.line(new.end + offset).unwrap().text(), text.as_str());
+            }
+        }
+        let fresh = Program::new(expected.as_str(), dialect).unwrap();
+        prop_assert_eq!(program.source(), fresh.source());
+        prop_assert_eq!(program.line_count(), fresh.line_count());
+        prop_assert_eq!(program.token_count(), fresh.token_count());
+        for (line, reference) in program.lines().zip(fresh.lines()) {
+            prop_assert_eq!(line.span(), reference.span());
+            let actual: Vec<Token<'_>> = line.tokens().collect();
+            let expected: Vec<Token<'_>> = reference.tokens().collect();
+            prop_assert_eq!(actual, expected);
+        }
+    }
 }

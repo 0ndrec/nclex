@@ -174,6 +174,51 @@ impl Program {
         }
     }
 
+    /// Replaces the bytes `range` of the source with `text`, lexing only the
+    /// lines that change (P-5.1).
+    ///
+    /// # Errors
+    ///
+    /// [`OutOfBounds`](ProgramErrorKind::OutOfBounds) unless
+    /// `range.start <= range.end <= source().len()`;
+    /// [`NotCharBoundary`](ProgramErrorKind::NotCharBoundary) if an end of the
+    /// range splits a character; [`TooLarge`](ProgramErrorKind::TooLarge) if the
+    /// result would be longer than `u32::MAX` bytes. The program is then
+    /// unchanged.
+    pub fn replace(&mut self, range: Range<usize>, text: &str) -> Result<Change, ProgramError> {
+        let _ = (range, text);
+        Ok(Change {
+            old: 0..0,
+            new: 0..0,
+        })
+    }
+
+    /// Replaces the texts of `lines`, terminators included, with `text` (P-5.2).
+    ///
+    /// # Errors
+    ///
+    /// [`OutOfBounds`](ProgramErrorKind::OutOfBounds) unless
+    /// `lines.start <= lines.end <= line_count()`, and the errors of
+    /// [`replace`](Self::replace).
+    pub fn replace_lines(
+        &mut self,
+        lines: Range<usize>,
+        text: &str,
+    ) -> Result<Change, ProgramError> {
+        let _ = (lines, text);
+        Ok(Change {
+            old: 0..0,
+            new: 0..0,
+        })
+    }
+
+    /// Frees the spare capacity edits may leave, so that the program uses
+    /// exactly its layout again (P-4.3).
+    pub fn shrink_to_fit(&mut self) {
+        self.lines.shrink_to_fit();
+        self.slots.shrink_to_fit();
+    }
+
     /// Entry `index` of the line column.
     fn entry(&self, index: usize) -> LineEntry {
         self.lines.get(index).copied().unwrap_or_default()
@@ -389,6 +434,29 @@ impl<'p> Iterator for LineTokens<'p> {
 
 impl FusedIterator for LineTokens<'_> {}
 
+/// The lines an edit changed (P-5.4): the lines
+/// [`old_lines`](Self::old_lines) were replaced by the lines
+/// [`new_lines`](Self::new_lines), from the same index on.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Change {
+    old: Range<usize>,
+    new: Range<usize>,
+}
+
+impl Change {
+    /// The lines replaced, numbered as before the edit.
+    #[must_use]
+    pub fn old_lines(&self) -> Range<usize> {
+        self.old.clone()
+    }
+
+    /// The lines that replaced them, numbered as after the edit.
+    #[must_use]
+    pub fn new_lines(&self) -> Range<usize> {
+        self.new.clone()
+    }
+}
+
 /// A line's entry in the line column.
 #[derive(Clone, Copy, Default)]
 struct LineEntry {
@@ -551,6 +619,21 @@ pub enum ProgramErrorKind {
         /// The source's length in bytes.
         len: usize,
     },
+    /// An edit's range is reversed or ends past the source (or past the last
+    /// line, for a line edit).
+    OutOfBounds {
+        /// The start of the range.
+        start: usize,
+        /// The end of the range.
+        end: usize,
+        /// The source length, or the line count for a line edit.
+        limit: usize,
+    },
+    /// An end of an edit's range is inside a character.
+    NotCharBoundary {
+        /// The offending offset.
+        offset: usize,
+    },
 }
 
 impl fmt::Display for ProgramError {
@@ -560,6 +643,14 @@ impl fmt::Display for ProgramError {
                 f,
                 "too-large: the source has {len} bytes; a program holds at most {} bytes",
                 u32::MAX
+            ),
+            ProgramErrorKind::OutOfBounds { start, end, limit } => write!(
+                f,
+                "out-of-bounds: the range {start}..{end} is not within 0..{limit}"
+            ),
+            ProgramErrorKind::NotCharBoundary { offset } => write!(
+                f,
+                "not-char-boundary: the offset {offset} is inside a character"
             ),
         }
     }

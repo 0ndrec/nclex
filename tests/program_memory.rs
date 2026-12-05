@@ -91,4 +91,24 @@ fn a_program_fits_the_memory_budget() {
         used, layout,
         "{lines} lines, {tokens} tokens, {words} words"
     );
+
+    // After edits, `shrink_to_fit` restores the exact layout.
+    let mut program = program;
+    program
+        .replace_lines(100..100, "N1 G1 X1. Y2. (EDIT)\r\n")
+        .unwrap();
+    program.replace_lines(5000..5100, "").unwrap();
+    program.shrink_to_fit();
+    let used = LIVE.load(Ordering::Relaxed) - before;
+    let (len, lines, tokens) = (
+        program.source().len(),
+        program.line_count(),
+        program.token_count(),
+    );
+    let words = program
+        .lines()
+        .flat_map(|line| line.tokens())
+        .filter(|token| matches!(token.kind(), TokenKind::Word { .. }))
+        .count();
+    assert_eq!(used, len + 8 * (lines + 1) + 8 * tokens + 8 * words);
 }
