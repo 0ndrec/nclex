@@ -1,7 +1,8 @@
 # Lexical specification
 
-Status: **normative for M1**. Tests are written from this document: every rule has
-an identifier (`L-…`) and every example is a test vector. A change in behaviour
+Status: **normative**; sections 1–5 and 7 since M1 (0.1.0), section 6 (line
+facts) since M2. Tests are written from this document: every rule has an
+identifier (`L-…`) and every example is a test vector. A change in behaviour
 changes this document first, in the same pull request as the failing test.
 
 The behaviour matches the tokeniser of [nctab](https://github.com/0ndrec/nctab)
@@ -50,6 +51,12 @@ The lexer reads these fields of the dialect:
 | `skip_mark` | block-skip character | `/` |
 | `program_delimiters` | characters that delimit the program | `%` |
 | `block_address` | address of block numbers | `N` |
+
+The line facts (section 6) also read:
+
+| Field | Meaning | Built-in value |
+|---|---|---|
+| `axes` | addresses of axis words | `X Y Z A B C`; `fanuc-turn` `X Y Z B C U W`; `generic-iso` `X Y Z A B C U V W` |
 
 ## 4. Tokens of a line
 
@@ -125,10 +132,17 @@ leading zeros, `+` sign or trailing point: `010.500` → `10.500`, `-.5` → `-0
 
 ## 6. Line facts
 
-**L-6.1 Block number.** The value of the first `Word` whose address is
-`block_address`, if that value is an integer (`N10`, `N2.`); otherwise none (`N1.5`).
+Line facts are computed from the tokens of one line in a single pass, without
+allocation. *Block-number words* are all `Word` tokens whose address is
+`block_address`; the other words are the line's *words*.
 
-**L-6.2 Skipped.** A line is skipped when it contains a `Skip` token.
+**L-6.1 Block number.** The value of the first block-number word, if that value is
+a number with an integer value (`N10`, `N2.`, `N-5`); otherwise none (`N1.5`,
+`N#1`, a number out of range). Later block-number words are ignored.
+
+**L-6.2 Block skip.** A line is skipped when it contains a `Skip` token. Its skip
+level is the digit of the first `Skip` token (`/3` → 3); a mark without a digit
+(`/`) has no level, which controls read as their default level (1 on Fanuc).
 
 **L-6.3 Line kind**, first match wins:
 
@@ -136,13 +150,17 @@ leading zeros, `+` sign or trailing point: `010.500` → `10.500`, `-.5` → `-0
 |---|---|
 | `blank` | no tokens other than `Space` |
 | `header` | contains a `Delimiter` |
-| `comment` | no words other than the block number, a comment, nothing `Other` or `Macro` |
-| `other` | no words other than the block number |
-| `header` | every word other than the block number has address `O` |
-| `motion` | an axis word, or a `G` word with value 0, 1, 2 or 3 |
+| `comment` | no words, a `Comment`, and no `Other` or `Macro` |
+| `other` | no words |
+| `header` | every word has address `O` |
+| `motion` | a word whose address is one of `axes`, or a `G` word whose value is 0, 1, 2 or 3 |
 | `prep` | a `G` word |
 | `mcode` | an `M` word |
 | `other` | otherwise |
+
+Addresses compare in upper case (`x1` is an axis word). `G` values compare by
+value, so `G1.0` and `G01` are motion; an expression (`G#1`) is never 0–3. The
+addresses `O`, `G` and `M` are fixed, not dialect fields.
 
 ## 7. Diagnostics
 
@@ -189,6 +207,43 @@ tests of M1 (`tests/spec_lexical.rs`).
 | V21 | `X1\tY2` | `Word(X,1,"X1")` `Space("\t")` `Word(Y,2,"Y2")` | motion | — | — |
 | V22 | `#1=[#2+[#3]] ;c` | `Macro("#1=[#2+[#3]]")` `Space` `Comment(";c")` | other | — | — |
 | V23 | `X[#1` | `Word(X,"[#1","X[#1")` | motion | — | — |
+
+Line facts (section 6), dialect `fanuc-mill` unless noted; produced by the
+reference (`tests/spec_line_facts.rs`):
+
+| # | Line | Kind | Block | Skip |
+|---|---|---|---|---|
+| F1 | *(empty)* | blank | — | — |
+| F2 | `  \t` | blank | — | — |
+| F3 | `/` | other | — | no level |
+| F4 | `N10` | other | 10 | — |
+| F5 | `N10 (c)` | comment | 10 | — |
+| F6 | `N10 ;c` | comment | 10 | — |
+| F7 | `N10 #1=2 (c)` | other | 10 | — |
+| F8 | `N10 @` | other | 10 | — |
+| F9 | `O1000 (PART)` | header | — | — |
+| F10 | `N5 O1000` | header | 5 | — |
+| F11 | `% (x)` | header | — | — |
+| F12 | `O1 X1` | motion | — | — |
+| F13 | `N10 N20 X1` | motion | 10 | — |
+| F14 | `N-5 X1` | motion | -5 | — |
+| F15 | `N#1 X1` | motion | — | — |
+| F16 | `N2. G1.0` | motion | 2 | — |
+| F17 | `g0` | motion | — | — |
+| F18 | `x1` | motion | — | — |
+| F19 | `G04 P1` | prep | — | — |
+| F20 | `G#1` | prep | — | — |
+| F21 | `T1 M06` | mcode | — | — |
+| F22 | `S1000` | other | — | — |
+| F23 | `U1` | other | — | — |
+| F24 | `U1` (`fanuc-turn`) | motion | — | — |
+| F25 | `/ /3 X1` | motion | — | no level |
+| F26 | `/3 /2 X1` | motion | — | 3 |
+| F27 | `(c)` (`siemens-iso`) | other | — | — |
+
+**Deviation (L-5.2).** A block number of more than 18 digits is out of range in
+nclex and gives no block number; the reference, which has no digit limit, gives
+its value.
 
 ## 9. Open questions
 

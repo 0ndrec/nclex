@@ -1,9 +1,12 @@
-//! Tokens of one line.
+//! Tokens of one line, and the facts they establish about it.
 //!
 //! [`tokens`] splits a line's content into [`Token`]s as the
 //! [lexical specification] defines. It never fails and never allocates: every
 //! character belongs to exactly one token, tokens borrow the line, and problems
 //! are reported as [`Diagnostic`]s on the tokens they concern.
+//!
+//! [`facts`] tells what the line is ([`LineKind`]), its block number and its
+//! block skip, without allocating either.
 //!
 //! [lexical specification]: https://github.com/0ndrec/nclex/blob/main/docs/spec/lexical.md
 
@@ -14,6 +17,10 @@ use core::str::FromStr;
 
 use crate::dialect::Dialect;
 use crate::number::Decimal;
+
+mod facts;
+
+pub use facts::{BlockSkip, LineFacts, LineKind};
 
 /// Splits one line's content (without its terminator) into tokens.
 ///
@@ -42,6 +49,26 @@ pub fn tokens<'a>(line: &'a str, dialect: &'a Dialect) -> Tokens<'a> {
         position: 0,
         has_content: false,
     }
+}
+
+/// The facts of one line's content (without its terminator): kind, block
+/// number and block skip.
+///
+/// The same as [`LineFacts::of`] the line's [`tokens`].
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::lex::{facts, LineKind};
+///
+/// let fanuc = Dialect::fanuc_mill();
+/// assert_eq!(facts("N10 G90 G54", &fanuc).kind(), LineKind::Prep);
+/// assert_eq!(facts("N10 G90 G54", &fanuc).block_number(), Some(10));
+/// assert_eq!(facts("(ROUGHING)", &fanuc).kind(), LineKind::Comment);
+/// assert!(facts("/M01", &fanuc).is_skipped());
+/// ```
+#[must_use]
+pub fn facts(line: &str, dialect: &Dialect) -> LineFacts {
+    LineFacts::of(tokens(line, dialect), dialect)
 }
 
 /// An iterator over the tokens of a line.

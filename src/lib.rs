@@ -4,9 +4,9 @@
 //!   the tokens and line terminators gives the input back, byte for byte.
 //! - **Exact numbers.** Values are fixed-point [`Decimal`](number::Decimal)s, never
 //!   floating point; each token keeps its written text (`X010.500`).
-//! - **Dialects are data.** Comment syntax, block skip, program delimiters and
-//!   block numbers come from a [`Dialect`](dialect::Dialect) value, with built-in
-//!   dialects for common controls.
+//! - **Dialects are data.** Comment syntax, block skip, program delimiters,
+//!   block numbers and axes come from a [`Dialect`](dialect::Dialect) value,
+//!   with built-in dialects for common controls.
 //! - **Never fails.** Any input produces tokens; problems are reported as
 //!   [`Diagnostic`](lex::Diagnostic)s with stable codes and byte spans.
 //! - **No allocation.** Lines and tokens borrow the source.
@@ -34,7 +34,8 @@
 //! # Modules
 //!
 //! - [`text`]: splitting a program into lines, keeping their terminators.
-//! - [`lex`]: the tokens of one line and their diagnostics.
+//! - [`lex`]: the tokens of one line, their diagnostics, and the line's facts:
+//!   kind (motion, comment, …), block number and block skip.
 //! - [`number`]: exact fixed-point decimals.
 //! - [`dialect`]: controller dialects.
 //!

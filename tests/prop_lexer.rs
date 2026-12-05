@@ -1,11 +1,11 @@
-//! Properties over generated input: losslessness (G1), totality (G2) and exact
-//! values (G3).
+//! Properties over generated input: losslessness (G1), totality (G2), exact
+//! values (G3) and line facts that agree with the tokens.
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
 use nclex::dialect::Dialect;
-use nclex::lex::{TokenKind, Value, tokens};
+use nclex::lex::{LineFacts, LineKind, TokenKind, Value, tokens};
 use nclex::number::Decimal;
 use nclex::text::lines;
 use proptest::prelude::*;
@@ -76,6 +76,25 @@ proptest! {
     }
 
     /// G3: a numeric word's value is exactly the number written after its letter.
+    /// L-6.2, L-6.3: a line is blank exactly when it has only spaces, and
+    /// skipped exactly when it has a skip token.
+    #[test]
+    fn line_facts_agree_with_the_tokens(text in programs(), dialect in dialects()) {
+        for line in lines(&text) {
+            let all: Vec<_> = tokens(line.content(), &dialect).collect();
+            let facts = LineFacts::of(all.iter().copied(), &dialect);
+            prop_assert_eq!(facts, nclex::lex::facts(line.content(), &dialect));
+            prop_assert_eq!(
+                facts.kind() == LineKind::Blank,
+                all.iter().all(|t| matches!(t.kind(), TokenKind::Space))
+            );
+            prop_assert_eq!(
+                facts.is_skipped(),
+                all.iter().any(|t| matches!(t.kind(), TokenKind::Skip))
+            );
+        }
+    }
+
     #[test]
     fn words_hold_their_written_value(text in programs(), dialect in dialects()) {
         for line in lines(&text) {

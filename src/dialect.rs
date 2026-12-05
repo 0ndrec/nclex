@@ -2,8 +2,9 @@
 //!
 //! A [`Dialect`] tells the lexer which comment forms exist, which character marks
 //! block skip, which characters delimit a program and which address numbers
-//! blocks. Five dialects are built in; others are built from
-//! [`Dialect::new`] or, later, loaded from TOML.
+//! blocks, and tells the line facts which addresses are axes. Five dialects are
+//! built in; others are built from [`Dialect::new`] or, with the `serde`
+//! feature, loaded from TOML.
 
 use alloc::borrow::Cow;
 use core::fmt;
@@ -41,6 +42,7 @@ mod file;
 /// program_delimiters = ["%"]
 /// skip_address = "/"           # "" for no block skip
 /// block_number = "N"
+/// axes = ["X", "Y", "Z", "B"]
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[cfg_attr(
@@ -55,6 +57,7 @@ pub struct Dialect {
     skip_mark: Option<u8>,
     program_delimiters: AsciiSet,
     block_address: u8,
+    axes: AsciiSet,
 }
 
 impl Dialect {
@@ -71,7 +74,12 @@ impl Dialect {
     /// [`generic_iso`](Self::generic_iso), to be changed with the `with_` methods.
     #[must_use]
     pub fn new(name: impl Into<Cow<'static, str>>) -> Self {
-        Self::iso(name.into())
+        Self::generic_iso().named(name.into())
+    }
+
+    fn named(mut self, name: Cow<'static, str>) -> Self {
+        self.name = name;
+        self
     }
 
     /// The built-in dialect with this name, if there is one.
@@ -94,38 +102,38 @@ impl Dialect {
         }
     }
 
-    /// Fanuc milling controls (0i, 30i and compatibles).
+    /// Fanuc milling controls (0i, 30i and compatibles); axes `X Y Z A B C`.
     #[must_use]
     pub fn fanuc_mill() -> Self {
-        Self::iso(Cow::Borrowed("fanuc-mill"))
+        Self::iso(Cow::Borrowed("fanuc-mill"), MILL_AXES)
     }
 
-    /// Fanuc turning controls.
+    /// Fanuc turning controls; axes `X Y Z B C U W`.
     #[must_use]
     pub fn fanuc_turn() -> Self {
-        Self::iso(Cow::Borrowed("fanuc-turn"))
+        Self::iso(Cow::Borrowed("fanuc-turn"), AsciiSet::letters(b"XYZBCUW"))
     }
 
-    /// Haas mills.
+    /// Haas mills; axes `X Y Z A B C`.
     #[must_use]
     pub fn haas_mill() -> Self {
-        Self::iso(Cow::Borrowed("haas-mill"))
+        Self::iso(Cow::Borrowed("haas-mill"), MILL_AXES)
     }
 
-    /// Siemens Sinumerik in ISO mode: `;` comments only.
+    /// Siemens Sinumerik in ISO mode: `;` comments only; axes `X Y Z A B C`.
     #[must_use]
     pub fn siemens_iso() -> Self {
-        Self::iso(Cow::Borrowed("siemens-iso")).with_paren_comments(false)
+        Self::iso(Cow::Borrowed("siemens-iso"), MILL_AXES).with_paren_comments(false)
     }
 
     /// Plain ISO 6983 with the common extensions: `( )` and `;` comments, `/`
-    /// block skip, `%` delimiters, `N` block numbers.
+    /// block skip, `%` delimiters, `N` block numbers, axes `X Y Z A B C U V W`.
     #[must_use]
     pub fn generic_iso() -> Self {
-        Self::iso(Cow::Borrowed("generic-iso"))
+        Self::iso(Cow::Borrowed("generic-iso"), AsciiSet::letters(AXIS_ORDER))
     }
 
-    fn iso(name: Cow<'static, str>) -> Self {
+    const fn iso(name: Cow<'static, str>, axes: AsciiSet) -> Self {
         Self {
             name,
             paren_comments: true,
@@ -133,6 +141,7 @@ impl Dialect {
             skip_mark: Some(b'/'),
             program_delimiters: AsciiSet::EMPTY.with(b'%'),
             block_address: b'N',
+            axes,
         }
     }
 
@@ -185,6 +194,23 @@ impl Dialect {
     #[must_use]
     pub fn block_address(&self) -> char {
         char::from(self.block_address)
+    }
+
+    /// The addresses of axis words, in the conventional order `X Y Z A B C U V
+    /// W` and then alphabetically.
+    pub fn axes(&self) -> impl Iterator<Item = char> + '_ {
+        AXIS_ORDER
+            .iter()
+            .copied()
+            .chain((b'A'..=b'Z').filter(|b| !AXIS_ORDER.contains(b)))
+            .filter(|&b| self.axes.contains(b))
+            .map(char::from)
+    }
+
+    /// Whether `address` (in either case) is an axis address.
+    #[must_use]
+    pub fn is_axis(&self, address: char) -> bool {
+        u8::try_from(address).is_ok_and(|b| self.axes.contains(b.to_ascii_uppercase()))
     }
 
     /// Sets whether `( … )` is a comment.
@@ -262,6 +288,24 @@ impl Dialect {
             _ => Err(DialectError::new(DialectErrorKind::InvalidAddress(address))),
         }
     }
+
+    /// Sets the addresses of axis words; they are stored in upper case.
+    ///
+    /// # Errors
+    ///
+    /// [`InvalidAxis`](DialectErrorKind::InvalidAxis) unless every address is
+    /// an ASCII letter.
+    pub fn with_axes(mut self, axes: impl IntoIterator<Item = char>) -> Result<Self, DialectError> {
+        let mut set = AsciiSet::EMPTY;
+        for address in axes {
+            match u8::try_from(address) {
+                Ok(b) if b.is_ascii_alphabetic() => set = set.with(b.to_ascii_uppercase()),
+                _ => return Err(DialectError::new(DialectErrorKind::InvalidAxis(address))),
+            }
+        }
+        self.axes = set;
+        Ok(self)
+    }
 }
 
 impl Default for Dialect {
@@ -270,6 +314,13 @@ impl Default for Dialect {
         Self::generic_iso()
     }
 }
+
+/// The conventional order of axis addresses (ISO 841), and the axes of
+/// [`Dialect::generic_iso`].
+const AXIS_ORDER: &[u8; 9] = b"XYZABCUVW";
+
+/// The axes of the built-in milling dialects.
+const MILL_AXES: AsciiSet = AsciiSet::letters(b"XYZABC");
 
 /// Checks that `c` can be a skip mark or program delimiter: ASCII punctuation
 /// that no other lexical rule gives a meaning.
@@ -293,6 +344,16 @@ impl AsciiSet {
 
     const fn with(self, b: u8) -> Self {
         if b < 128 { Self(self.0 | 1 << b) } else { self }
+    }
+
+    /// The set of these bytes.
+    const fn letters(mut bytes: &[u8]) -> Self {
+        let mut set = Self::EMPTY;
+        while let [b, rest @ ..] = bytes {
+            set = set.with(*b);
+            bytes = rest;
+        }
+        set
     }
 
     fn chars(self) -> impl Iterator<Item = char> {
@@ -330,6 +391,8 @@ pub enum DialectErrorKind {
     ConflictingMark(char),
     /// The character cannot be a block-number address.
     InvalidAddress(char),
+    /// The character cannot be an axis address.
+    InvalidAxis(char),
 }
 
 impl fmt::Display for DialectError {
@@ -344,6 +407,7 @@ impl fmt::Display for DialectError {
             DialectErrorKind::InvalidAddress(c) => {
                 write!(f, "{c:?} cannot be a block-number address")
             }
+            DialectErrorKind::InvalidAxis(c) => write!(f, "{c:?} cannot be an axis address"),
         }
     }
 }

@@ -7,7 +7,7 @@ use std::hint::black_box;
 
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use nclex::dialect::Dialect;
-use nclex::lex::tokens;
+use nclex::lex::{LineFacts, LineKind, tokens};
 use nclex::number::Decimal;
 use nclex::text::lines;
 
@@ -52,6 +52,16 @@ fn lex_program(text: &str, dialect: &Dialect) -> usize {
         .sum()
 }
 
+/// Lexes every line once and computes its facts from the same tokens; counts
+/// the motion blocks.
+fn classify_program(text: &str, dialect: &Dialect) -> usize {
+    lines(text)
+        .filter(|line| {
+            LineFacts::of(tokens(line.content(), dialect), dialect).kind() == LineKind::Motion
+        })
+        .count()
+}
+
 fn benches(c: &mut Criterion) {
     let dialect = Dialect::fanuc_mill();
     let program = cam_program(100_000);
@@ -60,6 +70,9 @@ fn benches(c: &mut Criterion) {
     group.throughput(Throughput::Bytes(program.len() as u64));
     group.bench_function("cam_program_100k_blocks", |b| {
         b.iter(|| lex_program(black_box(&program), &dialect));
+    });
+    group.bench_function("with_facts_100k_blocks", |b| {
+        b.iter(|| classify_program(black_box(&program), &dialect));
     });
     group.bench_function("lines_only_100k_blocks", |b| {
         b.iter(|| lines(black_box(&program)).count());
