@@ -8,6 +8,9 @@
 use alloc::borrow::Cow;
 use core::fmt;
 
+#[cfg(feature = "serde")]
+mod file;
+
 /// The syntax of one family of NC controls.
 ///
 /// # Examples
@@ -23,7 +26,28 @@ use core::fmt;
 /// assert!(shop.is_program_delimiter('$'));
 /// # Ok::<(), nclex::dialect::DialectError>(())
 /// ```
+///
+/// # Files
+///
+/// With the `serde` feature, dialects serialise to and from TOML, JSON or any
+/// other serde format. The fields are those of
+/// [nctab](https://github.com/0ndrec/nctab) machine profiles; only `id` is
+/// required, the others default to [`generic_iso`](Self::generic_iso), and keys
+/// this crate does not use are ignored.
+///
+/// ```toml
+/// id = "shop-mill"
+/// comment = [";", "()"]        # comment forms: ";" to end of line, "()" in parentheses
+/// program_delimiters = ["%"]
+/// skip_address = "/"           # "" for no block skip
+/// block_number = "N"
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(try_from = "file::DialectFile", into = "file::DialectFile")
+)]
 pub struct Dialect {
     name: Cow<'static, str>,
     paren_comments: bool,
