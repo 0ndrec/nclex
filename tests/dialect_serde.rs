@@ -140,7 +140,7 @@ fn invalid_values_are_rejected_with_a_reason() {
         (
             r#"id = "x"
             block_number = "1""#,
-            "block-number address",
+            "address",
         ),
         (
             r#"id = "x"

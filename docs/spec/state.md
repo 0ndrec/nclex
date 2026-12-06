@@ -1,7 +1,7 @@
 # Modal state specification
 
-Status: **draft for M3** (feature `sim`). Section 1 becomes normative with the
-dialect data; sections 2–3 with the state walk; section 4 with geometry. The
+Status: section 1 is **normative**; sections 2–4 are a **draft for M3**
+(feature `sim`) and become normative with the state walk (2–3) and geometry (4). The
 reference is nctab 0.2.1 (`core/state.py`, `geom/arc.py`, `ops/path.py`); every
 difference from it is listed in section 5.
 

@@ -8,6 +8,26 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 
 ## [Unreleased]
 
+### Added
+
+- `modal` module: the effects of G and M codes (motion modes, planes, distance
+  mode, cutter compensation, units, feed mode, reference return, spindle,
+  coolant).
+- Dialects map G and M codes to effects (`Dialect::effect`, `effects`,
+  `with_effect`), name the tool, offset, feed and speed addresses
+  (`Dialect::address`, `with_address`, `WordRole`) and say whether arc centres
+  are absolute (`absolute_arc_centres`). The built-in dialects follow nctab.
+- Dialect files read and write nctab's `planes`, `absolute`, `incremental`,
+  `tool_word`, `radius_comp`, `length_comp`, `feed`, `spindle` and
+  `arc_center_absolute` keys.
+- `DialectErrorKind::InvalidCodeAddress`.
+
+### Changed
+
+- The message of `DialectErrorKind::InvalidAddress` no longer says
+  "block-number address", as the error now covers every address a dialect
+  names.
+
 ## [0.2.1] - 2026-12-05
 
 Faster sparse queries and a README with an example for each strength of the

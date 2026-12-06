@@ -9,6 +9,8 @@
 use alloc::borrow::Cow;
 use core::fmt;
 
+use crate::modal::{Compensation, Distance, Effect, FeedMode, Motion, Plane, Spindle, Units};
+
 #[cfg(feature = "serde")]
 mod file;
 
@@ -58,6 +60,11 @@ pub struct Dialect {
     program_delimiters: AsciiSet,
     block_address: u8,
     axes: AsciiSet,
+    /// `(address, code, effect)`, sorted by address and code; addresses are
+    /// `G` and `M`.
+    effects: Cow<'static, [(u8, u16, Effect)]>,
+    addresses: WordAddresses,
+    absolute_arc_centres: bool,
 }
 
 impl Dialect {
@@ -142,6 +149,9 @@ impl Dialect {
             program_delimiters: AsciiSet::EMPTY.with(b'%'),
             block_address: b'N',
             axes,
+            effects: Cow::Borrowed(ISO_EFFECTS),
+            addresses: WordAddresses::ISO,
+            absolute_arc_centres: false,
         }
     }
 
@@ -280,13 +290,8 @@ impl Dialect {
     /// [`InvalidAddress`](DialectErrorKind::InvalidAddress) unless the address is
     /// an ASCII letter.
     pub fn with_block_address(mut self, address: char) -> Result<Self, DialectError> {
-        match u8::try_from(address) {
-            Ok(b) if b.is_ascii_alphabetic() => {
-                self.block_address = b.to_ascii_uppercase();
-                Ok(self)
-            }
-            _ => Err(DialectError::new(DialectErrorKind::InvalidAddress(address))),
-        }
+        self.block_address = letter(address)?;
+        Ok(self)
     }
 
     /// Sets the addresses of axis words; they are stored in upper case.
@@ -306,12 +311,271 @@ impl Dialect {
         self.axes = set;
         Ok(self)
     }
+
+    /// The effect of the G or M code `address``code` (state specification,
+    /// M-1.1), with the address in either case.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::modal::{Effect, Spindle};
+    ///
+    /// let fanuc = Dialect::fanuc_mill();
+    /// assert_eq!(fanuc.effect('m', 3), Some(Effect::Spindle(Spindle::Clockwise)));
+    /// assert_eq!(fanuc.effect('M', 6), None);
+    /// ```
+    #[must_use]
+    pub fn effect(&self, address: char, code: u16) -> Option<Effect> {
+        let address = code_address(address)?;
+        let i = self.find_effect(address, code).ok()?;
+        self.effects.get(i).map(|&(_, _, effect)| effect)
+    }
+
+    /// Every code that has an effect, as `(address, code, effect)`, ordered by
+    /// address and then code.
+    pub fn effects(&self) -> impl Iterator<Item = (char, u16, Effect)> + '_ {
+        self.effects
+            .iter()
+            .map(|&(address, code, effect)| (char::from(address), code, effect))
+    }
+
+    /// Gives the G or M code `address``code` an effect, or with `None` takes its
+    /// effect away.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::modal::{Effect, Motion};
+    ///
+    /// let shop = Dialect::new("shop")
+    ///     .with_effect('G', 181, Some(Effect::Motion(Motion::Cycle(181))))?
+    ///     .with_effect('G', 53, None)?;
+    /// assert_eq!(shop.effect('G', 181), Some(Effect::Motion(Motion::Cycle(181))));
+    /// assert_eq!(shop.effect('G', 53), None);
+    /// # Ok::<(), nclex::dialect::DialectError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`InvalidCodeAddress`](DialectErrorKind::InvalidCodeAddress) unless the
+    /// address is `G` or `M`, in either case.
+    pub fn with_effect(
+        mut self,
+        address: char,
+        code: u16,
+        effect: Option<Effect>,
+    ) -> Result<Self, DialectError> {
+        let Some(letter) = code_address(address) else {
+            return Err(DialectError::new(DialectErrorKind::InvalidCodeAddress(
+                address,
+            )));
+        };
+        match (self.find_effect(letter, code), effect) {
+            (Ok(i), Some(effect)) => {
+                if self.effects.get(i).map(|e| e.2) != Some(effect) {
+                    if let Some(entry) = self.effects.to_mut().get_mut(i) {
+                        entry.2 = effect;
+                    }
+                }
+            }
+            (Ok(i), None) => {
+                self.effects.to_mut().remove(i);
+            }
+            (Err(i), Some(effect)) => self.effects.to_mut().insert(i, (letter, code, effect)),
+            (Err(_), None) => {}
+        }
+        Ok(self)
+    }
+
+    /// Takes away every effect for which `remove` is true.
+    #[cfg(feature = "serde")]
+    pub(crate) fn without_effects(mut self, remove: impl Fn(Effect) -> bool) -> Self {
+        if self.effects.iter().any(|e| remove(e.2)) {
+            self.effects.to_mut().retain(|e| !remove(e.2));
+        }
+        self
+    }
+
+    fn find_effect(&self, address: u8, code: u16) -> Result<usize, usize> {
+        self.effects
+            .binary_search_by_key(&(address, code), |&(a, c, _)| (a, c))
+    }
+
+    /// The address of the words that play `role`, in upper case.
+    ///
+    /// ```
+    /// use nclex::dialect::{Dialect, WordRole};
+    ///
+    /// assert_eq!(Dialect::fanuc_mill().address(WordRole::RadiusOffset), 'D');
+    /// ```
+    #[must_use]
+    pub fn address(&self, role: WordRole) -> char {
+        char::from(*self.addresses.get(role))
+    }
+
+    /// Sets the address of the words that play `role`; it is stored in upper
+    /// case.
+    ///
+    /// # Errors
+    ///
+    /// [`InvalidAddress`](DialectErrorKind::InvalidAddress) unless the address is
+    /// an ASCII letter.
+    pub fn with_address(mut self, role: WordRole, address: char) -> Result<Self, DialectError> {
+        *self.addresses.get_mut(role) = letter(address)?;
+        Ok(self)
+    }
+
+    /// Whether arc centres `I J K` are absolute coordinates rather than offsets
+    /// from the arc's start point (state specification, M-1.3).
+    #[must_use]
+    pub const fn absolute_arc_centres(&self) -> bool {
+        self.absolute_arc_centres
+    }
+
+    /// Sets whether arc centres `I J K` are absolute coordinates.
+    #[must_use]
+    pub fn with_absolute_arc_centres(mut self, absolute: bool) -> Self {
+        self.absolute_arc_centres = absolute;
+        self
+    }
 }
 
 impl Default for Dialect {
     /// [`Dialect::generic_iso`].
     fn default() -> Self {
         Self::generic_iso()
+    }
+}
+
+/// The role of a word whose address a dialect names (state specification,
+/// M-1.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum WordRole {
+    /// The tool number (`T`).
+    Tool,
+    /// The cutter radius offset number (`D`).
+    RadiusOffset,
+    /// The tool length offset number (`H`).
+    LengthOffset,
+    /// The feed rate (`F`).
+    Feed,
+    /// The spindle speed (`S`).
+    Speed,
+}
+
+impl WordRole {
+    /// Every role, in the order of the declaration.
+    pub const ALL: [Self; 5] = [
+        Self::Tool,
+        Self::RadiusOffset,
+        Self::LengthOffset,
+        Self::Feed,
+        Self::Speed,
+    ];
+}
+
+/// The address of each [`WordRole`], in upper case.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct WordAddresses {
+    tool: u8,
+    radius_offset: u8,
+    length_offset: u8,
+    feed: u8,
+    speed: u8,
+}
+
+impl WordAddresses {
+    const ISO: Self = Self {
+        tool: b'T',
+        radius_offset: b'D',
+        length_offset: b'H',
+        feed: b'F',
+        speed: b'S',
+    };
+
+    const fn get(&self, role: WordRole) -> &u8 {
+        match role {
+            WordRole::Tool => &self.tool,
+            WordRole::RadiusOffset => &self.radius_offset,
+            WordRole::LengthOffset => &self.length_offset,
+            WordRole::Feed => &self.feed,
+            WordRole::Speed => &self.speed,
+        }
+    }
+
+    const fn get_mut(&mut self, role: WordRole) -> &mut u8 {
+        match role {
+            WordRole::Tool => &mut self.tool,
+            WordRole::RadiusOffset => &mut self.radius_offset,
+            WordRole::LengthOffset => &mut self.length_offset,
+            WordRole::Feed => &mut self.feed,
+            WordRole::Speed => &mut self.speed,
+        }
+    }
+}
+
+/// The code effects of the built-in dialects (state specification, M-1.1),
+/// sorted by address and code.
+const ISO_EFFECTS: &[(u8, u16, Effect)] = {
+    use Effect as E;
+    &[
+        (b'G', 0, E::Motion(Motion::Rapid)),
+        (b'G', 1, E::Motion(Motion::Linear)),
+        (b'G', 2, E::Motion(Motion::ArcClockwise)),
+        (b'G', 3, E::Motion(Motion::ArcCounterClockwise)),
+        (b'G', 17, E::Plane(Plane::XY)),
+        (b'G', 18, E::Plane(Plane::ZX)),
+        (b'G', 19, E::Plane(Plane::YZ)),
+        (b'G', 20, E::Units(Units::Inch)),
+        (b'G', 21, E::Units(Units::Millimetre)),
+        (b'G', 28, E::ReferenceReturn),
+        (b'G', 30, E::ReferenceReturn),
+        (b'G', 40, E::Compensation(Compensation::Off)),
+        (b'G', 41, E::Compensation(Compensation::Left)),
+        (b'G', 42, E::Compensation(Compensation::Right)),
+        (b'G', 53, E::ReferenceReturn),
+        (b'G', 73, E::Motion(Motion::Cycle(73))),
+        (b'G', 74, E::Motion(Motion::Cycle(74))),
+        (b'G', 76, E::Motion(Motion::Cycle(76))),
+        (b'G', 80, E::CancelCycle),
+        (b'G', 81, E::Motion(Motion::Cycle(81))),
+        (b'G', 82, E::Motion(Motion::Cycle(82))),
+        (b'G', 83, E::Motion(Motion::Cycle(83))),
+        (b'G', 84, E::Motion(Motion::Cycle(84))),
+        (b'G', 85, E::Motion(Motion::Cycle(85))),
+        (b'G', 86, E::Motion(Motion::Cycle(86))),
+        (b'G', 87, E::Motion(Motion::Cycle(87))),
+        (b'G', 88, E::Motion(Motion::Cycle(88))),
+        (b'G', 89, E::Motion(Motion::Cycle(89))),
+        (b'G', 90, E::Distance(Distance::Absolute)),
+        (b'G', 91, E::Distance(Distance::Incremental)),
+        (b'G', 94, E::FeedMode(FeedMode::PerMinute)),
+        (b'G', 95, E::FeedMode(FeedMode::PerRevolution)),
+        (b'M', 2, E::Spindle(Spindle::Stopped)),
+        (b'M', 3, E::Spindle(Spindle::Clockwise)),
+        (b'M', 4, E::Spindle(Spindle::CounterClockwise)),
+        (b'M', 5, E::Spindle(Spindle::Stopped)),
+        (b'M', 7, E::Coolant(true)),
+        (b'M', 8, E::Coolant(true)),
+        (b'M', 9, E::Coolant(false)),
+        (b'M', 19, E::Spindle(Spindle::Stopped)),
+        (b'M', 30, E::Spindle(Spindle::Stopped)),
+    ]
+};
+
+/// `G` or `M` in upper case, for an address in either case.
+fn code_address(address: char) -> Option<u8> {
+    match address {
+        'G' | 'g' => Some(b'G'),
+        'M' | 'm' => Some(b'M'),
+        _ => None,
+    }
+}
+
+/// An ASCII letter, in upper case.
+fn letter(address: char) -> Result<u8, DialectError> {
+    match u8::try_from(address) {
+        Ok(b) if b.is_ascii_alphabetic() => Ok(b.to_ascii_uppercase()),
+        _ => Err(DialectError::new(DialectErrorKind::InvalidAddress(address))),
     }
 }
 
@@ -389,10 +653,12 @@ pub enum DialectErrorKind {
     InvalidMark(char),
     /// The character is used both as the skip mark and as a program delimiter.
     ConflictingMark(char),
-    /// The character cannot be a block-number address.
+    /// The character cannot be an address: addresses are ASCII letters.
     InvalidAddress(char),
     /// The character cannot be an axis address.
     InvalidAxis(char),
+    /// Only `G` and `M` codes have effects.
+    InvalidCodeAddress(char),
 }
 
 impl fmt::Display for DialectError {
@@ -405,9 +671,12 @@ impl fmt::Display for DialectError {
                 write!(f, "{c:?} is both the skip mark and a program delimiter")
             }
             DialectErrorKind::InvalidAddress(c) => {
-                write!(f, "{c:?} cannot be a block-number address")
+                write!(f, "{c:?} cannot be an address; addresses are ASCII letters")
             }
             DialectErrorKind::InvalidAxis(c) => write!(f, "{c:?} cannot be an axis address"),
+            DialectErrorKind::InvalidCodeAddress(c) => {
+                write!(f, "{c:?} codes have no effects; only G and M codes do")
+            }
         }
     }
 }

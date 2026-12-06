@@ -5,6 +5,7 @@
 //! tools.
 
 use alloc::borrow::ToOwned;
+use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec;
@@ -12,7 +13,8 @@ use alloc::vec::Vec;
 
 use serde::{Deserialize, Serialize};
 
-use super::Dialect;
+use super::{Dialect, WordRole};
+use crate::modal::{Distance, Effect, Plane};
 
 const SEMICOLON: &str = ";";
 const PARENTHESES: &str = "()";
@@ -31,6 +33,24 @@ pub(super) struct DialectFile {
     block_number: String,
     #[serde(default = "default_axes")]
     axes: Vec<String>,
+    #[serde(default = "default_tool_word")]
+    tool_word: String,
+    #[serde(default = "default_length_comp")]
+    length_comp: String,
+    #[serde(default = "default_radius_comp")]
+    radius_comp: String,
+    #[serde(default = "default_feed")]
+    feed: String,
+    #[serde(default = "default_spindle")]
+    spindle: String,
+    #[serde(default = "default_incremental")]
+    incremental: String,
+    #[serde(default = "default_absolute")]
+    absolute: String,
+    #[serde(default)]
+    arc_center_absolute: bool,
+    #[serde(default = "default_planes")]
+    planes: BTreeMap<String, String>,
 }
 
 fn default_comment() -> Vec<String> {
@@ -51,6 +71,103 @@ fn default_block_number() -> String {
 
 fn default_axes() -> Vec<String> {
     Dialect::generic_iso().axes().map(String::from).collect()
+}
+
+fn default_tool_word() -> String {
+    "T".to_owned()
+}
+
+fn default_length_comp() -> String {
+    "H".to_owned()
+}
+
+fn default_radius_comp() -> String {
+    "D".to_owned()
+}
+
+fn default_feed() -> String {
+    "F".to_owned()
+}
+
+fn default_spindle() -> String {
+    "S".to_owned()
+}
+
+fn default_incremental() -> String {
+    "G91".to_owned()
+}
+
+fn default_absolute() -> String {
+    "G90".to_owned()
+}
+
+fn default_planes() -> BTreeMap<String, String> {
+    planes(&Dialect::generic_iso())
+}
+
+/// The file keys of the word roles.
+const ROLES: [(&str, WordRole); 5] = [
+    ("tool_word", WordRole::Tool),
+    ("length_comp", WordRole::LengthOffset),
+    ("radius_comp", WordRole::RadiusOffset),
+    ("feed", WordRole::Feed),
+    ("spindle", WordRole::Speed),
+];
+
+/// The number of a G code written `G17` (either case, leading zeros allowed).
+fn g_code(field: &str, text: &str) -> Result<u16, String> {
+    let digits = text.strip_prefix(['G', 'g']).unwrap_or_default();
+    if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) {
+        if let Ok(code) = digits.parse() {
+            return Ok(code);
+        }
+    }
+    Err(format!("{field}: {text:?} is not a G code such as \"G90\""))
+}
+
+/// A G code as nctab writes it: at least two digits.
+fn g_text(code: u16) -> String {
+    format!("G{code:02}")
+}
+
+/// The plane codes of a dialect, as file entries.
+fn planes(dialect: &Dialect) -> BTreeMap<String, String> {
+    dialect
+        .effects()
+        .filter_map(|(address, code, effect)| match effect {
+            Effect::Plane(plane) if address == 'G' => {
+                let [first, second, _] = plane.axes();
+                Some((g_text(code), [first, second].iter().collect()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The lowest G code with this effect, or `""`.
+fn code_of(dialect: &Dialect, wanted: Effect) -> String {
+    dialect
+        .effects()
+        .find(|&(address, _, effect)| address == 'G' && effect == wanted)
+        .map(|(_, code, _)| g_text(code))
+        .unwrap_or_default()
+}
+
+/// Replaces every code with the effect by the code written in `text`, if any.
+fn distance_code(
+    dialect: Dialect,
+    field: &str,
+    text: &str,
+    distance: Distance,
+) -> Result<Dialect, String> {
+    let effect = Effect::Distance(distance);
+    let dialect = dialect.without_effects(|e| e == effect);
+    if text.is_empty() {
+        return Ok(dialect);
+    }
+    dialect
+        .with_effect('G', g_code(field, text)?, Some(effect))
+        .map_err(|error| error.to_string())
 }
 
 /// The single character of a field that holds one.
@@ -96,7 +213,7 @@ impl TryFrom<DialectFile> for Dialect {
             .collect::<Result<Vec<_>, _>>()?;
         // Delimiters first, with no skip mark yet, so that the conflict check
         // compares with the file's skip mark rather than the default one.
-        Self::new(file.id)
+        let mut dialect = Self::new(file.id)
             .with_paren_comments(paren_comments)
             .with_semicolon_comments(semicolon_comments)
             .with_skip_mark(None)
@@ -104,7 +221,42 @@ impl TryFrom<DialectFile> for Dialect {
             .and_then(|d| d.with_skip_mark(skip_mark))
             .and_then(|d| d.with_block_address(block_address))
             .and_then(|d| d.with_axes(axes))
-            .map_err(|error| error.to_string())
+            .map_err(|error| error.to_string())?;
+        let texts = [
+            &file.tool_word,
+            &file.length_comp,
+            &file.radius_comp,
+            &file.feed,
+            &file.spindle,
+        ];
+        for ((field, role), text) in ROLES.into_iter().zip(texts) {
+            dialect = dialect
+                .with_address(role, one_char(field, text)?)
+                .map_err(|error| format!("{field}: {error}"))?;
+        }
+        dialect = distance_code(dialect, "absolute", &file.absolute, Distance::Absolute)?;
+        dialect = distance_code(
+            dialect,
+            "incremental",
+            &file.incremental,
+            Distance::Incremental,
+        )?;
+        dialect = dialect.without_effects(|e| matches!(e, Effect::Plane(_)));
+        for (code, axes) in &file.planes {
+            let code = g_code("planes", code)?;
+            let mut letters = axes.chars().map(|c| c.to_ascii_uppercase());
+            let plane = match (letters.next(), letters.next(), letters.next()) {
+                (Some(first), Some(second), None) => Plane::from_axes(first, second),
+                _ => None,
+            }
+            .ok_or_else(|| {
+                format!("planes: {axes:?} is not a plane; expected \"XY\", \"ZX\" or \"YZ\"")
+            })?;
+            dialect = dialect
+                .with_effect('G', code, Some(Effect::Plane(plane)))
+                .map_err(|error| error.to_string())?;
+        }
+        Ok(dialect.with_absolute_arc_centres(file.arc_center_absolute))
     }
 }
 
@@ -118,7 +270,17 @@ impl From<Dialect> for DialectFile {
         .filter(|&(enabled, _)| enabled)
         .map(|(_, form)| form.to_owned())
         .collect();
+        let address = |role| String::from(dialect.address(role));
         Self {
+            tool_word: address(WordRole::Tool),
+            length_comp: address(WordRole::LengthOffset),
+            radius_comp: address(WordRole::RadiusOffset),
+            feed: address(WordRole::Feed),
+            spindle: address(WordRole::Speed),
+            incremental: code_of(&dialect, Effect::Distance(Distance::Incremental)),
+            absolute: code_of(&dialect, Effect::Distance(Distance::Absolute)),
+            arc_center_absolute: dialect.absolute_arc_centres(),
+            planes: planes(&dialect),
             comment,
             program_delimiters: dialect.program_delimiters().map(String::from).collect(),
             skip_address: dialect.skip_mark().map(String::from).unwrap_or_default(),

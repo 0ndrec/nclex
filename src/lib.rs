@@ -43,6 +43,8 @@
 //! - [`stream`]: reading a program line by line from any `BufRead`.
 //! - [`number`]: exact fixed-point decimals.
 //! - [`dialect`]: controller dialects.
+//! - [`modal`]: what G and M codes do: motion modes, planes, distance mode and
+//!   the other modal values a dialect maps codes to.
 //!
 //! The behaviour is defined by the [lexical specification]. See also the
 //! [goals] and the [roadmap].
@@ -57,6 +59,7 @@ extern crate alloc;
 
 pub mod dialect;
 pub mod lex;
+pub mod modal;
 pub mod number;
 pub mod program;
 pub mod query;

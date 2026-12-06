@@ -61,10 +61,18 @@ fn specified_effects() -> Vec<(char, u16, Effect)> {
 fn built_in_dialects_map_the_specified_codes() {
     let expected = specified_effects();
     for dialect in built_in() {
-        assert_eq!(dialect.effects().collect::<Vec<_>>(), expected, "{}", dialect.name());
+        assert_eq!(
+            dialect.effects().collect::<Vec<_>>(),
+            expected,
+            "{}",
+            dialect.name()
+        );
         for &(address, code, effect) in &expected {
             assert_eq!(dialect.effect(address, code), Some(effect));
-            assert_eq!(dialect.effect(address.to_ascii_lowercase(), code), Some(effect));
+            assert_eq!(
+                dialect.effect(address.to_ascii_lowercase(), code),
+                Some(effect)
+            );
         }
     }
 }
@@ -104,7 +112,7 @@ fn only_g_and_m_codes_have_effects() {
         let error = Dialect::new("shop")
             .with_effect(address, 1, None)
             .unwrap_err();
-        assert_eq!(error.kind(), DialectErrorKind::InvalidAddress(address));
+        assert_eq!(error.kind(), DialectErrorKind::InvalidCodeAddress(address));
     }
 }
 
