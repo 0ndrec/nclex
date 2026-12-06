@@ -44,7 +44,16 @@ start point (the built-in default, Fanuc) or absolute coordinates.
 `incremental` (`"G90"`, `"G91"`), `tool_word`, `radius_comp`, `length_comp`,
 `feed`, `spindle` and `arc_center_absolute`. A plane is one of `XY`, `ZX`, `YZ`.
 Codes the file does not mention keep the built-in effects of M-1.1. The other
-effects of M-1.1 have no file key yet.
+effects of M-1.1 have no file key yet. The arc tolerance (M-1.5) has the key
+`arc_tolerance`, which nctab does not have: a number or a string of a decimal
+(`0.002` or `"0.002"`), at least 0, written back as a string so that it stays
+exact; without the key it is 0.002.
+
+**M-1.5 Arc tolerance.** A dialect has an arc tolerance `t`, a decimal of at
+least 0 in program units: how far the half chord of an arc given by `R` may
+exceed `|R|` (M-4.5), as a control accepts end points that CAM output rounded.
+The built-in dialects have `t = 0.002`, which covers end points rounded to 3
+decimals; `t = 0` accepts no excess, as nctab.
 
 ## 2. State of a line
 
@@ -154,8 +163,10 @@ which is nctab's, so that the result is the same bit for bit:
 1. `su, sv, eu, ev, r`: the nearest `f64` to the start, end and `|R|`.
 2. `mu = (su + eu) / 2`, `mv = (sv + ev) / 2`; `du = eu − su`, `dv = ev − sv`.
 3. `c² = du·du + dv·dv`. If it is 0, there is no centre (*centre*).
-4. `h² = r·r − c²/4`. If it is below `−10⁻⁹`, there is no centre (*centre*);
-   `h = √max(h², 0)`, `c = √c²`.
+4. `h² = r·r − c²/4`. If it is below `−10⁻⁹`, there is no centre (*centre*),
+   unless the dialect's arc tolerance `t` (M-1.5) is above 0 and the chord is
+   at most `2(|R| + t)`, compared exactly from the decimals of the start, end,
+   `R` and `t`; then the arc is a half circle. `h = √max(h², 0)`, `c = √c²`.
 5. `nu = −dv / c`, `nv = du / c` (the unit normal to the chord, to the left of
    the direction of travel).
 6. The sign `s` is −1 for a clockwise arc and +1 for a counter-clockwise one,
@@ -236,3 +247,9 @@ listed here.
 **M-5.4 Block numbers.** nctab leaves out words with the address `N`; nclex
 leaves out words with the dialect's block-number address, which is `N` in every
 built-in dialect.
+
+**M-5.5 Arc tolerance.** nctab has no arc tolerance: an `R` arc whose chord
+exceeds `2|R|` by more than float noise is not measured. nclex accepts an excess
+of the half chord up to the dialect's arc tolerance (M-1.5), 0.002 in the
+built-in dialects, and measures such an arc as a half circle. With a tolerance
+of 0 nclex measures what nctab measures; the differential test uses 0.

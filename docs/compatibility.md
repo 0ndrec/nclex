@@ -60,6 +60,7 @@ the nclex behaviour.
 | C-12 | Distance-mode codes | Switches only on `G90`/`G91`, and only when the profile names exactly those | Switches on whatever codes the dialect maps (built-in: `G90`/`G91`) | deliberate | [M-1.1, M-1.4](spec/state.md) | Built-in dialects only |
 | C-13 | Square roots and `atan2` in path lengths | `Decimal.sqrt` to 28 digits; the C library's `atan2` | Exact square roots; `libm`'s `atan2`; every other float step of an arc is nctab's, in the same order | deliberate | [M-5.3](spec/state.md) | None found; every measured line and the totals are compared |
 | C-14 | `R`, `I`, `J`, `K` over 18 digits | Used as written | The arc is not measured (*range*) | limit | [M-5.1](spec/state.md) | Generated numbers have at most 18 digits |
+| C-15 | `R` arcs whose chord exceeds the diameter | Not measured unless the excess is float noise | Measured as a half circle when the half chord exceeds `\|R\|` by at most the dialect's arc tolerance (0.002 built in); the file key `arc_tolerance` is nclex's own | deliberate | [M-1.5, M-4.5, M-5.5](spec/state.md) | The test sets the tolerance to 0 |
 
 ## Differences of form
 
