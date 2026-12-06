@@ -187,10 +187,35 @@ fn invalid_values_are_rejected_with_a_reason() {
             incremental = "G99999""#,
             "G code",
         ),
+        (
+            r#"id = "x"
+            arc_tolerance = -0.001"#,
+            "arc_tolerance",
+        ),
+        (
+            r#"id = "x"
+            arc_tolerance = "0.0.1""#,
+            "arc_tolerance",
+        ),
     ] {
         let error = load(text).unwrap_err();
         assert!(error.message().contains(reason), "{text}: {error}");
     }
+}
+
+#[test]
+fn the_arc_tolerance_is_a_number_or_a_string_of_a_decimal() {
+    let tolerance = |text: &str| {
+        load(&format!("id = \"x\"\n{text}"))
+            .unwrap()
+            .arc_tolerance()
+            .to_string()
+    };
+    assert_eq!(tolerance(""), "0.002");
+    assert_eq!(tolerance("arc_tolerance = 0.005"), "0.005");
+    assert_eq!(tolerance("arc_tolerance = \"0.0001\""), "0.0001");
+    assert_eq!(tolerance("arc_tolerance = 0"), "0");
+    assert_eq!(tolerance("arc_tolerance = 1e-4"), "0.0001");
 }
 
 #[test]
@@ -211,7 +236,9 @@ fn dialects_round_trip_through_toml() {
         .unwrap()
         .with_effect('G', 191, Some(Effect::Distance(Distance::Incremental)))
         .unwrap()
-        .with_absolute_arc_centres(true);
+        .with_absolute_arc_centres(true)
+        .with_arc_tolerance("0.0125".parse().unwrap())
+        .unwrap();
     for dialect in Dialect::BUILT_IN
         .iter()
         .filter_map(|name| Dialect::built_in(name))
@@ -242,6 +269,7 @@ fn files_use_the_nctab_field_names() {
             "incremental = \"G91\"\n",
             "absolute = \"G90\"\n",
             "arc_center_absolute = false\n",
+            "arc_tolerance = \"0.002\"\n",
             "\n",
             "[planes]\n",
             "G17 = \"XY\"\n",

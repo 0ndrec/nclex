@@ -190,6 +190,47 @@ fn m_4_5_no_centre_from_r() {
     assert_eq!(last("G0 X0 Y0 Z0\nG2 X10 R0"), none);
 }
 
+/// The measure of the last motion line of `text` with an arc tolerance.
+fn last_with_tolerance(text: &str, tolerance: &str) -> Measure {
+    let dialect = Dialect::fanuc_mill()
+        .with_arc_tolerance(decimal(tolerance))
+        .unwrap();
+    last_in(&Program::new(text, dialect).unwrap(), 3)
+}
+
+#[test]
+fn m_4_5_a_chord_within_the_arc_tolerance_is_a_half_circle() {
+    // Half chords of 3.501 and 3.502: |R| exceeded by 0.001 and by exactly
+    // the built-in tolerance of 0.002.
+    assert_eq!(last("G0 X0 Y0 Z0\nG2 X7.002 R3.5"), arc("10.999"));
+    assert_eq!(last("G0 X0 Y0 Z0\nG3 X7.002 R-3.5"), arc("10.999"));
+    assert_eq!(last("G0 X0 Y0 Z0\nG2 X7.004 R3.5"), arc("11.002"));
+    // End points rounded by CAM: the chord exceeds 2R by 4.6 µm.
+    assert_eq!(
+        last("G0 X-24.5 Y-50 Z0\nG3 X-17.5 Y-49.992 R-3.5"),
+        arc("10.996")
+    );
+    // In the ZX plane, with a helical move along Y.
+    assert_eq!(last("G18 G0 X0 Y0 Z0\nG2 Z7.002 Y1 R3.5"), arc("11.044"));
+}
+
+#[test]
+fn m_4_5_a_chord_beyond_the_arc_tolerance_has_no_centre() {
+    let none = Measure::Unmeasured(Reason::Centre);
+    assert_eq!(last("G0 X0 Y0 Z0\nG2 X7.004000001 R3.5"), none);
+    assert_eq!(last("G0 X0 Y0 Z0\nG2 X7.0042 R3.5"), none);
+    assert_eq!(
+        last_with_tolerance("G0 X0 Y0 Z0\nG2 X7.0042 R3.5", "0.0021"),
+        arc("11.002")
+    );
+    // A tolerance of 0 is nctab's behaviour.
+    assert_eq!(last_with_tolerance("G0 X0 Y0 Z0\nG2 X7.002 R3.5", "0"), none);
+    assert_eq!(
+        last_with_tolerance("G0 X-24.5 Y-50 Z0\nG3 X-17.5 Y-49.992 R-3.5", "0"),
+        none
+    );
+}
+
 #[test]
 fn m_4_5_an_r_expression_is_ignored() {
     assert_eq!(last("G0 X0 Y0 Z0\nG2 X10 Y10 R#1 I10"), arc("15.708"));
