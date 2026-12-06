@@ -23,10 +23,12 @@ include = [
 [features]
 ## `Serialize` and `Deserialize` for dialects, to load them from TOML or JSON.
 serde = ["dep:serde"]
-## Modal state: the state of the control at every line of a program.
-sim = []
+## Modal state and path lengths: the state of the control at every line of a
+## program, and the length of every move. Adds `libm` for a portable `atan2`.
+sim = ["dep:libm"]
 
 [dependencies]
+libm = { version = "0.2.16", optional = true, default-features = false }
 serde = { version = "1.0.219", optional = true, default-features = false, features = ["std", "derive"] }
 
 [dev-dependencies]

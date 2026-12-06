@@ -468,7 +468,7 @@ fn states_agree_with_the_reference() {
 #[cfg(feature = "sim")]
 #[test]
 fn paths_agree_with_the_reference() {
-    use nclex::path::{Measure, Reason, path_lengths, segments};
+    use nclex::path::{Measure, path_lengths, segments};
     use nclex::program::Program;
     use serde_json::json;
 
@@ -489,8 +489,9 @@ fn paths_agree_with_the_reference() {
         let expected = record["lines"].as_array().unwrap();
         let measured: Vec<_> = segments(&program, digits).collect();
         assert_eq!(measured.len(), expected.len(), "motion lines of {text:?}");
-        // A number over 18 digits on an arc is not measured (C-14); the totals
-        // of such a program cannot agree.
+        // A line with a number over 18 digits is not measured: as an axis value
+        // the position is unknown (C-9), on an arc it is out of range (C-14).
+        // The totals of such a program cannot agree.
         let mut out_of_range = false;
         for ((line, measure), reference) in measured.iter().zip(expected) {
             let ours = match measure {
@@ -500,9 +501,15 @@ fn paths_agree_with_the_reference() {
                 Measure::Unmeasured(_) => json!([line.index(), null, null]),
             };
             let too_long = line.tokens().any(|token| {
-                matches!(token.kind(), TokenKind::Word { value: Value::OutOfRange(_), .. })
+                matches!(
+                    token.kind(),
+                    TokenKind::Word {
+                        value: Value::OutOfRange(_),
+                        ..
+                    }
+                )
             });
-            if *measure == Measure::Unmeasured(Reason::Range) && too_long {
+            if matches!(measure, Measure::Unmeasured(_)) && too_long {
                 out_of_range = true;
                 continue;
             }

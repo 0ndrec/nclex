@@ -21,20 +21,27 @@ fn pow10(scale: u8) -> i64 {
     10_i64.pow(u32::from(scale))
 }
 
-/// A small text buffer on the stack, enough for any printed [`Decimal`] (at most 21 bytes).
-#[derive(Default)]
-struct StackText {
-    bytes: [u8; 32],
+/// A small text buffer on the stack: by default enough for any printed
+/// [`Decimal`] (at most 21 bytes).
+pub(crate) struct StackText<const N: usize = 32> {
+    bytes: [u8; N],
     len: usize,
 }
 
-impl StackText {
-    fn as_str(&self) -> Option<&str> {
+impl<const N: usize> StackText<N> {
+    pub(crate) const fn new() -> Self {
+        Self {
+            bytes: [0; N],
+            len: 0,
+        }
+    }
+
+    pub(crate) fn as_str(&self) -> Option<&str> {
         core::str::from_utf8(self.bytes.get(..self.len)?).ok()
     }
 }
 
-impl fmt::Write for StackText {
+impl<const N: usize> fmt::Write for StackText<N> {
     fn write_str(&mut self, s: &str) -> fmt::Result {
         let end = self.len + s.len();
         self.bytes
@@ -44,6 +51,33 @@ impl fmt::Write for StackText {
         self.len = end;
         Ok(())
     }
+}
+
+/// `10^k` for `k` up to [`MAX_DIGITS`], each exact in `f64`.
+const POW10_F64: [f64; 19] = [
+    1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16,
+    1e17, 1e18,
+];
+
+/// The largest integer below which every integer is exact in `f64`.
+const F64_EXACT: u128 = 1 << 53;
+
+/// `±mantissa × 10^exponent` correctly rounded, when the mantissa and the power
+/// of ten are both exact in `f64` (one IEEE multiplication or division, Clinger's
+/// fast path); `None` otherwise.
+pub(crate) fn exact_f64(negative: bool, mantissa: u128, exponent: i32) -> Option<f64> {
+    if mantissa > F64_EXACT {
+        return None;
+    }
+    let power = *POW10_F64.get(usize::try_from(exponent.unsigned_abs()).ok()?)?;
+    #[allow(clippy::cast_precision_loss, reason = "the mantissa is exact in f64")]
+    let value = mantissa as f64;
+    let value = if exponent < 0 {
+        value / power
+    } else {
+        value * power
+    };
+    Some(if negative { -value } else { value })
 }
 
 /// An exact decimal number: `mantissa × 10^-scale`.
@@ -146,9 +180,15 @@ impl Decimal {
     /// ```
     #[must_use]
     pub fn to_f64(self) -> f64 {
-        // Through the decimal text, so the result is correctly rounded; the text
-        // is at most 21 bytes and stays on the stack.
-        let mut text = StackText::default();
+        // A mantissa and a power of ten that are both exact give a correctly
+        // rounded quotient (one IEEE division).
+        let magnitude = u128::from(self.mantissa.unsigned_abs());
+        if let Some(value) = exact_f64(self.mantissa < 0, magnitude, -i32::from(self.scale)) {
+            return value;
+        }
+        // Otherwise through the decimal text, so the result is correctly rounded;
+        // the text is at most 21 bytes and stays on the stack.
+        let mut text = StackText::<32>::new();
         let parsed = fmt::write(&mut text, format_args!("{self}"))
             .ok()
             .and_then(|()| text.as_str())

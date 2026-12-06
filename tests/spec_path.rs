@@ -69,7 +69,11 @@ fn m_4_1_lengths_are_rounded_ties_away_from_zero() {
     let Measure::Linear(length) = last_in(&p, 0) else {
         panic!("a linear move")
     };
-    assert_eq!((length, length.scale()), (decimal("2"), 0), "2.496 to 0 places");
+    assert_eq!(
+        (length, length.scale()),
+        (decimal("2"), 0),
+        "2.496 to 0 places"
+    );
     let Measure::Linear(length) = last_in(&program("G0 X0\nG1 X2.5"), 0) else {
         panic!("a linear move")
     };
@@ -95,14 +99,26 @@ fn m_4_2_canned_cycles_are_not_measured() {
         last("G0 X0 Y0 Z5\nG81 X1 Y1 Z-2 R1"),
         Measure::Unmeasured(Reason::Cycle)
     );
-    assert_eq!(last("G0 X0 Y0 Z5\nG81 X1 R1\nG80 G0 X2"), Measure::Rapid(decimal("1")));
+    assert_eq!(
+        last("G0 X0 Y0 Z5\nG81 X1 R1\nG80 G0 X2"),
+        Measure::Rapid(decimal("1"))
+    );
 }
 
 #[test]
 fn m_4_2_an_axis_known_at_one_end_only() {
-    assert_eq!(last("G0 X0\nG1 X3 Y4"), Measure::Unmeasured(Reason::Position));
-    assert_eq!(last("G0 X0 Y0\nG28 X0\nG1 X1"), Measure::Unmeasured(Reason::Position));
-    assert_eq!(last("G0 X0 Y0\nG1 X#1"), Measure::Unmeasured(Reason::Position));
+    assert_eq!(
+        last("G0 X0\nG1 X3 Y4"),
+        Measure::Unmeasured(Reason::Position)
+    );
+    assert_eq!(
+        last("G0 X0 Y0\nG28 X0\nG1 X1"),
+        Measure::Unmeasured(Reason::Position)
+    );
+    assert_eq!(
+        last("G0 X0 Y0\nG1 X#1"),
+        Measure::Unmeasured(Reason::Position)
+    );
     assert_eq!(last("G0 X0 Y0\nG1 X3 Y4"), linear("5"), "Z never moved");
 }
 
@@ -118,7 +134,10 @@ fn m_4_2_only_x_y_z_count() {
 #[test]
 fn m_4_3_straight_moves() {
     assert_eq!(last("G0 X0 Y0 Z0\nG1 X3 Y4 Z12"), linear("13"));
-    assert_eq!(last("G0 X1 Y1 Z1\nG91 G0 X1 Y1 Z1"), Measure::Rapid(decimal("1.732")));
+    assert_eq!(
+        last("G0 X1 Y1 Z1\nG91 G0 X1 Y1 Z1"),
+        Measure::Rapid(decimal("1.732"))
+    );
     assert_eq!(last("G0 X0 Y0\nG1 X1\nX1"), linear("0"));
 }
 
@@ -147,14 +166,26 @@ fn m_4_5_centre_from_r() {
     assert_eq!(last("G0 X0 Y0 Z0\nG3 X10 Y10 R10"), arc("15.708"));
     assert_eq!(last("G0 X0 Y0 Z0\nG2 X10 Y10 R-10"), arc("47.124"));
     assert_eq!(last("G0 X0 Y0 Z0\nG3 X10 Y10 R-10"), arc("47.124"));
-    assert_eq!(last("G0 X0 Y0 Z0\nG2 X10 Y10 R10 I5 J-5"), arc("15.708"), "R wins");
-    assert_eq!(last("G0 X0 Y0 Z0\nG2 X20 R10"), arc("31.416"), "a half circle");
+    assert_eq!(
+        last("G0 X0 Y0 Z0\nG2 X10 Y10 R10 I5 J-5"),
+        arc("15.708"),
+        "R wins"
+    );
+    assert_eq!(
+        last("G0 X0 Y0 Z0\nG2 X20 R10"),
+        arc("31.416"),
+        "a half circle"
+    );
 }
 
 #[test]
 fn m_4_5_no_centre_from_r() {
     let none = Measure::Unmeasured(Reason::Centre);
-    assert_eq!(last("G0 X0 Y0 Z0\nG2 X10 Y10 R5"), none, "chord longer than 2R");
+    assert_eq!(
+        last("G0 X0 Y0 Z0\nG2 X10 Y10 R5"),
+        none,
+        "chord longer than 2R"
+    );
     assert_eq!(last("G0 X0 Y0 Z0\nG2 X0 Y0 R5"), none, "no chord");
     assert_eq!(last("G0 X0 Y0 Z0\nG2 X10 R0"), none);
 }
@@ -174,10 +205,18 @@ fn m_4_5_an_r_expression_is_ignored() {
 
 #[test]
 fn m_4_6_centre_from_i_j_k() {
-    assert_eq!(last("G0 X10 Y0 Z0\nG2 X10 Y0 I-10"), arc("62.832"), "full circle");
+    assert_eq!(
+        last("G0 X10 Y0 Z0\nG2 X10 Y0 I-10"),
+        arc("62.832"),
+        "full circle"
+    );
     assert_eq!(last("G0 X10 Y0 Z0\nG3 X0 Y10 I-10"), arc("15.708"));
     assert_eq!(last("G0 X10 Y0 Z0\nG2 X0 Y10 I-10"), arc("47.124"));
-    assert_eq!(last("G0 X0 Y10 Z0\nG3 X-10 Y0 J-10"), arc("15.708"), "I is 0");
+    assert_eq!(
+        last("G0 X0 Y10 Z0\nG3 X-10 Y0 J-10"),
+        arc("15.708"),
+        "I is 0"
+    );
     let none = Measure::Unmeasured(Reason::Centre);
     assert_eq!(last("G0 X10 Y0 Z0\nG2 X0 Y10"), none, "no centre words");
     assert_eq!(last("G0 X10 Y0 Z0\nG2 X0 Y10 K1"), none, "K is not in XY");
@@ -219,7 +258,11 @@ fn m_4_9_path_lengths() {
     assert_eq!(path.cutting(), decimal("27.708"));
     assert_eq!(path.total(), decimal("32.708"));
     assert_eq!(path.measured(), 3);
-    assert_eq!(path.unmeasured(), 3, "line 0, the cycle and the move after G28");
+    assert_eq!(
+        path.unmeasured(),
+        3,
+        "line 0, the cycle and the move after G28"
+    );
     assert_eq!(path.total().scale(), 3);
 }
 
@@ -240,11 +283,57 @@ fn m_4_8_a_length_that_does_not_fit() {
     let p = program("G0 X-600000000000000000 Y0 Z0\nG1 X600000000000000000\n");
     assert_eq!(last_in(&p, 0), Measure::Unmeasured(Reason::Range));
     let p = program("G0 X0 Y0 Z0\nG1 X100\n");
-    assert_eq!(last_in(&p, 17), Measure::Unmeasured(Reason::Range), "100 × 10^17");
+    assert_eq!(
+        last_in(&p, 17),
+        Measure::Unmeasured(Reason::Range),
+        "100 × 10^17"
+    );
 }
 
 #[test]
 fn measure_gives_the_length() {
     assert_eq!(linear("2").length(), Some(decimal("2")));
     assert_eq!(Measure::Unmeasured(Reason::Cycle).length(), None);
+}
+
+#[test]
+fn m_4_3_straight_moves_are_exact_at_any_scale() {
+    // The squares need more than 128 bits: 10^17 at 18 decimals.
+    let p = program("G0 X0.000000000000000001 Y0 Z0\nG1 X100000000000000000\n");
+    assert_eq!(last_in(&p, 0), linear("100000000000000000"));
+    assert_eq!(last_in(&p, 3), Measure::Unmeasured(Reason::Range));
+    let p = program("G0 X0.000000000000000002 Y0 Z0\nG1 X0.500000000000000001\n");
+    assert_eq!(last_in(&p, 0), linear("0"), "just below the tie");
+    let p = program("G0 X0.000000000000000001 Y0 Z0\nG1 X0.500000000000000001\n");
+    assert_eq!(last_in(&p, 0), linear("1"), "the tie");
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::prelude::ProptestConfig::with_cases(2000))]
+
+    /// The rounded length `m` (3 decimals) of a move by `(x, y, z)` (4 decimals)
+    /// satisfies `m − ½ ≤ √S·10³ < m + ½`: `(2m − 1)²·100 ≤ 4S < (2m + 1)²·100`
+    /// with `S` the exact sum of squares at 8 decimals.
+    #[test]
+    fn m_4_3_straight_lengths_round_half_away_from_zero(
+        x in -10_000_000_000_i64..10_000_000_000,
+        y in -10_000_000_000_i64..10_000_000_000,
+        z in -10_000_i64..10_000,
+    ) {
+        let text = format!(
+            "G0 X0 Y0 Z0\nG1 X{} Y{} Z{}\n",
+            Decimal::new(x, 4).unwrap(),
+            Decimal::new(y, 4).unwrap(),
+            Decimal::new(z, 4).unwrap(),
+        );
+        let Measure::Linear(length) = last(&text) else {
+            panic!("a linear move")
+        };
+        proptest::prop_assert_eq!(length.scale(), 3);
+        let m = u128::try_from(length.mantissa()).unwrap();
+        let s: u128 = [x, y, z].iter().map(|v| u128::from(v.unsigned_abs()).pow(2)).sum();
+        let below = (2 * m).saturating_sub(1).pow(2) * 100;
+        let above = (2 * m + 1).pow(2) * 100;
+        proptest::prop_assert!(below <= 4 * s && 4 * s < above, "{} for {}", length, text);
+    }
 }
