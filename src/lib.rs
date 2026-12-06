@@ -41,6 +41,7 @@
 //! - [`query`]: finding text, words, codes, tool changes, motion modes and
 //!   blocks in a program.
 //! - [`stream`]: reading a program line by line from any `BufRead`.
+//! - `state` (feature `sim`): the modal state of a program at every line.
 //! - [`number`]: exact fixed-point decimals.
 //! - [`dialect`]: controller dialects.
 //! - [`modal`]: what G and M codes do: motion modes, planes, distance mode and
@@ -63,6 +64,9 @@ pub mod modal;
 pub mod number;
 pub mod program;
 pub mod query;
+#[cfg(feature = "sim")]
+#[cfg_attr(docsrs, doc(cfg(feature = "sim")))]
+pub mod state;
 pub mod stream;
 pub mod text;
 

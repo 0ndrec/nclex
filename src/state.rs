@@ -1,0 +1,578 @@
+//! The modal state of a program at every line (feature `sim`).
+//!
+//! The state of a line is what the control is doing there: the motion mode,
+//! plane, distance mode, tool, feed, spindle, coolant, and where each axis is at
+//! the start and at the end of the line. It is computed by applying the words of
+//! each line in turn, as the [state specification] defines; nothing is executed.
+//!
+//! ```
+//! use nclex::dialect::Dialect;
+//! use nclex::modal::{Distance, Motion};
+//! use nclex::program::Program;
+//! use nclex::state::states;
+//!
+//! let program = Program::new("G0 X10 Y5\nG91 G1 X2.5 F300\n", Dialect::fanuc_mill())?;
+//! let (_, state) = states(&program).nth(1).unwrap();
+//! assert_eq!(state.motion(), Some(Motion::Linear));
+//! assert_eq!(state.distance(), Distance::Incremental);
+//! assert_eq!(state.start('X').map(|x| x.to_string()).as_deref(), Some("10"));
+//! assert_eq!(state.position('X').map(|x| x.to_string()).as_deref(), Some("12.5"));
+//! assert_eq!(state.position('Y').map(|y| y.to_string()).as_deref(), Some("5"));
+//! # Ok::<(), nclex::program::ProgramError>(())
+//! ```
+//!
+//! [state specification]: https://github.com/0ndrec/nclex/blob/main/docs/spec/state.md
+
+use core::fmt;
+use core::iter::FusedIterator;
+use core::ops::Range;
+
+use crate::dialect::{Dialect, WordRole};
+use crate::lex::{LineKind, TokenKind, Value};
+use crate::modal::{Compensation, Distance, Effect, FeedMode, Motion, Plane, Spindle, Units};
+use crate::number::Decimal;
+use crate::program::{Line, Lines, Program};
+
+/// The modal state of one line (M-2.1): the values in effect for the line, and
+/// the position of each axis at its start and end.
+///
+/// A state is a fixed-size value; walking a program allocates nothing.
+#[derive(Clone)]
+pub struct State {
+    motion: Option<Motion>,
+    plane: Plane,
+    distance: Distance,
+    compensation: Compensation,
+    units: Option<Units>,
+    feed_mode: FeedMode,
+    tool: Option<i64>,
+    radius_offset: Option<i64>,
+    length_offset: Option<i64>,
+    feed: Option<Decimal>,
+    speed: Option<Decimal>,
+    spindle: Spindle,
+    coolant: bool,
+    moves: bool,
+    axes: Axes,
+}
+
+impl State {
+    /// The state before the first line of a program (M-2.2).
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::modal::{Distance, Plane};
+    /// use nclex::state::State;
+    ///
+    /// let state = State::initial(&Dialect::fanuc_mill());
+    /// assert_eq!((state.plane(), state.distance()), (Plane::XY, Distance::Absolute));
+    /// assert_eq!(state.position('X'), None);
+    /// ```
+    #[must_use]
+    pub fn initial(dialect: &Dialect) -> Self {
+        let plane = match dialect.effect('G', 17) {
+            Some(Effect::Plane(plane)) => plane,
+            _ => Plane::XY,
+        };
+        Self {
+            motion: None,
+            plane,
+            distance: Distance::Absolute,
+            compensation: Compensation::Off,
+            units: None,
+            feed_mode: FeedMode::PerMinute,
+            tool: None,
+            radius_offset: None,
+            length_offset: None,
+            feed: None,
+            speed: None,
+            spindle: Spindle::Stopped,
+            coolant: false,
+            moves: false,
+            axes: Axes::UNKNOWN,
+        }
+    }
+
+    /// The motion mode, if one is active.
+    #[must_use]
+    pub const fn motion(&self) -> Option<Motion> {
+        self.motion
+    }
+
+    /// The plane of arcs.
+    #[must_use]
+    pub const fn plane(&self) -> Plane {
+        self.plane
+    }
+
+    /// The distance mode.
+    #[must_use]
+    pub const fn distance(&self) -> Distance {
+        self.distance
+    }
+
+    /// Cutter radius compensation.
+    #[must_use]
+    pub const fn compensation(&self) -> Compensation {
+        self.compensation
+    }
+
+    /// The units, once the program has set them.
+    #[must_use]
+    pub const fn units(&self) -> Option<Units> {
+        self.units
+    }
+
+    /// The feed mode.
+    #[must_use]
+    pub const fn feed_mode(&self) -> FeedMode {
+        self.feed_mode
+    }
+
+    /// The tool number, if known.
+    #[must_use]
+    pub const fn tool(&self) -> Option<i64> {
+        self.tool
+    }
+
+    /// The cutter radius offset number, if known.
+    #[must_use]
+    pub const fn radius_offset(&self) -> Option<i64> {
+        self.radius_offset
+    }
+
+    /// The tool length offset number, if known.
+    #[must_use]
+    pub const fn length_offset(&self) -> Option<i64> {
+        self.length_offset
+    }
+
+    /// The feed rate, if known.
+    #[must_use]
+    pub const fn feed(&self) -> Option<Decimal> {
+        self.feed
+    }
+
+    /// The spindle speed, if known.
+    #[must_use]
+    pub const fn speed(&self) -> Option<Decimal> {
+        self.speed
+    }
+
+    /// The spindle.
+    #[must_use]
+    pub const fn spindle(&self) -> Spindle {
+        self.spindle
+    }
+
+    /// Whether coolant is on.
+    #[must_use]
+    pub const fn coolant(&self) -> bool {
+        self.coolant
+    }
+
+    /// Whether the line is a motion line (M-2.7): a line of kind motion with a
+    /// motion mode active.
+    #[must_use]
+    pub const fn moves(&self) -> bool {
+        self.moves
+    }
+
+    /// The position of `axis` (either case) at the end of the line, if known.
+    #[must_use]
+    pub fn position(&self, axis: char) -> Option<Decimal> {
+        self.axes.end(slot(axis)?)
+    }
+
+    /// The position of `axis` (either case) at the start of the line, if known.
+    #[must_use]
+    pub fn start(&self, axis: char) -> Option<Decimal> {
+        self.axes.start(slot(axis)?)
+    }
+
+    /// Applies `line` (M-2.3 to M-2.7).
+    fn apply(&mut self, line: Line<'_>, words: &Words<'_>) {
+        self.axes.moved = 0;
+        self.moves = false;
+        let kind = line.facts().kind();
+        if matches!(kind, LineKind::Blank | LineKind::Comment | LineKind::Header) {
+            return;
+        }
+        let mut reference_return = false;
+        let mut has_axis_word = false;
+        for token in line.tokens() {
+            let TokenKind::Word { address, value } = token.kind() else {
+                continue;
+            };
+            let Ok(address) = u8::try_from(address) else {
+                continue;
+            };
+            if words.dialect.is_axis(char::from(address)) {
+                has_axis_word = true;
+            } else if address == b'G' || address == b'M' {
+                if let Some(effect) =
+                    code(value).and_then(|code| words.dialect.effect(char::from(address), code))
+                {
+                    reference_return |= effect == Effect::ReferenceReturn;
+                    self.take(effect);
+                }
+            } else if address == words.block {
+                // The block number has no effect.
+            } else if address == words.tool {
+                self.tool = integer(value);
+            } else if address == words.radius_offset {
+                self.radius_offset = integer(value);
+            } else if address == words.length_offset {
+                self.length_offset = integer(value);
+            } else if address == words.feed {
+                self.feed = number(value, self.feed);
+            } else if address == words.speed {
+                self.speed = number(value, self.speed);
+            }
+        }
+        if has_axis_word {
+            self.move_axes(line, words.dialect, reference_return);
+        }
+        self.moves = kind == LineKind::Motion && self.motion.is_some();
+    }
+
+    /// Applies the effect of a G or M code.
+    const fn take(&mut self, effect: Effect) {
+        match effect {
+            Effect::Motion(motion) => self.motion = Some(motion),
+            Effect::CancelCycle => self.motion = None,
+            Effect::Plane(plane) => self.plane = plane,
+            Effect::Distance(distance) => self.distance = distance,
+            Effect::Compensation(compensation) => self.compensation = compensation,
+            Effect::Units(units) => self.units = Some(units),
+            Effect::FeedMode(mode) => self.feed_mode = mode,
+            Effect::ReferenceReturn => {}
+            Effect::Spindle(spindle) => self.spindle = spindle,
+            Effect::Coolant(on) => self.coolant = on,
+        }
+    }
+
+    /// Moves the axes of the line's axis words, in order (M-2.6).
+    fn move_axes(&mut self, line: Line<'_>, dialect: &Dialect, reference_return: bool) {
+        for token in line.tokens() {
+            let TokenKind::Word { address, value } = token.kind() else {
+                continue;
+            };
+            if !dialect.is_axis(address) {
+                continue;
+            }
+            let Some(slot) = slot(address) else {
+                continue;
+            };
+            let end = match value {
+                _ if reference_return => None,
+                Value::Number(value) => match self.distance {
+                    Distance::Absolute => Some(value),
+                    Distance::Incremental => self
+                        .axes
+                        .end(slot)
+                        .and_then(|previous| previous.checked_add(value)),
+                },
+                _ => None,
+            };
+            self.axes.set(slot, end);
+        }
+    }
+}
+
+impl PartialEq for State {
+    /// States are equal when every value and every axis position is.
+    fn eq(&self, other: &Self) -> bool {
+        self.motion == other.motion
+            && self.plane == other.plane
+            && self.distance == other.distance
+            && self.compensation == other.compensation
+            && self.units == other.units
+            && self.feed_mode == other.feed_mode
+            && self.tool == other.tool
+            && self.radius_offset == other.radius_offset
+            && self.length_offset == other.length_offset
+            && self.feed == other.feed
+            && self.speed == other.speed
+            && self.spindle == other.spindle
+            && self.coolant == other.coolant
+            && self.moves == other.moves
+            && (0..AXES).all(|slot| {
+                self.axes.start(slot) == other.axes.start(slot)
+                    && self.axes.end(slot) == other.axes.end(slot)
+            })
+    }
+}
+
+impl Eq for State {}
+
+impl fmt::Debug for State {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        /// The known positions, as `X: start → end`.
+        struct Positions<'a>(&'a Axes);
+        impl fmt::Debug for Positions<'_> {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                let mut map = f.debug_map();
+                for (slot, letter) in (0..AXES).zip(b'A'..=b'Z') {
+                    let (start, end) = (self.0.start(slot), self.0.end(slot));
+                    if start.is_some() || end.is_some() {
+                        map.entry(&char::from(letter), &(start, end));
+                    }
+                }
+                map.finish()
+            }
+        }
+        f.debug_struct("State")
+            .field("motion", &self.motion)
+            .field("plane", &self.plane)
+            .field("distance", &self.distance)
+            .field("compensation", &self.compensation)
+            .field("units", &self.units)
+            .field("feed_mode", &self.feed_mode)
+            .field("tool", &self.tool)
+            .field("radius_offset", &self.radius_offset)
+            .field("length_offset", &self.length_offset)
+            .field("feed", &self.feed)
+            .field("speed", &self.speed)
+            .field("spindle", &self.spindle)
+            .field("coolant", &self.coolant)
+            .field("moves", &self.moves)
+            .field("positions", &Positions(&self.axes))
+            .finish()
+    }
+}
+
+/// The number of axis slots: one per letter.
+const AXES: usize = 26;
+
+/// The slot of an axis letter, in either case.
+fn slot(axis: char) -> Option<usize> {
+    let letter = u8::try_from(axis).ok()?.to_ascii_uppercase();
+    letter
+        .is_ascii_uppercase()
+        .then(|| usize::from(letter - b'A'))
+}
+
+/// Axis positions by letter. The start of an axis is kept only for the axes the
+/// line moved; the others start where they end.
+#[derive(Clone)]
+struct Axes {
+    end: [Decimal; AXES],
+    /// Bit `i`: the end of slot `i` is known.
+    known: u32,
+    /// Bit `i`: the line moved slot `i`, so its start is in `start`.
+    moved: u32,
+    start: [Decimal; AXES],
+    /// Bit `i`: the start of moved slot `i` is known.
+    start_known: u32,
+}
+
+impl Axes {
+    const ZERO: Decimal = Decimal::from_valid_parts(0, 0);
+
+    const UNKNOWN: Self = Self {
+        end: [Self::ZERO; AXES],
+        known: 0,
+        moved: 0,
+        start: [Self::ZERO; AXES],
+        start_known: 0,
+    };
+
+    fn end(&self, slot: usize) -> Option<Decimal> {
+        Self::get(&self.end, self.known, slot)
+    }
+
+    fn start(&self, slot: usize) -> Option<Decimal> {
+        if self.moved & bit(slot) == 0 {
+            self.end(slot)
+        } else {
+            Self::get(&self.start, self.start_known, slot)
+        }
+    }
+
+    fn get(values: &[Decimal; AXES], known: u32, slot: usize) -> Option<Decimal> {
+        if known & bit(slot) == 0 {
+            None
+        } else {
+            values.get(slot).copied()
+        }
+    }
+
+    /// Sets the end of `slot`, keeping its start the first time the line moves
+    /// it.
+    fn set(&mut self, slot: usize, end: Option<Decimal>) {
+        let bit = bit(slot);
+        if self.moved & bit == 0 {
+            self.moved |= bit;
+            if let (Some(start), Some(&previous)) = (self.start.get_mut(slot), self.end.get(slot)) {
+                *start = previous;
+            }
+            self.start_known = (self.start_known & !bit) | (self.known & bit);
+        }
+        match (end, self.end.get_mut(slot)) {
+            (Some(value), Some(stored)) => {
+                *stored = value;
+                self.known |= bit;
+            }
+            _ => self.known &= !bit,
+        }
+    }
+}
+
+/// The bit of an axis slot.
+const fn bit(slot: usize) -> u32 {
+    1 << slot
+}
+
+/// The number of a G or M code: an integer that fits 16 bits.
+fn code(value: Value<'_>) -> Option<u16> {
+    match value {
+        Value::Number(value) => value.to_i64().and_then(|n| u16::try_from(n).ok()),
+        _ => None,
+    }
+}
+
+/// The value of a tool or offset word: an integer, or unknown.
+fn integer(value: Value<'_>) -> Option<i64> {
+    match value {
+        Value::Number(value) => value.to_i64(),
+        _ => None,
+    }
+}
+
+/// The value of a feed or speed word: a number sets it, an expression leaves it,
+/// a number out of range makes it unknown.
+fn number(value: Value<'_>, previous: Option<Decimal>) -> Option<Decimal> {
+    match value {
+        Value::Number(value) => Some(value),
+        Value::Expression(_) => previous,
+        _ => None,
+    }
+}
+
+/// The word addresses of a dialect, as bytes.
+struct Words<'p> {
+    dialect: &'p Dialect,
+    block: u8,
+    tool: u8,
+    radius_offset: u8,
+    length_offset: u8,
+    feed: u8,
+    speed: u8,
+}
+
+impl<'p> Words<'p> {
+    fn of(dialect: &'p Dialect) -> Self {
+        let byte = |c: char| u8::try_from(c).unwrap_or(0);
+        Self {
+            dialect,
+            block: byte(dialect.block_address()),
+            tool: byte(dialect.address(WordRole::Tool)),
+            radius_offset: byte(dialect.address(WordRole::RadiusOffset)),
+            length_offset: byte(dialect.address(WordRole::LengthOffset)),
+            feed: byte(dialect.address(WordRole::Feed)),
+            speed: byte(dialect.address(WordRole::Speed)),
+        }
+    }
+}
+
+/// The states of the lines of a program, in order (M-3.1).
+///
+/// As an iterator it yields each line with a copy of its state. To read the
+/// states without copying them, call [`advance`](Self::advance) and then
+/// [`state`](Self::state).
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::program::Program;
+/// use nclex::state::states;
+///
+/// let program = Program::new("G0 X1\nX2\nX3\n", Dialect::fanuc_mill())?;
+/// let mut walk = states(&program);
+/// let mut moves = 0;
+/// while walk.advance().is_some() {
+///     moves += usize::from(walk.state().moves());
+/// }
+/// assert_eq!(moves, 3);
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
+pub struct States<'p> {
+    lines: Lines<'p>,
+    words: Words<'p>,
+    state: State,
+}
+
+impl<'p> States<'p> {
+    /// Moves to the next line and returns it; its state is then
+    /// [`state`](Self::state).
+    pub fn advance(&mut self) -> Option<Line<'p>> {
+        let line = self.lines.next()?;
+        self.state.apply(line, &self.words);
+        Some(line)
+    }
+
+    /// The state of the line [`advance`](Self::advance) last returned; before
+    /// the first call, the state before the first line of the walk.
+    #[must_use]
+    pub const fn state(&self) -> &State {
+        &self.state
+    }
+}
+
+impl<'p> Iterator for States<'p> {
+    type Item = (Line<'p>, State);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let line = self.advance()?;
+        Some((line, self.state.clone()))
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.lines.size_hint()
+    }
+}
+
+impl FusedIterator for States<'_> {}
+
+impl fmt::Debug for States<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("States")
+            .field("state", &self.state)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The states of every line of `program` (M-3.1).
+#[must_use]
+pub fn states(program: &Program) -> States<'_> {
+    let dialect = program.dialect();
+    States {
+        lines: program.lines(),
+        words: Words::of(dialect),
+        state: State::initial(dialect),
+    }
+}
+
+/// The states of the lines `range` of `program`; the first is computed from the
+/// state of the line before the range (M-3.1). The range is clamped as by
+/// [`Program::lines_in`].
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::program::Program;
+/// use nclex::state::states_in;
+///
+/// let program = Program::new("G0 X1\nG91\nX1\nX1\n", Dialect::fanuc_mill())?;
+/// let (line, state) = states_in(&program, 3..4).next().unwrap();
+/// assert_eq!(line.index(), 3);
+/// assert_eq!(state.position('X').map(|x| x.to_string()).as_deref(), Some("3"));
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
+#[must_use]
+pub fn states_in(program: &Program, range: Range<usize>) -> States<'_> {
+    let mut walk = states(program);
+    walk.lines = program.lines_in(0..range.start);
+    while walk.advance().is_some() {}
+    walk.lines = program.lines_in(range);
+    walk
+}
