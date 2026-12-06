@@ -107,14 +107,17 @@ in incremental mode is exact.
 in order by applying M-2.3 line by line. A walk over lines `a..b` starts from the
 state of line `a − 1`, which is computed first.
 
-**M-3.2 Index.** A state index keeps the state before every `stride`-th line
-(default 256). The state of line `i` is computed from the nearest snapshot at or
-before `i` by applying at most `stride` lines.
+**M-3.2 Index.** A state index keeps snapshots: the state before line `k ×
+stride` for `k = 0, 1, …` (stride 256 unless chosen otherwise, at least 1).
+Snapshots are taken lazily, as walks pass them. The state of line `i` is computed
+from the nearest snapshot at or before `i` by applying at most `stride` lines;
+past the last line there is no state.
 
-**M-3.3 Edits.** After an edit of a program, the index forgets the snapshots at
-or after the first changed line, and only those. A state asked for afterwards is
-the same as one computed by a fresh walk (checked by a property test over random
-edits).
+**M-3.3 Edits.** The snapshot before line `s` depends only on lines `0..s`. After
+an edit whose first changed line is `c`, the index forgets the snapshots with
+`s > c`, and only those. A state asked for afterwards is the same as one computed
+by a fresh walk (checked by a property test over random edits). The index is
+used with one program; it does not see edits it is not told about.
 
 **M-3.4 Cost.** A walk allocates nothing per line; a state is a fixed-size value.
 
