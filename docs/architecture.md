@@ -34,7 +34,9 @@ nclex
 ├── program     source buffer + line index + token columns, edits     (M2)
 ├── stream      line-by-line reading from BufRead, decoding           (M2)
 ├── query       search, tool changes, motion modes, blocks            (M2)
-├── sim         modal state, snapshots, geometry           feature    (M3)
+├── modal       effects of G and M codes                              (M3)
+├── state       modal state of every line, snapshots       sim        (M3)
+├── path        move lengths and path totals               sim        (M3)
 ├── lint        Rule trait and rules                       feature    (M4)
 ├── edit        formatting and transforms                  feature    (M5)
 └── diff        normalisation and line diff                feature    (M6)
@@ -42,7 +44,10 @@ nclex
 
 Lower layers never depend on higher ones. `lex` depends only on `dialect`, `text`
 and `number`, and has no dependencies outside `core` and `alloc`, so that a `no_std`
-build stays possible later without redesign.
+build stays possible later without redesign. `state` and `path` sit on `program`
+and `modal`; `path` is the only module that uses floating point (`libm`'s
+`atan2` and nctab's float steps for arcs), and it rounds every result back to a
+decimal.
 
 Bindings live in separate crates in this workspace (`nclex-python` in M7), so the
 library's dependency tree stays clean for Rust users.

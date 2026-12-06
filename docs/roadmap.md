@@ -58,11 +58,15 @@ Whole programs in one buffer, queried without per-line objects.
 
 ## M3 — Modal state (`sim` feature) → 0.3.0
 
-- [ ] Modal groups from dialect data (motion, plane, distance mode, compensation,
+- [x] Modal groups from dialect data (motion, plane, distance mode, compensation,
       canned cycles, units, spindle, coolant)
-- [ ] State machine with snapshots every N lines; state at any line in O(N)
-- [ ] Positions, arc centres from IJK or R, arc and path lengths with exact,
+- [x] State machine with snapshots every N lines; state at any line in O(N)
+- [x] Positions, arc centres from IJK or R, arc and path lengths with exact,
       documented rounding
+- [x] States and path lengths checked line by line against nctab; differences
+      recorded in [compatibility](compatibility.md)
+- [x] Fuzz target for the state walk and path geometry
+- [ ] 0.3.0 published on crates.io by the release workflow
 
 ## M4 — Lint (`lint` feature) → 0.4.0
 

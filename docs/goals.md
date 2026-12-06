@@ -84,6 +84,9 @@ milestone has measured them they are targets, not claims.
 
 The lexer and program store need no runtime dependencies. Optional integrations
 (`serde`, parallel passes) sit behind cargo features that are off by default.
+The first runtime dependency of the library itself is `libm` (MIT, pure Rust, no
+dependencies), only with the `sim` feature: it gives path geometry the same
+`atan2` on every platform.
 
 - **Check:** `cargo tree -e normal --no-default-features` lists only nclex;
   `cargo deny` checks licences, advisories and duplicate versions.
