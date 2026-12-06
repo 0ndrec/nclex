@@ -96,15 +96,17 @@ Whole programs in one buffer, queried without per-line objects.
 
 ## Toolchain after 1.0 — Rust 1.100 and nalgebra
 
-The 0.x series keeps MSRV 1.85 and computes geometry with its own exact integer
-arithmetic plus `libm` ([geometry libraries](research/geometry-libraries.md)).
-The stable 1.x series moves to a newer toolchain and a maintained linear-algebra
-crate:
+The 0.x series keeps MSRV 1.85. Modal-state geometry (`sim`: positions, arc
+centres, lengths) stays on its own exact integer arithmetic plus `libm`
+([geometry libraries](research/geometry-libraries.md)) in every series. The
+stable 1.x series moves to a newer toolchain and uses a maintained
+linear-algebra crate for the coordinate transforms of M5 only:
 
 - [ ] MSRV raised to Rust 1.100 (stable since 2026-11-09), announced in the
       changelog of the release that raises it
-- [ ] Geometry (`sim`, and the transforms of `edit`) built on
-      [nalgebra](https://crates.io/crates/nalgebra) (0.35 needs Rust 1.89)
+- [ ] Rotate, mirror and scale (`edit`) built on
+      [nalgebra](https://crates.io/crates/nalgebra) (0.35 needs Rust 1.89);
+      nothing else depends on it
 - [ ] nalgebra stays an implementation detail: no nalgebra type in the public API,
       so its 0.x releases cannot break nclex 1.x
 - [ ] Results stay identical on every platform: nalgebra with its `libm-force`
@@ -112,4 +114,4 @@ crate:
 - [ ] Licence policy reviewed: nalgebra and simba are Apache-2.0 only, while
       `deny.toml` asks for dependencies usable under both MIT and Apache-2.0
 - [ ] No regression: the differential test against nctab and the benchmarks give
-      the same results as the integer implementation they replace
+      the same results for rotate, mirror and scale as before the move

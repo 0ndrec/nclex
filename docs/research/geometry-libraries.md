@@ -75,10 +75,11 @@ or viewers rather than libraries for analysis.
 2. **`libm` for `atan2`,** behind the `sim` feature only, so that the lexer and
    program store stay dependency-free (G8). Arc length is radius × sweep in f64,
    then rounded to the requested digits, ties away from zero.
-3. **No vector or geometry crate in 0.x.** The types M3 needs (a point of up to
-   nine axes, a 2D vector in the active plane) are small, `Copy`, and specific
-   to NC. The stable 1.x series is planned to move to nalgebra on Rust 1.100;
-   see the [roadmap](../roadmap.md#toolchain-after-10--rust-1100-and-nalgebra).
+3. **No vector or geometry crate for the modal state.** The types M3 needs (a
+   point of up to nine axes, a 2D vector in the active plane) are small, `Copy`,
+   and specific to NC. nalgebra is planned only for the rotate, mirror and
+   scale transforms of M5, in the stable 1.x series on Rust 1.100; see the
+   [roadmap](../roadmap.md#toolchain-after-10--rust-1100-and-nalgebra).
 
 ## Agreement with nctab
 
