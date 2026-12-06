@@ -310,6 +310,101 @@ def state_records() -> list:
     return records
 
 
+PATHS_OUTPUT = ROOT / "tests" / "differential" / "paths.jsonl"
+PATHS_PROGRAMS_PER_DIALECT = 200
+PATH_KINDS = {0: "rapid", 1: "linear", 2: "arc", 3: "arc"}
+
+
+def coordinate(rng: random.Random) -> str:
+    """A coordinate with 0 to 4 decimals; ties for rounding come up often."""
+    places = rng.choice([0, 1, 2, 3, 4, 4])
+    whole = rng.randint(-60, 60)
+    if places == 0:
+        return str(whole)
+    fraction = rng.randint(0, 10**places - 1)
+    sign = "-" if whole < 0 or (whole == 0 and rng.random() < 0.3) else ""
+    return f"{sign}{abs(whole)}.{fraction:0{places}d}"
+
+
+def path_line(rng: random.Random) -> str:
+    words = []
+    roll = rng.random()
+    if roll < 0.08:
+        words.append(rng.choice(["G17", "G18", "G19"]))
+    elif roll < 0.14:
+        words.append(rng.choice(["G90", "G91"]))
+    elif roll < 0.17:
+        words.append(rng.choice(["G28", "G81", "G80", "G83"]))
+    if rng.random() < 0.7:
+        words.append(rng.choice(["G0", "G1", "G2", "G3", "G2", "G3", "G02", "G03"]))
+    for axis in "XYZ":
+        if rng.random() < 0.55:
+            words.append(axis + (coordinate(rng) if rng.random() < 0.95 else "#1"))
+    roll = rng.random()
+    if roll < 0.3:
+        radius = coordinate(rng)
+        words.append("R" + (radius if rng.random() < 0.95 else "#2"))
+    elif roll < 0.85:
+        for centre in "IJK":
+            if rng.random() < 0.6:
+                words.append(centre + (coordinate(rng) if rng.random() < 0.97 else "[#3]"))
+    if rng.random() < 0.05:
+        words.append("F200")
+    rng.shuffle(words)
+    return " ".join(words)
+
+
+def path_program(rng: random.Random) -> str:
+    lines = ["G0 X0 Y0 Z0"] if rng.random() < 0.8 else []
+    for _ in range(rng.randint(1, 12)):
+        lines.append(path_line(rng) if rng.random() < 0.93 else rng.choice(["", "(c)", "%"]))
+    return "\n".join(lines) + "\n"
+
+
+def path_record(dialect: str, text: str, digits: int) -> dict:
+    from nctab.core.parse import parse_text
+    from nctab.core.state import iter_states
+    from nctab.ops.path import PathMeter
+
+    profile = load_profile(dialect)
+    program = parse_text(text, profile)
+    meter = PathMeter(profile, digits=digits)
+    out = meter.out
+    lines = []
+    for index, line_state in enumerate(iter_states(program, profile)):
+        if not (line_state.is_motion and line_state.state.motion is not None):
+            continue
+        before = (out.rapid, out.feed, out.arc, out.skipped)
+        meter.add(line_state)
+        if out.skipped != before[3]:
+            lines.append([index, None, None])
+            continue
+        kind = PATH_KINDS[line_state.state.motion]
+        bucket = {"rapid": 0, "linear": 1, "arc": 2}[kind]
+        length = (out.rapid, out.feed, out.arc)[bucket] - before[bucket]
+        lines.append([index, kind, number_text(length)])
+    totals = [number_text(out.rapid), number_text(out.feed), number_text(out.arc)]
+    return {
+        "dialect": dialect,
+        "text": text,
+        "digits": digits,
+        "lines": lines,
+        "totals": totals + [out.segments, out.skipped],
+    }
+
+
+def path_records() -> list:
+    rng = random.Random(SEED)
+    records = []
+    for path in sorted((ROOT / "corpus").glob("*.nc")):
+        records.append(path_record("fanuc-mill", path.read_bytes().decode("utf-8"), 3))
+    for dialect in ("fanuc-mill", "haas-mill", "siemens-iso", "fanuc-turn", "generic-iso"):
+        for _ in range(PATHS_PROGRAMS_PER_DIALECT):
+            digits = rng.choice([0, 1, 2, 3, 3, 3, 4, 6])
+            records.append(path_record(dialect, path_program(rng), digits))
+    return records
+
+
 def jsonl(records: list) -> bytes:
     return "".join(
         json.dumps(r, ensure_ascii=True, separators=(",", ":")) + "\n" for r in records
@@ -320,6 +415,7 @@ def main() -> None:
     DECODING_OUTPUT.write_bytes(jsonl(decoding_records(random.Random(SEED))))
     QUERIES_OUTPUT.write_bytes(jsonl(query_records()))
     STATES_OUTPUT.write_bytes(jsonl(state_records()))
+    PATHS_OUTPUT.write_bytes(jsonl(path_records()))
     records = []
     for path in sorted((ROOT / "corpus").glob("*.nc")):
         records.append(record("fanuc-mill", path.read_bytes().decode("utf-8")))

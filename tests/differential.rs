@@ -462,3 +462,107 @@ fn states_agree_with_the_reference() {
     assert!(programs > 700, "{programs} programs");
     assert!(moves > 2000, "{moves} motion lines");
 }
+
+/// Path lengths (state specification, section 4) against nctab's `PathMeter`:
+/// every motion line, measured or not, and the totals.
+#[cfg(feature = "sim")]
+#[test]
+fn paths_agree_with_the_reference() {
+    use nclex::path::{Measure, Reason, path_lengths, segments};
+    use nclex::program::Program;
+    use serde_json::json;
+
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/differential/paths.jsonl"
+    );
+    let reference = std::fs::read_to_string(path).unwrap();
+    let (mut programs, mut arcs) = (0, 0);
+    for record in reference
+        .lines()
+        .map(|line| serde_json::from_str::<Json>(line).unwrap())
+    {
+        let dialect = Dialect::built_in(record["dialect"].as_str().unwrap()).unwrap();
+        let text = record["text"].as_str().unwrap();
+        let digits = u8::try_from(record["digits"].as_u64().unwrap()).unwrap();
+        let program = Program::new(text, dialect).unwrap();
+        let expected = record["lines"].as_array().unwrap();
+        let measured: Vec<_> = segments(&program, digits).collect();
+        assert_eq!(measured.len(), expected.len(), "motion lines of {text:?}");
+        // A number over 18 digits on an arc is not measured (C-14); the totals
+        // of such a program cannot agree.
+        let mut out_of_range = false;
+        for ((line, measure), reference) in measured.iter().zip(expected) {
+            let ours = match measure {
+                Measure::Rapid(length) => json!([line.index(), "rapid", length.to_string()]),
+                Measure::Linear(length) => json!([line.index(), "linear", length.to_string()]),
+                Measure::Arc(length) => json!([line.index(), "arc", length.to_string()]),
+                Measure::Unmeasured(_) => json!([line.index(), null, null]),
+            };
+            let too_long = line.tokens().any(|token| {
+                matches!(token.kind(), TokenKind::Word { value: Value::OutOfRange(_), .. })
+            });
+            if *measure == Measure::Unmeasured(Reason::Range) && too_long {
+                out_of_range = true;
+                continue;
+            }
+            let mut reference = reference.clone();
+            reference[2] = normal(&reference[2]);
+            assert_eq!(
+                normal_measure(&ours),
+                reference,
+                "line {} {:?} of {text:?}, {digits} digits",
+                line.index(),
+                line.content()
+            );
+            arcs += usize::from(matches!(measure, Measure::Arc(_)));
+        }
+        let totals = &record["totals"];
+        let path = path_lengths(&program, digits);
+        if !out_of_range {
+            assert_eq!(
+                json!([
+                    normal(&json!(path.rapid().to_string())),
+                    normal(&json!(path.linear().to_string())),
+                    normal(&json!(path.arc().to_string())),
+                    path.measured(),
+                    path.unmeasured()
+                ]),
+                json!([
+                    normal(&totals[0]),
+                    normal(&totals[1]),
+                    normal(&totals[2]),
+                    totals[3],
+                    totals[4]
+                ]),
+                "totals of {text:?}, {digits} digits"
+            );
+        }
+        programs += 1;
+    }
+    assert!(programs > 1000, "{programs} programs");
+    assert!(arcs > 1500, "{arcs} arcs measured");
+}
+
+/// A measure as the reference writes it, with the length as a canonical number.
+#[cfg(feature = "sim")]
+fn normal_measure(measure: &Json) -> Json {
+    let mut measure = measure.clone();
+    measure[2] = normal(&measure[2]);
+    measure
+}
+
+/// A reference decimal by value: without trailing fraction zeros.
+#[cfg(feature = "sim")]
+fn normal(json: &Json) -> Json {
+    use serde_json::json;
+
+    json.as_str().map_or(Json::Null, |text| {
+        let text = if text.contains('.') {
+            text.trim_end_matches('0').trim_end_matches('.')
+        } else {
+            text
+        };
+        json!(text)
+    })
+}
