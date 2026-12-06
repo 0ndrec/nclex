@@ -26,6 +26,9 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   offsets, feed, speed, spindle, coolant, and the start and end position of each
   axis), walked with `states` and `states_in` without allocating per line.
   Checked line by line against nctab's state walk.
+- `state::StateIndex`: the state of any line from the nearest snapshot (every
+  256 lines by default), kept valid across edits by forgetting only the
+  snapshots below the first changed line.
 - `Decimal::checked_add`.
 
 ### Changed

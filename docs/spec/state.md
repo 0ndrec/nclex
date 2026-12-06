@@ -1,10 +1,9 @@
 # Modal state specification
 
-Status: sections 1–2 and 3.1, 3.4 are **normative** (feature `sim` for 2–3);
-the index (M-3.2, M-3.3) and geometry (section 4) are a **draft for M3**. The
-reference is nctab 0.2.1 (`core/state.py`, `geom/arc.py`, `ops/path.py`); every
-difference from it is listed in section 5 and in
-[compatibility with nctab](../compatibility.md).
+Status: sections 1–3 are **normative** (feature `sim` for 2–3); geometry
+(section 4) is a **draft for M3**. The reference is nctab 0.2.1
+(`core/state.py`, `geom/arc.py`, `ops/path.py`); every difference from it is
+listed in section 5 and in [compatibility with nctab](../compatibility.md).
 
 The modal state answers, for any line of a program, "what is the control doing
 here": which motion mode is active, in which plane, absolute or incremental,

@@ -21,8 +21,8 @@ fn stride(n: usize) -> NonZeroUsize {
 /// return, axes, tools, feeds, comments, blank lines.
 fn programs() -> impl Strategy<Value = String> {
     let word = prop::sample::select(vec![
-        "G0", "G1", "G2", "G90", "G91", "G28", "G80", "G81", "G18", "X1", "X-2.5", "Y0.5",
-        "Z#1", "T3", "T#2", "F100", "M3", "M5", "M8", "N10", "(c)", "%",
+        "G0", "G1", "G2", "G90", "G91", "G28", "G80", "G81", "G18", "X1", "X-2.5", "Y0.5", "Z#1",
+        "T3", "T#2", "F100", "M3", "M5", "M8", "N10", "(c)", "%",
     ]);
     let line = prop::collection::vec(word, 0..4).prop_map(|words| words.join(" "));
     prop::collection::vec(line, 1..60).prop_map(|lines| lines.join("\n"))
@@ -30,19 +30,26 @@ fn programs() -> impl Strategy<Value = String> {
 
 /// An edit: lines to replace (as fractions of the line count) and their new text.
 fn edits() -> impl Strategy<Value = (f64, f64, String)> {
-    (0.0..=1.0, 0.0..=0.3, programs().prop_map(|text| {
-        text.lines().take(5).collect::<Vec<_>>().join("\n")
-    }))
+    (
+        0.0..=1.0,
+        0.0..=0.3,
+        programs().prop_map(|text| text.lines().take(5).collect::<Vec<_>>().join("\n")),
+    )
 }
 
 #[test]
 fn m_3_2_the_state_of_every_line() {
-    let program = Program::new("G0 X1\nG91\nX1\nT4\nX1\n(c)\nG90 X0", Dialect::fanuc_mill()).unwrap();
+    let program =
+        Program::new("G0 X1\nG91\nX1\nT4\nX1\n(c)\nG90 X0", Dialect::fanuc_mill()).unwrap();
     let expected = walked(&program);
     for n in [1, 2, 3, 256] {
         let mut index = StateIndex::with_stride(stride(n));
         for (line, state) in expected.iter().enumerate().rev() {
-            assert_eq!(index.state_at(&program, line).as_ref(), Some(state), "stride {n}, line {line}");
+            assert_eq!(
+                index.state_at(&program, line).as_ref(),
+                Some(state),
+                "stride {n}, line {line}"
+            );
         }
         assert_eq!(index.state_at(&program, expected.len()), None);
     }
@@ -74,7 +81,11 @@ fn m_3_3_an_edit_forgets_only_the_snapshots_below_it() {
     assert_eq!(index.snapshot_count(), 10);
     let change = program.replace_lines(300..301, "G91 X2\n").unwrap();
     index.update(&change);
-    assert_eq!(index.snapshot_count(), 4, "before lines 0, 100, 200 and 300");
+    assert_eq!(
+        index.snapshot_count(),
+        4,
+        "before lines 0, 100, 200 and 300"
+    );
     let expected = walked(&program);
     assert_eq!(index.state_at(&program, 999).as_ref(), expected.last());
     index.invalidate(0);
@@ -107,7 +118,8 @@ proptest! {
             let expected = walked(&program);
             for &probe in &probes {
                 let line = scaled(probe, program.line_count());
-                prop_assert_eq!(index.state_at(&program, line).as_ref(), expected.get(line));
+                let state = index.state_at(&program, line);
+                prop_assert_eq!(state.as_ref(), expected.get(line));
             }
         }
     }
@@ -115,7 +127,11 @@ proptest! {
 
 /// `fraction` of `count`, as a line index below `count`.
 fn scaled(fraction: f64, count: usize) -> usize {
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss
+    )]
     let line = (fraction * count as f64) as usize;
     line.min(count.saturating_sub(1))
 }
