@@ -31,10 +31,10 @@ use core::ops::Range;
 use alloc::vec::Vec;
 
 use crate::dialect::{Dialect, WordRole};
-use crate::lex::{LineKind, TokenKind, Value};
+use crate::lex::{LineKind, Value};
 use crate::modal::{Compensation, Distance, Effect, FeedMode, Motion, Plane, Spindle, Units};
 use crate::number::Decimal;
-use crate::program::{Change, Line, Lines, Program};
+use crate::program::{Change, Line, LineTokens, Lines, Program};
 
 /// The modal state of one line (M-2.1): the values in effect for the line, and
 /// the position of each axis at its start and end.
@@ -193,24 +193,26 @@ impl State {
         self.axes.start(slot(axis)?)
     }
 
-    /// Applies `line` (M-2.3 to M-2.7).
+    /// Applies `line` (M-2.3 to M-2.7), reading its packed tokens: one pass
+    /// for the line's kind, one over its words, and one over its axis words if
+    /// it has any. `tests::apply_reference` is the same rules over decoded
+    /// tokens, and a property test keeps the two equal.
     fn apply(&mut self, line: Line<'_>, words: &Words<'_>) {
         self.axes.moved = 0;
         self.moves = false;
-        let kind = line.facts().kind();
+        let tokens = line.tokens();
+        let kind = tokens.clone().kind(words.dialect);
         if matches!(kind, LineKind::Blank | LineKind::Comment | LineKind::Header) {
             return;
         }
         let mut reference_return = false;
         let mut has_axis_word = false;
-        for token in line.tokens() {
-            let TokenKind::Word { address, value } = token.kind() else {
-                continue;
-            };
+        let mut pass = tokens.clone();
+        while let Some((address, value)) = pass.next_word_value() {
             let Ok(address) = u8::try_from(address) else {
                 continue;
             };
-            if words.dialect.is_axis(char::from(address)) {
+            if words.is_axis(address) {
                 has_axis_word = true;
             } else if address == b'G' || address == b'M' {
                 if let Some(effect) =
@@ -234,7 +236,7 @@ impl State {
             }
         }
         if has_axis_word {
-            self.move_axes(line, words.dialect, reference_return);
+            self.move_axes(tokens, words, reference_return);
         }
         self.moves = kind == LineKind::Motion && self.motion.is_some();
     }
@@ -256,30 +258,33 @@ impl State {
     }
 
     /// Moves the axes of the line's axis words, in order (M-2.6).
-    fn move_axes(&mut self, line: Line<'_>, dialect: &Dialect, reference_return: bool) {
-        for token in line.tokens() {
-            let TokenKind::Word { address, value } = token.kind() else {
+    fn move_axes(&mut self, mut tokens: LineTokens<'_>, words: &Words<'_>, reference_return: bool) {
+        while let Some((address, value)) = tokens.next_word_value() {
+            let Some(slot) = u8::try_from(address)
+                .ok()
+                .filter(|&address| words.is_axis(address))
+                .and_then(|_| slot(address))
+            else {
                 continue;
             };
-            if !dialect.is_axis(address) {
-                continue;
-            }
-            let Some(slot) = slot(address) else {
-                continue;
-            };
-            let end = match value {
-                _ if reference_return => None,
-                Value::Number(value) => match self.distance {
-                    Distance::Absolute => Some(value),
-                    Distance::Incremental => self
-                        .axes
-                        .end(slot)
-                        .and_then(|previous| previous.checked_add(value)),
-                },
-                _ => None,
-            };
-            self.axes.set(slot, end);
+            self.move_axis(slot, value, reference_return);
         }
+    }
+
+    /// Moves one axis by one word (M-2.6).
+    fn move_axis(&mut self, slot: usize, value: Value<'_>, reference_return: bool) {
+        let end = match value {
+            _ if reference_return => None,
+            Value::Number(value) => match self.distance {
+                Distance::Absolute => Some(value),
+                Distance::Incremental => self
+                    .axes
+                    .end(slot)
+                    .and_then(|previous| previous.checked_add(value)),
+            },
+            _ => None,
+        };
+        self.axes.set(slot, end);
     }
 }
 
@@ -456,6 +461,8 @@ fn number(value: Value<'_>, previous: Option<Decimal>) -> Option<Decimal> {
 /// The word addresses of a dialect, as bytes.
 struct Words<'p> {
     dialect: &'p Dialect,
+    /// The dialect's axes, bit `n` for the letter `A + n`.
+    axes: u32,
     block: u8,
     tool: u8,
     radius_offset: u8,
@@ -465,10 +472,21 @@ struct Words<'p> {
 }
 
 impl<'p> Words<'p> {
+    /// Whether the upper-case letter `address` is an axis of the dialect.
+    #[inline]
+    const fn is_axis(&self, address: u8) -> bool {
+        address.is_ascii_uppercase() && self.axes & (1 << (address - b'A')) != 0
+    }
+
     fn of(dialect: &'p Dialect) -> Self {
         let byte = |c: char| u8::try_from(c).unwrap_or(0);
+        let axes = dialect
+            .axes()
+            .filter_map(slot)
+            .fold(0, |mask, slot| mask | (1 << slot));
         Self {
             dialect,
+            axes,
             block: byte(dialect.block_address()),
             tool: byte(dialect.address(WordRole::Tool)),
             radius_offset: byte(dialect.address(WordRole::RadiusOffset)),
@@ -690,5 +708,187 @@ impl StateIndex {
 impl Default for StateIndex {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{State, Words, code, integer, number, slot};
+    use crate::dialect::{Dialect, WordRole};
+    use crate::lex::{LineKind, TokenKind, Value};
+    use crate::modal::{Distance, Effect};
+    use crate::program::{Line, Program};
+    use proptest::prelude::*;
+
+    /// The rules of M-2.3 to M-2.7 over decoded tokens: the walk before it
+    /// read packed tokens.
+    pub(super) fn apply_reference(state: &mut State, line: Line<'_>, words: &Words<'_>) {
+        state.axes.moved = 0;
+        state.moves = false;
+        let kind = line.facts().kind();
+        if matches!(kind, LineKind::Blank | LineKind::Comment | LineKind::Header) {
+            return;
+        }
+        let mut reference_return = false;
+        let mut has_axis_word = false;
+        for token in line.tokens() {
+            let TokenKind::Word { address, value } = token.kind() else {
+                continue;
+            };
+            let Ok(address) = u8::try_from(address) else {
+                continue;
+            };
+            if words.dialect.is_axis(char::from(address)) {
+                has_axis_word = true;
+            } else if address == b'G' || address == b'M' {
+                if let Some(effect) =
+                    code(value).and_then(|code| words.dialect.effect(char::from(address), code))
+                {
+                    reference_return |= effect == Effect::ReferenceReturn;
+                    state.take(effect);
+                }
+            } else if address == words.block {
+                // The block number has no effect.
+            } else if address == words.tool {
+                state.tool = integer(value);
+            } else if address == words.radius_offset {
+                state.radius_offset = integer(value);
+            } else if address == words.length_offset {
+                state.length_offset = integer(value);
+            } else if address == words.feed {
+                state.feed = number(value, state.feed);
+            } else if address == words.speed {
+                state.speed = number(value, state.speed);
+            }
+        }
+        if has_axis_word {
+            move_axes_reference(state, line, words.dialect, reference_return);
+        }
+        state.moves = kind == LineKind::Motion && state.motion.is_some();
+    }
+
+    fn move_axes_reference(
+        state: &mut State,
+        line: Line<'_>,
+        dialect: &Dialect,
+        reference_return: bool,
+    ) {
+        for token in line.tokens() {
+            let TokenKind::Word { address, value } = token.kind() else {
+                continue;
+            };
+            if !dialect.is_axis(address) {
+                continue;
+            }
+            let Some(slot) = slot(address) else {
+                continue;
+            };
+            let end = match value {
+                _ if reference_return => None,
+                Value::Number(value) => match state.distance {
+                    Distance::Absolute => Some(value),
+                    Distance::Incremental => state
+                        .axes
+                        .end(slot)
+                        .and_then(|previous| previous.checked_add(value)),
+                },
+                _ => None,
+            };
+            state.axes.set(slot, end);
+        }
+    }
+
+    /// Words of every kind the walk reads, and tokens it must step over.
+    fn programs() -> impl Strategy<Value = String> {
+        let word = prop::sample::select(vec![
+            "G0",
+            "G1",
+            "G2",
+            "G3",
+            "G17",
+            "G18",
+            "G28",
+            "G80",
+            "G81",
+            "G90",
+            "G91",
+            "G20",
+            "G54.1",
+            "G#1",
+            "M3",
+            "M5",
+            "M8",
+            "M9",
+            "M30",
+            "T3",
+            "T1.5",
+            "T#2",
+            "D4",
+            "H5",
+            "F100",
+            "F#3",
+            "S1200",
+            "S12345678901234567890",
+            "X1",
+            "X-2.5",
+            "Y0.25",
+            "Z#1",
+            "A90",
+            "U1",
+            "W2",
+            "X12345678901234567890",
+            "N10",
+            "O1000",
+            "I1",
+            "R2",
+            "(c)",
+            ";c",
+            "%",
+            "/",
+            "/2",
+            "#1=2",
+            "IF",
+            "@",
+            " ",
+            "x3",
+            "g1",
+        ]);
+        let line = prop::collection::vec(word, 0..6).prop_map(|words| words.join(" "));
+        prop::collection::vec(line, 1..40).prop_map(|lines| lines.join("\n"))
+    }
+
+    fn dialects() -> impl Strategy<Value = Dialect> {
+        prop::sample::select(vec![
+            Dialect::fanuc_mill(),
+            Dialect::fanuc_turn(),
+            Dialect::siemens_iso(),
+            Dialect::generic_iso(),
+            Dialect::haas_mill(),
+            Dialect::fanuc_mill()
+                .with_address(WordRole::Feed, 'E')
+                .unwrap()
+                .with_axes("XYZIO".chars())
+                .unwrap(),
+        ])
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(2000))]
+
+        /// The walk over packed tokens gives the state of the reference rules
+        /// at every line, and the same line kinds as the line facts.
+        #[test]
+        fn the_packed_walk_agrees_with_the_reference(text in programs(), dialect in dialects()) {
+            let program = Program::new(text.as_str(), dialect).unwrap();
+            let words = Words::of(program.dialect());
+            let mut fast = State::initial(program.dialect());
+            let mut reference = fast.clone();
+            for line in program.lines() {
+                prop_assert_eq!(line.kind(), line.facts().kind(), "{:?}", line.content());
+                fast.apply(line, &words);
+                apply_reference(&mut reference, line, &words);
+                prop_assert_eq!(&fast, &reference, "line {:?}", line.content());
+            }
+        }
     }
 }
