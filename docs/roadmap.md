@@ -58,17 +58,33 @@ Whole programs in one buffer, queried without per-line objects.
 
 ## M3 — Modal state (`sim` feature) → 0.3.0
 
-- [ ] Modal groups from dialect data (motion, plane, distance mode, compensation,
+- [x] Modal groups from dialect data (motion, plane, distance mode, compensation,
       canned cycles, units, spindle, coolant)
-- [ ] State machine with snapshots every N lines; state at any line in O(N)
-- [ ] Positions, arc centres from IJK or R, arc and path lengths with exact,
+- [x] State machine with snapshots every N lines; state at any line in O(N)
+- [x] Positions, arc centres from IJK or R, arc and path lengths with exact,
       documented rounding
+- [x] States and path lengths checked line by line against nctab; differences
+      recorded in [compatibility](compatibility.md)
+- [x] Fuzz target for the state walk and path geometry
+- [ ] 0.3.0 published on crates.io by the release workflow
 
 ## M4 — Lint (`lint` feature) → 0.4.0
 
 - [ ] `Rule` trait; rules see the program once, in order, and may stop early
 - [ ] The fourteen rules nctab ships, with the same codes and messages
 - [ ] Diagnostics serialisable with `serde`
+
+Units, which rules and path lengths both need. A program's units stay its own
+(`G20`/`G21`, already in the state); a dialect does not fix them, it only says
+what the control assumes before them:
+
+- [ ] `default_units` in dialects (`"mm"` or `"inch"`): the units of the lines
+      before the first `G20`/`G21`, unknown today
+- [ ] Arc tolerance per unit system (`arc_tolerance = { mm = "0.002", inch =
+      "0.0001" }`), chosen by the units of the line; in 0.3 it is one value in
+      program units, so 0.002 is coarser in an inch program
+- [ ] Path totals in units the caller chooses, so a program that switches
+      between `G20` and `G21` adds up correctly; rotary axes stay out of lengths
 
 ## M5 — Edit (`edit` feature) → 0.5.0
 

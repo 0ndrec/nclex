@@ -8,10 +8,11 @@
 **A lossless, dialect-aware lexer and toolkit for CNC programs (ISO 6983 / RS-274
 "G-code"), built for tools that must handle programs of millions of lines exactly.**
 
-> **Status: 0.2.** The lexer (milestone 1) and the program store with edits,
-> streaming and queries (milestone 2) are released. Modal state and the later
-> milestones are in progress, and the API may change between 0.x versions. See
-> the [roadmap](docs/roadmap.md).
+> **Status: 0.3.** The lexer (milestone 1), the program store with edits,
+> streaming and queries (milestone 2), and modal state with path lengths
+> (milestone 3, feature `sim`) are released. Lint and the later milestones are
+> in progress, and the API may change between 0.x versions. See the
+> [roadmap](docs/roadmap.md).
 
 ## Why
 
@@ -39,6 +40,7 @@ shared foundation:
 ```bash
 cargo add nclex                    # lexer, program store, streaming, queries
 cargo add nclex --features serde   # also load dialects from TOML or JSON
+cargo add nclex --features sim     # also modal state and path lengths
 ```
 
 ## Examples
@@ -240,6 +242,50 @@ assert_eq!(moves, 2);
 let whole = decode(bytes);
 assert_eq!(whole.encoding(), Encoding::Cp1251);
 assert!(whole.text().contains("ЧЕРНОВАЯ"));
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+### Modal state and path lengths
+
+With the `sim` feature, nclex walks a program the way the control reads it:
+the modes and the position of every axis after each line, then the length of
+every move. Lengths are exact decimals rounded half away from zero, the same on
+every platform; a move nclex cannot measure says why instead of guessing.
+
+```rust
+# #[cfg(feature = "sim")] {
+use nclex::dialect::Dialect;
+use nclex::modal::{Distance, Motion};
+use nclex::path::{path_lengths, segments, Measure, Reason};
+use nclex::program::Program;
+use nclex::state::states;
+
+let source = "G90 G17 G21\nG0 X0 Y0 Z5\nG1 Z0 F200\nG91 X30\n\
+              G90 G2 X30 Y20 R10\nG3 X10 Y20 I-10 J0\nG81 X0 Y0 Z-3 R1 F100\nG80 G0 Z50\n";
+let program = Program::new(source, Dialect::fanuc_mill())?;
+
+// The state after each line, read in place: nothing is allocated per line.
+let mut walk = states(&program);
+while let Some(line) = walk.advance() {
+    if line.index() == 3 {
+        let state = walk.state();
+        assert_eq!(state.motion(), Some(Motion::Linear));
+        assert_eq!(state.distance(), Distance::Incremental);
+        assert_eq!(state.position('X').map(|x| x.to_string()).as_deref(), Some("30"));
+    }
+}
+
+// Every motion line and what it adds to the path, to 3 decimals.
+let measures: Vec<_> = segments(&program, 3).map(|(line, m)| (line.index(), m)).collect();
+assert_eq!(measures[0], (1, Measure::Unmeasured(Reason::Position))); // from an unknown start
+assert_eq!(measures[3], (4, Measure::Arc("31.416".parse()?)));       // half circle, R10
+assert_eq!(measures[5], (6, Measure::Unmeasured(Reason::Cycle)));    // a drilling cycle
+
+let lengths = path_lengths(&program, 3);
+assert_eq!(lengths.cutting().to_string(), "97.832");
+assert_eq!(lengths.total().to_string(), "150.832");
+assert_eq!((lengths.measured(), lengths.unmeasured()), (5, 2));
+# }
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 

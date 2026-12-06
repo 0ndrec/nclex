@@ -30,7 +30,7 @@ reproduces the bug.
 | Property | `tests/prop_*.rs` (proptest) | Invariants over generated input: losslessness (G1), totality (G2), value round-trip (G3) |
 | Snapshot | `tests/corpus.rs` + `tests/snapshots/*.tokens` | Token dumps of every corpus program stay as reviewed |
 | Differential | `tests/differential/` + CI job | Same tokens, diagnostics, line facts, decodings, query results, modal states and path lengths as the nctab reference (G5); differences in [compatibility](compatibility.md) |
-| Fuzz | `fuzz/` (cargo-fuzz) | `lex`: no panics and losslessness on arbitrary bytes; `program`: any sequence of edits leaves the program a fresh build would give |
+| Fuzz | `fuzz/` (cargo-fuzz) | `lex`: no panics and losslessness on arbitrary bytes; `program`: any sequence of edits leaves the program a fresh build would give; `path`: the state walk and path geometry never panic, every way to a line's state agrees, and the sums are those of the measures |
 | Benchmark | `benches/` (criterion) | Throughput and memory targets (G6); not pass/fail in CI, reported in PRs |
 
 ## Corpus
@@ -49,6 +49,7 @@ cargo test --all-features          # unit, specification, doc, property, snapsho
 NCLEX_BLESS=1 cargo test --test corpus   # accept new or changed snapshots, then review the diff
 cargo +nightly fuzz run lex fuzz/corpus/lex corpus -- -max_total_time=60 -dict=fuzz/nc.dict
 cargo +nightly fuzz run program fuzz/corpus/program corpus -- -max_total_time=60 -dict=fuzz/nc.dict
+cargo +nightly fuzz run path fuzz/corpus/path corpus -- -max_total_time=60 -dict=fuzz/nc.dict
 uv run --no-project --with nctab==0.2.1 python tests/differential/generate.py   # refresh the reference
 cargo bench
 ```

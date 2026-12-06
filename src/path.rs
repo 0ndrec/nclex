@@ -307,7 +307,9 @@ fn arc(
     let end = (known(state.position(u))?, known(state.position(v))?);
     let words = CentreWords::of(line);
     let centre = match words.radius {
-        Some(Value::Number(radius)) => centre_from_radius(start, end, radius, clockwise)?,
+        Some(Value::Number(radius)) => {
+            centre_from_radius(start, end, radius, clockwise, dialect.arc_tolerance())?
+        }
         Some(Value::OutOfRange(_)) => return Err(Reason::Range),
         Some(Value::Expression(_)) | None => {
             centre_from_words((words.of_axis(u), words.of_axis(v)), start, dialect)?
@@ -417,6 +419,7 @@ fn centre_from_radius(
     end: (Decimal, Decimal),
     radius: Decimal,
     clockwise: bool,
+    tolerance: Decimal,
 ) -> Result<(Decimal, Decimal), Reason> {
     let (su, sv) = (start.0.to_f64(), start.1.to_f64());
     let (eu, ev) = (end.0.to_f64(), end.1.to_f64());
@@ -428,7 +431,7 @@ fn centre_from_radius(
     }
     let r = radius.to_f64().abs();
     let h2 = r * r - chord2 / 4.0;
-    if h2 < -1e-9 {
+    if h2 < -1e-9 && !within_tolerance(start, end, radius, tolerance) {
         return Err(Reason::Centre);
     }
     let h = h2.max(0.0).sqrt();
@@ -443,6 +446,33 @@ fn centre_from_radius(
     match centre {
         (Some(u), Some(v)) => Ok((u, v)),
         _ => Err(Reason::Range),
+    }
+}
+
+/// Whether a tolerance above 0 lets the chord from `start` to `end` be at most
+/// `2(|radius| + tolerance)`, compared exactly (M-4.5, M-1.5).
+fn within_tolerance(
+    start: (Decimal, Decimal),
+    end: (Decimal, Decimal),
+    radius: Decimal,
+    tolerance: Decimal,
+) -> bool {
+    if tolerance.mantissa() <= 0 {
+        return false;
+    }
+    // A decimal's mantissa is at most 18 digits, so its negation fits.
+    let magnitude = Decimal::from_valid_parts(radius.mantissa().abs(), radius.scale());
+    let Some(bound) = magnitude
+        .checked_add(tolerance)
+        .and_then(|half| half.checked_add(half))
+    else {
+        return false;
+    };
+    let chord = sum_of_squares([(start.0, end.0), (start.1, end.1)].into_iter());
+    let limit = sum_of_squares([(ZERO, bound)].into_iter());
+    match (chord, limit) {
+        (Some(chord), Some(limit)) => chord.at_most(&limit),
+        _ => false,
     }
 }
 
@@ -533,6 +563,18 @@ fn difference_f64(b: Decimal, a: Decimal) -> f64 {
 }
 
 impl Squares {
+    /// Whether `self ≤ other`, exactly.
+    fn at_most(&self, other: &Self) -> bool {
+        let scale = self.scale.max(other.scale);
+        let at = |squares: &Self| squares.sum.shifted(2 * i32::from(scale - squares.scale));
+        match (at(self), at(other)) {
+            (Some(a), Some(b)) => a.0.iter().rev().le(b.0.iter().rev()),
+            // Past 256 bits: that side is the larger.
+            (None, _) => false,
+            (Some(_), None) => true,
+        }
+    }
+
     /// `√(sum) × 10^(−scale)` as an `f64`, from at least 28 significant digits
     /// of the root (M-4.7).
     fn root_f64(&self) -> f64 {
@@ -801,7 +843,7 @@ impl Wide {
 
 #[cfg(test)]
 mod tests {
-    use super::{Wide, round_binary, round_f64, round_shortest};
+    use super::{Decimal, Wide, round_binary, round_f64, round_shortest, sum_of_squares};
     use proptest::prelude::*;
 
     /// The binary path, when it answers, rounds as the shortest digits do.
@@ -861,6 +903,22 @@ mod tests {
         let top = Wide::product(u128::MAX, u128::MAX);
         assert!(top.add(Wide::product(u128::MAX, 2)).is_some());
         assert!(top.add(Wide::product(u128::MAX, 3)).is_none());
+    }
+
+    #[test]
+    fn squares_compare_exactly_across_scales() {
+        let d = |text: &str| text.parse::<Decimal>().unwrap();
+        let squares = |a: &str, b: &str| sum_of_squares([(d(a), d(b))].into_iter()).unwrap();
+        // Sums at scales 3, 7, 0, 17 and 18 are aligned before they are compared.
+        assert!(squares("0", "7.004").at_most(&squares("0", "7.004")));
+        assert!(squares("0", "7.004").at_most(&squares("0", "7.0040001")));
+        assert!(!squares("0", "7.0040001").at_most(&squares("0", "7.004")));
+        assert!(squares("0", "7").at_most(&squares("0", "7.00000000000000001")));
+        assert!(!squares("0", "7.00000000000000001").at_most(&squares("0", "7")));
+        // The largest square at scale 0 against the smallest at scale 18.
+        let huge = squares("-999999999999999999", "999999999999999999");
+        assert!(!huge.at_most(&squares("0", "0.000000000000000001")));
+        assert!(squares("0", "0.000000000000000001").at_most(&huge));
     }
 
     proptest! {

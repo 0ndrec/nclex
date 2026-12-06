@@ -482,7 +482,11 @@ fn paths_agree_with_the_reference() {
         .lines()
         .map(|line| serde_json::from_str::<Json>(line).unwrap())
     {
-        let dialect = Dialect::built_in(record["dialect"].as_str().unwrap()).unwrap();
+        // nctab has no arc tolerance (C-15).
+        let dialect = Dialect::built_in(record["dialect"].as_str().unwrap())
+            .unwrap()
+            .with_arc_tolerance(Decimal::new(0, 0).unwrap())
+            .unwrap();
         let text = record["text"].as_str().unwrap();
         let digits = u8::try_from(record["digits"].as_u64().unwrap()).unwrap();
         let program = Program::new(text, dialect).unwrap();

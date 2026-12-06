@@ -8,6 +8,13 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-06
+
+Modal state and path lengths (milestone 3, feature `sim`): the state of the
+control at every line of a program, and the length of every move, checked line
+by line against nctab. Without `sim` the crate still has no runtime
+dependencies.
+
 ### Added
 
 - `modal` module: the effects of G and M codes (motion modes, planes, distance
@@ -37,6 +44,15 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   repeat nctab's float steps with `libm`'s `atan2`, so results are the same on
   every platform. Checked line by line against nctab's `PathMeter`.
 - Dependency `libm` (MIT, pure Rust), only with the `sim` feature.
+- Arc tolerance of dialects (`Dialect::arc_tolerance`, `with_arc_tolerance`,
+  `Dialect::ARC_TOLERANCE`, `DialectErrorKind::InvalidArcTolerance`, file key
+  `arc_tolerance`): an `R` arc whose half chord exceeds `|R|` by at most the
+  tolerance, as when CAM rounds the end points, is measured as a half circle
+  instead of not at all. The built-in dialects accept 0.002; 0 measures what
+  nctab measures. The check is exact. A deliberate difference from nctab
+  (C-15).
+- Fuzz target `path`: the state walk, the state index and path geometry never
+  panic, agree with one another and add up; run in CI with the other targets.
 
 ### Changed
 
@@ -48,7 +64,6 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   `R I J K` words from packed tokens.
 - `Decimal::to_f64` converts without formatting when the mantissa and the power
   of ten are exact in `f64` (the result is unchanged: correctly rounded).
-
 - The message of `DialectErrorKind::InvalidAddress` no longer says
   "block-number address", as the error now covers every address a dialect
   names.
@@ -59,6 +74,15 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   every difference from it, each with a stable identifier.
 - State specification section 4 (geometry) is normative; the geometry research
   note records why the `R` centre and the sweep follow nctab's float steps.
+- README: an example of the state walk and path lengths; architecture and goals
+  name the `state` and `path` modules and the `libm` dependency.
+
+### Performance
+
+- On the 100 000-block CAM program (3.7 MB): walking every line's state takes
+  about 15 ms, the path lengths of all its moves about 25 ms; 100 000 arcs,
+  half with `R` and half with `I J`, about 68 ms (`cargo bench`, x86-64
+  desktop, Windows, Rust 1.100).
 
 ## [0.2.1] - 2026-12-05
 
@@ -168,7 +192,8 @@ The first release: the lexer (milestone 1). Minimum supported Rust version: 1.85
   allocation; line splitting alone about 970 MiB/s (`cargo bench`, x86-64
   desktop, Windows, Rust 1.100).
 
-[Unreleased]: https://github.com/0ndrec/nclex/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/0ndrec/nclex/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/0ndrec/nclex/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/0ndrec/nclex/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/0ndrec/nclex/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/0ndrec/nclex/releases/tag/v0.1.0

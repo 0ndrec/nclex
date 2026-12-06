@@ -9,7 +9,7 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
-nclex = { path = ".." }
+nclex = { path = "..", features = ["sim"] }
 
 # Not part of the nclex workspace: built only by cargo-fuzz, on nightly.
 [workspace]
@@ -24,6 +24,13 @@ bench = false
 [[bin]]
 name = "program"
 path = "fuzz_targets/program.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "path"
+path = "fuzz_targets/path.rs"
 test = false
 doc = false
 bench = false

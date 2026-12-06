@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Dialect, WordRole};
 use crate::modal::{Distance, Effect, Plane};
+use crate::number::Decimal;
 
 const SEMICOLON: &str = ";";
 const PARENTHESES: &str = "()";
@@ -49,6 +50,9 @@ pub(super) struct DialectFile {
     absolute: String,
     #[serde(default)]
     arc_center_absolute: bool,
+    /// nclex's own key (M-1.5): a number or a string, written as a string.
+    #[serde(default = "default_arc_tolerance")]
+    arc_tolerance: FileDecimal,
     #[serde(default = "default_planes")]
     planes: BTreeMap<String, String>,
 }
@@ -99,6 +103,32 @@ fn default_incremental() -> String {
 
 fn default_absolute() -> String {
     "G90".to_owned()
+}
+
+fn default_arc_tolerance() -> FileDecimal {
+    FileDecimal::Text(Dialect::ARC_TOLERANCE.to_string())
+}
+
+/// A decimal in a file: a string keeps it exact; a number is read from its
+/// shortest form, which is what was written for up to 15 digits.
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum FileDecimal {
+    Text(String),
+    Integer(i64),
+    Float(f64),
+}
+
+impl FileDecimal {
+    fn value(&self, field: &str) -> Result<Decimal, String> {
+        let text = match self {
+            Self::Text(text) => text.clone(),
+            Self::Integer(value) => value.to_string(),
+            Self::Float(value) => value.to_string(),
+        };
+        text.parse()
+            .map_err(|error| format!("{field}: {text:?} is not a decimal: {error}"))
+    }
 }
 
 fn default_planes() -> BTreeMap<String, String> {
@@ -256,7 +286,11 @@ impl TryFrom<DialectFile> for Dialect {
                 .with_effect('G', code, Some(Effect::Plane(plane)))
                 .map_err(|error| error.to_string())?;
         }
-        Ok(dialect.with_absolute_arc_centres(file.arc_center_absolute))
+        let tolerance = file.arc_tolerance.value("arc_tolerance")?;
+        dialect
+            .with_absolute_arc_centres(file.arc_center_absolute)
+            .with_arc_tolerance(tolerance)
+            .map_err(|error| format!("arc_tolerance: {error}"))
     }
 }
 
@@ -280,6 +314,7 @@ impl From<Dialect> for DialectFile {
             incremental: code_of(&dialect, Effect::Distance(Distance::Incremental)),
             absolute: code_of(&dialect, Effect::Distance(Distance::Absolute)),
             arc_center_absolute: dialect.absolute_arc_centres(),
+            arc_tolerance: FileDecimal::Text(dialect.arc_tolerance().to_string()),
             planes: planes(&dialect),
             comment,
             program_delimiters: dialect.program_delimiters().map(String::from).collect(),

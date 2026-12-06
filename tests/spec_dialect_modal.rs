@@ -154,6 +154,31 @@ fn arc_centres_can_be_absolute() {
 }
 
 #[test]
+fn m_1_5_built_in_dialects_have_an_arc_tolerance_of_0_002() {
+    let expected: nclex::number::Decimal = "0.002".parse().unwrap();
+    for dialect in built_in().chain([Dialect::new("shop")]) {
+        assert_eq!(dialect.arc_tolerance(), expected, "{}", dialect.name());
+    }
+}
+
+#[test]
+fn m_1_5_the_arc_tolerance_can_be_set_and_is_never_negative() {
+    let zero = "0".parse().unwrap();
+    let dialect = Dialect::new("shop").with_arc_tolerance(zero).unwrap();
+    assert_eq!(dialect.arc_tolerance(), zero);
+    assert_ne!(dialect, Dialect::new("shop"));
+    let negative = "-0.001".parse().unwrap();
+    let error = Dialect::new("shop")
+        .with_arc_tolerance(negative)
+        .unwrap_err();
+    assert_eq!(
+        error.kind(),
+        DialectErrorKind::InvalidArcTolerance(negative)
+    );
+    assert!(error.to_string().contains("arc tolerance"), "{error}");
+}
+
+#[test]
 fn modal_data_is_part_of_equality() {
     let base = Dialect::new("shop");
     let changed = base.clone().with_effect('G', 17, None).unwrap();
