@@ -44,6 +44,13 @@ dependencies.
   repeat nctab's float steps with `libm`'s `atan2`, so results are the same on
   every platform. Checked line by line against nctab's `PathMeter`.
 - Dependency `libm` (MIT, pure Rust), only with the `sim` feature.
+- Arc tolerance of dialects (`Dialect::arc_tolerance`, `with_arc_tolerance`,
+  `Dialect::ARC_TOLERANCE`, `DialectErrorKind::InvalidArcTolerance`, file key
+  `arc_tolerance`): an `R` arc whose half chord exceeds `|R|` by at most the
+  tolerance, as when CAM rounds the end points, is measured as a half circle
+  instead of not at all. The built-in dialects accept 0.002; 0 measures what
+  nctab measures. The check is exact. A deliberate difference from nctab
+  (C-15).
 - Fuzz target `path`: the state walk, the state index and path geometry never
   panic, agree with one another and add up; run in CI with the other targets.
 
