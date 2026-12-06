@@ -1,7 +1,6 @@
 # Modal state specification
 
-Status: sections 1–3 are **normative** (feature `sim` for 2–3); geometry
-(section 4) is a **draft for M3**. The reference is nctab 0.2.1
+Status: **normative** (feature `sim` for sections 2–4). The reference is nctab 0.2.1
 (`core/state.py`, `geom/arc.py`, `ops/path.py`); every difference from it is
 listed in section 5 and in [compatibility with nctab](../compatibility.md).
 
@@ -122,64 +121,117 @@ used with one program; it does not see edits it is not told about.
 
 ## 4. Geometry
 
-**M-4.1 Rounding.** Every length and every computed centre is rounded to a number
-of decimals given by the caller, ties away from zero. Intermediate values are
-exact unless this section says otherwise.
+Geometry is in the module `path` (feature `sim`). It measures the length of each
+motion line and sums them; it does not model acceleration or kinematics, so it is
+not a cycle time.
 
-**M-4.2 Straight moves.** The length of a rapid or linear motion line is
-`√(Δx² + Δy² + Δz²)` over the axes `X`, `Y`, `Z` that the dialect has, computed
-exactly and then rounded. An axis that is unknown at both ends did not move and
-contributes zero; an axis known at only one end makes the line not measurable.
+**M-4.1 Measured lines and rounding.** Only motion lines (M-2.7) are measured.
+The caller gives a number of decimals `d` (at most 18; a larger value counts as
+18). Every length is rounded to `d` decimals, ties away from zero. A line that
+cannot be measured gets one of the reasons of M-4.8 instead of a length.
 
-**M-4.3 Arc plane.** An arc lies in the plane of its state: XY with centre words
-`I J`, ZX with `K I`, YZ with `J K`. The first and second plane axes are `u` and
-`v`; the third axis is the normal.
+**M-4.2 Deltas.** A line in a canned cycle is not measured (*cycle*). Otherwise,
+for each of the axes `X`, `Y`, `Z` that the dialect has, the delta is end minus
+start: an axis unknown at both ends did not move and its delta is 0; an axis
+known at only one end makes the line not measurable (*position*). An axis the
+dialect lacks has delta 0.
 
-**M-4.4 Centre from `R`.** When the line has an `R` word with a number, the
-centre lies on the perpendicular bisector of the chord at distance
-`h = √(R² − c²/4)` from the midpoint, where `c` is the chord length. For a
-clockwise arc with positive `R` the centre is to the right of the direction of
-travel; a counter-clockwise arc, or a negative `R` (the arc longer than 180°),
-puts it on the other side, and both together put it back. The centre is rounded
-to 4 decimals. A zero-length chord, or `R² − c²/4 < −10⁻⁹`, makes the line not
-measurable; a value between `−10⁻⁹` and 0 counts as 0.
+**M-4.3 Straight moves.** The length of a rapid or linear line is
+`√(Δx² + Δy² + Δz²)`, computed exactly and then rounded.
 
-**M-4.5 Centre from `I J K`.** Otherwise the centre comes from the plane's centre
-words: a missing word is 0, but if both are missing, or either is not a number,
-the line is not measurable. The words are offsets from the start point, or
-absolute when the dialect says so (M-1.3).
+**M-4.4 Arc plane.** An arc lies in the plane of its state. The first and
+second plane axes are `u` and `v`, and the third is the normal: XY has `u = X`,
+`v = Y` and normal `Z`; ZX has `Z`, `X` and `Y`; YZ has `Y`, `Z` and `X`. The
+centre words of `X`, `Y`, `Z` are `I`, `J`, `K`, so the centre words of the
+plane are `I J` (XY), `K I` (ZX) and `J K` (YZ). The start and end of `u` and
+`v` must be known (*position*).
 
-**M-4.6 Arc length.** The radius is the distance from the start point to the
-centre. The sweep is the angle from start to end around the centre, in the arc's
-direction, in `(0, 2π]`; an end within `10⁻¹²` rad of the start is a full circle.
-The planar length is radius × sweep, rounded. A helical arc (one that also moves
-along the normal) has length `√(planar² + Δnormal²)`, rounded again.
+**M-4.5 Centre from `R`.** When the first word with address `R` on the line has
+a number, the centre comes from it. The values below are `f64`, each operation
+is an IEEE 754 operation rounded to nearest, and they are done in this order,
+which is nctab's, so that the result is the same bit for bit:
 
-**M-4.7 Path lengths.** The path of a program is the sum of the rapid, linear and
-arc lengths of its motion lines, kept separately, with the count of measured
-segments and of lines that were not measurable. Canned-cycle lines are counted as
-not measurable.
+1. `su, sv, eu, ev, r`: the nearest `f64` to the start, end and `|R|`.
+2. `mu = (su + eu) / 2`, `mv = (sv + ev) / 2`; `du = eu − su`, `dv = ev − sv`.
+3. `c² = du·du + dv·dv`. If it is 0, there is no centre (*centre*).
+4. `h² = r·r − c²/4`. If it is below `−10⁻⁹`, there is no centre (*centre*);
+   `h = √max(h², 0)`, `c = √c²`.
+5. `nu = −dv / c`, `nv = du / c` (the unit normal to the chord, to the left of
+   the direction of travel).
+6. The sign `s` is −1 for a clockwise arc and +1 for a counter-clockwise one,
+   negated when `R` is negative (the arc longer than 180°).
+7. `cu = mu + s·h·nu`, `cv = mv + s·h·nv`.
 
-**M-4.8 Floating point.** The sweep is computed in `f64` with the platform
-independent `atan2` of the `libm` crate, so results are the same on every
-platform. The radius enters the product as the `f64` nearest to its exact value.
-See [geometry libraries](../research/geometry-libraries.md) for the choice.
+Each of `cu`, `cv` is then rounded to 4 decimals, ties away from zero, from its
+shortest decimal form (the fewest digits that read back as the same `f64`). A
+value that does not fit a decimal (M-5.1) makes the line not measurable
+(*range*). An `R` word with an expression is ignored, as if absent; an `R` word
+whose number is out of range (L-5.2) makes the line not measurable (*range*).
+
+**M-4.6 Centre from `I J K`.** Otherwise the centre comes from the plane's
+centre words (the first word of each address). If both are missing, or either
+has an expression, there is no centre (*centre*); a missing one is 0; one whose
+number is out of range makes the line not measurable (*range*). The words are
+offsets added exactly to the start point (M-1.3), or the centre itself when the
+dialect says centres are absolute. A sum that does not fit is *range*.
+
+**M-4.7 Arc length.** With the centre `(cu, cv)`:
+
+1. The radius is `√((su − cu)² + (sv − cv)²)`, computed exactly; it enters the
+   next steps as the `f64` nearest to its value to at least 18 significant
+   digits.
+2. `a₀ = atan2(sv − cv, su − cu)` and `a₁ = atan2(ev − cv, eu − cu)`, where the
+   differences are exact and enter as the nearest `f64`, and `atan2` is that of
+   the `libm` crate.
+3. The sweep is `a₀ − a₁` for a clockwise arc and `a₁ − a₀` otherwise, reduced
+   modulo 2π into `[0, 2π)` (the remainder of the division, plus 2π when it is
+   negative). A sweep below `10⁻¹²` is a full circle, 2π.
+4. The planar length is `radius × sweep`, rounded to `d` decimals from its
+   shortest decimal form, ties away from zero.
+5. When the delta of the normal axis (M-4.2) is not 0, the arc is helical and its
+   length is `√(planar² + Δnormal²)`, computed exactly from the rounded planar
+   length and rounded again.
+
+2π is the `f64` nearest to it.
+
+**M-4.8 Reasons.** A motion line that is not measured has one reason: *cycle*
+(M-4.2), *position* (M-4.2, M-4.4), *centre* (M-4.5, M-4.6) or *range*: a
+value, a length, or the running total of M-4.9 does not fit a decimal of 18
+digits.
+
+**M-4.9 Path lengths.** The path of a program is the sum of the lengths of its
+measured lines, kept separately for rapid, linear and arc lines, with the number
+of measured lines and the number of lines not measured. A length that would make
+the total of the three sums exceed 18 digits is not added; the line counts as
+not measured (*range*). The cutting length is linear plus arc; the total is all
+three.
+
+**M-4.10 Determinism.** Every `f64` operation above is a basic IEEE 754
+operation, except `atan2`, which comes from `libm` (pure Rust, the same code on
+every platform). The results are therefore the same on every platform and
+compiler. See [geometry libraries](../research/geometry-libraries.md) for the
+choice.
 
 ## 5. Differences from nctab
 
 **M-5.1 Range.** nctab's decimals are unbounded; nclex's hold 18 digits (G3). A
 word whose number has more digits is out of range (L-5.2): as a G or M code it
-has no effect, and as a tool, offset, feed, speed or axis value it makes that
-value unknown. A position whose incremental sum does not fit becomes unknown.
+has no effect, as a tool, offset, feed, speed or axis value it makes that
+value unknown, and as an `R`, `I`, `J` or `K` word of an arc it makes the line
+not measurable (M-4.5, M-4.6). A position whose incremental sum does not fit becomes unknown.
 
 **M-5.2 Planes.** nctab accepts any two-letter plane in a profile; nclex accepts
 `XY`, `ZX` and `YZ`, the only planes whose arc centre words are defined, and
 refuses other values when loading a dialect.
 
-**M-5.3 Geometry rounding.** nctab computes `R` centres and sweeps from Python
-floats; nclex computes everything but the sweep exactly. The results agree after
-rounding except within one float ulp of a rounding boundary; any case found by the
-differential test is listed here.
+**M-5.3 Geometry.** nctab takes square roots with `Decimal.sqrt` (28
+significant digits, ties to even) and then rounds; nclex takes them exactly. The
+results differ only when an exact length lies within 28 significant digits of a
+rounding boundary without reaching it. nctab's `atan2` is the C library's, so it
+can differ from `libm`'s in the last bit; this shows only when the product of
+M-4.7 is within an ulp of a rounding boundary. Every other step of an arc is
+nctab's, operation for operation. Any case found by the differential test is
+listed here.
 
 **M-5.4 Block numbers.** nctab leaves out words with the address `N`; nclex
 leaves out words with the dialect's block-number address, which is `N` in every
