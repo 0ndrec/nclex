@@ -37,7 +37,7 @@ nclex
 ├── modal       effects of G and M codes                              (M3)
 ├── state       modal state of every line, snapshots       sim        (M3)
 ├── path        move lengths and path totals               sim        (M3)
-├── lint        Rule trait and rules                       feature    (M4)
+├── lint        Rule trait and rules                       lint, sim  (M4)
 ├── edit        formatting and transforms                  feature    (M5)
 └── diff        normalisation and line diff                feature    (M6)
 ```

@@ -70,9 +70,20 @@ Whole programs in one buffer, queried without per-line objects.
 
 ## M4 — Lint (`lint` feature) → 0.4.0
 
-- [ ] `Rule` trait; rules see the program once, in order, and may stop early
-- [ ] The fourteen rules nctab ships, with the same codes and messages
-- [ ] Diagnostics serialisable with `serde`
+Steps in order, each a pull request that lands its tests before its code:
+
+- [x] [Lint specification](spec/lint.md): diagnostics, the walk, the fourteen
+      rules nctab ships (21 codes) and every difference from them
+- [ ] Dialect data: G and M code dictionaries and the tool change, read from
+      nctab's profile keys, and the radius tolerance of `I J K` arcs (N-1);
+      the built-in dialects carry nctab's tables
+- [ ] `Rule` trait; rules see the program once, in order, and may stop early;
+      order, selection and summary (N-2); the rules of lines and blocks (N-3)
+- [ ] The modal rules (N-4)
+- [ ] The arc rules (N-5), with exact radii
+- [ ] Diagnostics serialisable with `serde` (N-2.6); the differential test
+      against nctab's check on the corpus and generated programs; a fuzz
+      target; a benchmark that holds lint to twice the walk (N-2.7)
 - [ ] Block rules beyond nctab's: two G codes of one modal group in a block,
       two G codes that both take axis words, words a code does not accept (an
       `R` without an arc or a cycle), an arc without a plane axis
@@ -101,6 +112,7 @@ what the control assumes before them:
       (configurable) for the radius difference of `I J K` arcs
 - [ ] Path totals in units the caller chooses, so a program that switches
       between `G20` and `G21` adds up correctly; rotary axes stay out of lengths
+- [ ] 0.4.0 published on crates.io by the release workflow
 
 ## Machine model (`sim`) — after M4, before 1.0
 
