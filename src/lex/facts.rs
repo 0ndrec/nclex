@@ -150,6 +150,7 @@ impl LineFacts {
 }
 
 /// The kind of the line whose tokens have these kinds (L-6.3), in one pass.
+#[cfg(feature = "sim")]
 pub(crate) fn line_kind<'a>(
     kinds: impl IntoIterator<Item = TokenKind<'a>>,
     dialect: &Dialect,
