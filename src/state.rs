@@ -25,13 +25,16 @@
 
 use core::fmt;
 use core::iter::FusedIterator;
+use core::num::NonZeroUsize;
 use core::ops::Range;
+
+use alloc::vec::Vec;
 
 use crate::dialect::{Dialect, WordRole};
 use crate::lex::{LineKind, TokenKind, Value};
 use crate::modal::{Compensation, Distance, Effect, FeedMode, Motion, Plane, Spindle, Units};
 use crate::number::Decimal;
-use crate::program::{Line, Lines, Program};
+use crate::program::{Change, Line, Lines, Program};
 
 /// The modal state of one line (M-2.1): the values in effect for the line, and
 /// the position of each axis at its start and end.
@@ -575,4 +578,117 @@ pub fn states_in(program: &Program, range: Range<usize>) -> States<'_> {
     while walk.advance().is_some() {}
     walk.lines = program.lines_in(range);
     walk
+}
+
+/// The state of any line of a program that changes, without walking from its
+/// first line (M-3.2, M-3.3).
+///
+/// The index keeps a snapshot of the state every `stride` lines, taken as walks
+/// pass them; [`state_at`](Self::state_at) starts from the nearest snapshot at or
+/// before the line, so it applies at most `stride` lines. After an edit,
+/// [`update`](Self::update) forgets the snapshots below the first changed line,
+/// and only those. An index belongs to one program: pass the same program to
+/// every call, and tell it about every edit.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::modal::Distance;
+/// use nclex::program::Program;
+/// use nclex::state::StateIndex;
+///
+/// let mut program = Program::new("G0 X1\nG91\nX1\nX1\n", Dialect::fanuc_mill())?;
+/// let mut index = StateIndex::new();
+/// let x = |state: Option<nclex::state::State>| state?.position('X').map(|x| x.to_string());
+/// assert_eq!(x(index.state_at(&program, 3)).as_deref(), Some("3"));
+///
+/// let change = program.replace_lines(1..2, "G90\n")?;
+/// index.update(&change);
+/// assert_eq!(x(index.state_at(&program, 3)).as_deref(), Some("1"));
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
+#[derive(Debug, Clone)]
+pub struct StateIndex {
+    stride: NonZeroUsize,
+    /// `snapshots[k]` is the state before line `k × stride`; the first is the
+    /// initial state, set on first use.
+    snapshots: Vec<State>,
+}
+
+impl StateIndex {
+    /// The stride of [`new`](Self::new).
+    pub const DEFAULT_STRIDE: NonZeroUsize = match NonZeroUsize::new(256) {
+        Some(stride) => stride,
+        None => NonZeroUsize::MIN,
+    };
+
+    /// An index with a snapshot every 256 lines.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self::with_stride(Self::DEFAULT_STRIDE)
+    }
+
+    /// An index with a snapshot every `stride` lines. A smaller stride makes
+    /// [`state_at`](Self::state_at) faster and costs one state of memory per
+    /// snapshot.
+    #[must_use]
+    pub const fn with_stride(stride: NonZeroUsize) -> Self {
+        Self {
+            stride,
+            snapshots: Vec::new(),
+        }
+    }
+
+    /// The number of lines between snapshots.
+    #[must_use]
+    pub const fn stride(&self) -> NonZeroUsize {
+        self.stride
+    }
+
+    /// The number of snapshots the index holds; at least 1 (the state before
+    /// line 0).
+    #[must_use]
+    pub fn snapshot_count(&self) -> usize {
+        self.snapshots.len().max(1)
+    }
+
+    /// The state of `line` of `program`, or `None` past its last line.
+    pub fn state_at(&mut self, program: &Program, line: usize) -> Option<State> {
+        if line >= program.line_count() {
+            return None;
+        }
+        let stride = self.stride.get();
+        if self.snapshots.is_empty() {
+            self.snapshots.push(State::initial(program.dialect()));
+        }
+        let k = (line / stride).min(self.snapshots.len() - 1);
+        let mut state = self.snapshots.get(k)?.clone();
+        let words = Words::of(program.dialect());
+        let mut next = k * stride;
+        for current in program.lines_in(next..line + 1) {
+            state.apply(current, &words);
+            next += 1;
+            // Only snapshots the walk goes past, before a line it applies.
+            if next <= line && next % stride == 0 && next / stride == self.snapshots.len() {
+                self.snapshots.push(state.clone());
+            }
+        }
+        Some(state)
+    }
+
+    /// Forgets what an edit of the program changed (M-3.3).
+    pub fn update(&mut self, change: &Change) {
+        self.invalidate(change.old_lines().start);
+    }
+
+    /// Forgets the snapshots that depend on `line` or a later line: those after
+    /// `line`.
+    pub fn invalidate(&mut self, line: usize) {
+        self.snapshots.truncate(line / self.stride + 1);
+    }
+}
+
+impl Default for StateIndex {
+    fn default() -> Self {
+        Self::new()
+    }
 }

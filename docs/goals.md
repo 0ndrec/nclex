@@ -47,10 +47,11 @@ profiles nctab ships (`fanuc-mill`, `fanuc-turn`, `haas-mill`, `siemens-iso`,
 
 ## G5 — Agreement with the reference
 
-On the shared corpus and on generated lines, nclex produces the same tokens, token
-kinds, line kinds, block numbers and diagnostic codes as the nctab Python reference
-tokeniser, except where the [lexical specification](spec/lexical.md) records a
-deliberate difference.
+On the shared corpus and on generated programs, nclex produces the same tokens,
+token kinds, line kinds, block numbers, diagnostic codes, query results and modal
+states as the nctab Python reference, except for the differences listed in
+[compatibility with nctab](compatibility.md), each of which a specification rule
+records.
 
 - **Check:** a differential test job in CI that runs both implementations over the
   corpus and over generated input.

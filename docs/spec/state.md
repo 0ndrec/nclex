@@ -1,9 +1,9 @@
 # Modal state specification
 
-Status: sections 1–2 and 3.1, 3.4 are **normative** (feature `sim` for 2–3);
-the index (M-3.2, M-3.3) and geometry (section 4) are a **draft for M3**. The
-reference is nctab 0.2.1 (`core/state.py`, `geom/arc.py`, `ops/path.py`); every
-difference from it is listed in section 5.
+Status: sections 1–3 are **normative** (feature `sim` for 2–3); geometry
+(section 4) is a **draft for M3**. The reference is nctab 0.2.1
+(`core/state.py`, `geom/arc.py`, `ops/path.py`); every difference from it is
+listed in section 5 and in [compatibility with nctab](../compatibility.md).
 
 The modal state answers, for any line of a program, "what is the control doing
 here": which motion mode is active, in which plane, absolute or incremental,
@@ -106,14 +106,17 @@ in incremental mode is exact.
 in order by applying M-2.3 line by line. A walk over lines `a..b` starts from the
 state of line `a − 1`, which is computed first.
 
-**M-3.2 Index.** A state index keeps the state before every `stride`-th line
-(default 256). The state of line `i` is computed from the nearest snapshot at or
-before `i` by applying at most `stride` lines.
+**M-3.2 Index.** A state index keeps snapshots: the state before line `k ×
+stride` for `k = 0, 1, …` (stride 256 unless chosen otherwise, at least 1).
+Snapshots are taken lazily, as walks pass them. The state of line `i` is computed
+from the nearest snapshot at or before `i` by applying at most `stride` lines;
+past the last line there is no state.
 
-**M-3.3 Edits.** After an edit of a program, the index forgets the snapshots at
-or after the first changed line, and only those. A state asked for afterwards is
-the same as one computed by a fresh walk (checked by a property test over random
-edits).
+**M-3.3 Edits.** The snapshot before line `s` depends only on lines `0..s`. After
+an edit whose first changed line is `c`, the index forgets the snapshots with
+`s > c`, and only those. A state asked for afterwards is the same as one computed
+by a fresh walk (checked by a property test over random edits). The index is
+used with one program; it does not see edits it is not told about.
 
 **M-3.4 Cost.** A walk allocates nothing per line; a state is a fixed-size value.
 

@@ -7,7 +7,8 @@ changes this document first, in the same pull request as the failing test.
 
 The behaviour matches the tokeniser of [nctab](https://github.com/0ndrec/nctab)
 (`nctab.core.parse._tokenize_slow`), which is the reference for differential tests,
-except where a rule is marked **Deviation**.
+except where a rule is marked **Deviation**. Every deviation is also listed in
+[compatibility with nctab](../compatibility.md).
 
 ## 1. Programs and lines
 

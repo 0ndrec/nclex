@@ -26,6 +26,9 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   offsets, feed, speed, spindle, coolant, and the start and end position of each
   axis), walked with `states` and `states_in` without allocating per line.
   Checked line by line against nctab's state walk.
+- `state::StateIndex`: the state of any line from the nearest snapshot (every
+  256 lines by default), kept valid across edits by forgetting only the
+  snapshots below the first changed line.
 - `Decimal::checked_add`.
 
 ### Changed
@@ -33,6 +36,11 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 - The message of `DialectErrorKind::InvalidAddress` no longer says
   "block-number address", as the error now covers every address a dialect
   names.
+
+### Documentation
+
+- `docs/compatibility.md`: what the differential test compares with nctab, and
+  every difference from it, each with a stable identifier.
 
 ## [0.2.1] - 2026-12-05
 

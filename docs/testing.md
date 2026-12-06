@@ -29,7 +29,7 @@ reproduces the bug.
 | Doc | `///` examples on public items | The documented API works as shown |
 | Property | `tests/prop_*.rs` (proptest) | Invariants over generated input: losslessness (G1), totality (G2), value round-trip (G3) |
 | Snapshot | `tests/corpus.rs` + `tests/snapshots/*.tokens` | Token dumps of every corpus program stay as reviewed |
-| Differential | `tests/differential/` + CI job | Same tokens, diagnostics, line facts, decodings, query results and modal states as the nctab reference (G5) |
+| Differential | `tests/differential/` + CI job | Same tokens, diagnostics, line facts, decodings, query results and modal states as the nctab reference (G5); differences in [compatibility](compatibility.md) |
 | Fuzz | `fuzz/` (cargo-fuzz) | `lex`: no panics and losslessness on arbitrary bytes; `program`: any sequence of edits leaves the program a fresh build would give |
 | Benchmark | `benches/` (criterion) | Throughput and memory targets (G6); not pass/fail in CI, reported in PRs |
 
