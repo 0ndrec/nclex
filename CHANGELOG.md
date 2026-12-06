@@ -21,6 +21,12 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   `tool_word`, `radius_comp`, `length_comp`, `feed`, `spindle` and
   `arc_center_absolute` keys.
 - `DialectErrorKind::InvalidCodeAddress`.
+- Feature `sim` and module `state`: the modal state of every line of a program
+  (motion mode, plane, distance mode, compensation, units, feed mode, tool and
+  offsets, feed, speed, spindle, coolant, and the start and end position of each
+  axis), walked with `states` and `states_in` without allocating per line.
+  Checked line by line against nctab's state walk.
+- `Decimal::checked_add`.
 
 ### Changed
 

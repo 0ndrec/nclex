@@ -325,3 +325,140 @@ fn queries_agree_with_the_reference() {
     assert!(programs > 450, "only {programs} programs");
     assert!(matches > 700, "only {matches} matches");
 }
+
+/// A reference decimal, written as nclex writes the same value; one with
+/// more digits than nclex holds is unknown in nclex (M-5.1).
+#[cfg(feature = "sim")]
+fn canonical(json: &Json) -> Json {
+    use serde_json::json;
+
+    json.as_str()
+        .and_then(|text| text.parse::<Decimal>().ok())
+        .map_or(Json::Null, |value| json!(value.to_string()))
+}
+
+/// A reference tool or offset number; one with more digits than a decimal
+/// holds is unknown in nclex (M-5.1).
+#[cfg(feature = "sim")]
+fn integer(json: &Json) -> Json {
+    use serde_json::json;
+
+    json.as_i64()
+        .filter(|n| n.unsigned_abs() < 1_000_000_000_000_000_000)
+        .map_or(Json::Null, |n| json!(n))
+}
+
+/// An nclex state in the reference's form.
+#[cfg(feature = "sim")]
+fn ours(state: &nclex::state::State, dialect: &Dialect) -> Json {
+    use nclex::modal::{Compensation, Distance, FeedMode, Motion, Plane, Spindle, Units};
+    use serde_json::json;
+
+    let decimal = |value: Option<Decimal>| value.map(|v| v.to_string());
+    let motion = state.motion().map(|motion| match motion {
+        Motion::Rapid => 0,
+        Motion::Linear => 1,
+        Motion::ArcClockwise => 2,
+        Motion::ArcCounterClockwise => 3,
+        Motion::Cycle(code) => code,
+        // A motion mode added later has no reference code yet.
+        _ => u16::MAX,
+    });
+    let positions: serde_json::Map<_, _> = dialect
+        .axes()
+        .filter(|&axis| state.start(axis).is_some() || state.position(axis).is_some())
+        .map(|axis| {
+            let pair = json!([decimal(state.start(axis)), decimal(state.position(axis))]);
+            (axis.to_string(), pair)
+        })
+        .collect();
+    json!([
+        motion,
+        match state.plane() {
+            Plane::XY => "XY",
+            Plane::ZX => "ZX",
+            Plane::YZ => "YZ",
+        },
+        state.distance() == Distance::Absolute,
+        match state.compensation() {
+            Compensation::Off => 40,
+            Compensation::Left => 41,
+            Compensation::Right => 42,
+        },
+        state.units().map(|units| match units {
+            Units::Millimetre => "mm",
+            Units::Inch => "inch",
+        }),
+        match state.feed_mode() {
+            FeedMode::PerMinute => 94,
+            FeedMode::PerRevolution => 95,
+        },
+        state.tool(),
+        state.radius_offset(),
+        state.length_offset(),
+        decimal(state.feed()),
+        decimal(state.speed()),
+        match state.spindle() {
+            Spindle::Clockwise => "cw",
+            Spindle::CounterClockwise => "ccw",
+            Spindle::Stopped => "off",
+        },
+        state.coolant(),
+        state.moves(),
+        positions,
+    ])
+}
+
+/// The modal state of every line agrees with the reference's state walk (state
+/// specification, sections 2 and 3).
+#[cfg(feature = "sim")]
+#[test]
+fn states_agree_with_the_reference() {
+    use nclex::program::Program;
+    use nclex::state::states;
+    use serde_json::json;
+
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/differential/states.jsonl"
+    );
+    let reference = std::fs::read_to_string(path).unwrap();
+    let (mut programs, mut moves) = (0, 0);
+    for record in reference
+        .lines()
+        .map(|line| serde_json::from_str::<Json>(line).unwrap())
+    {
+        let dialect = Dialect::built_in(record["dialect"].as_str().unwrap()).unwrap();
+        let text = record["text"].as_str().unwrap();
+        let program = Program::new(text, dialect.clone()).unwrap();
+        let expected = record["states"].as_array().unwrap();
+        let walked: Vec<_> = states(&program).collect();
+        assert_eq!(walked.len(), expected.len(), "lines of {text:?}");
+        for ((line, state), reference) in walked.iter().zip(expected) {
+            let mut reference = reference.clone();
+            for i in [6, 7, 8] {
+                reference[i] = integer(&reference[i]);
+            }
+            for i in [9, 10] {
+                reference[i] = canonical(&reference[i]);
+            }
+            if let Some(positions) = reference[14].as_object_mut() {
+                for pair in positions.values_mut() {
+                    *pair = json!([canonical(&pair[0]), canonical(&pair[1])]);
+                }
+                positions.retain(|_, pair| pair != &json!([null, null]));
+            }
+            assert_eq!(
+                ours(state, &dialect),
+                reference,
+                "line {} {:?} of {text:?}",
+                line.index(),
+                line.content()
+            );
+            moves += usize::from(state.moves());
+        }
+        programs += 1;
+    }
+    assert!(programs > 700, "{programs} programs");
+    assert!(moves > 2000, "{moves} motion lines");
+}

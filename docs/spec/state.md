@@ -1,7 +1,7 @@
 # Modal state specification
 
-Status: section 1 is **normative**; sections 2–4 are a **draft for M3**
-(feature `sim`) and become normative with the state walk (2–3) and geometry (4). The
+Status: sections 1–2 and 3.1, 3.4 are **normative** (feature `sim` for 2–3);
+the index (M-3.2, M-3.3) and geometry (section 4) are a **draft for M3**. The
 reference is nctab 0.2.1 (`core/state.py`, `geom/arc.py`, `ops/path.py`); every
 difference from it is listed in section 5.
 
@@ -165,8 +165,9 @@ See [geometry libraries](../research/geometry-libraries.md) for the choice.
 ## 5. Differences from nctab
 
 **M-5.1 Range.** nctab's decimals are unbounded; nclex's hold 18 digits (G3). A
-position whose incremental sum does not fit becomes unknown, and tool and offset
-numbers are 64-bit integers.
+word whose number has more digits is out of range (L-5.2): as a G or M code it
+has no effect, and as a tool, offset, feed, speed or axis value it makes that
+value unknown. A position whose incremental sum does not fit becomes unknown.
 
 **M-5.2 Planes.** nctab accepts any two-letter plane in a profile; nclex accepts
 `XY`, `ZX` and `YZ`, the only planes whose arc centre words are defined, and
@@ -176,3 +177,7 @@ refuses other values when loading a dialect.
 floats; nclex computes everything but the sweep exactly. The results agree after
 rounding except within one float ulp of a rounding boundary; any case found by the
 differential test is listed here.
+
+**M-5.4 Block numbers.** nctab leaves out words with the address `N`; nclex
+leaves out words with the dialect's block-number address, which is `N` in every
+built-in dialect.
