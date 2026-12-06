@@ -73,6 +73,20 @@ Whole programs in one buffer, queried without per-line objects.
 - [ ] `Rule` trait; rules see the program once, in order, and may stop early
 - [ ] The fourteen rules nctab ships, with the same codes and messages
 - [ ] Diagnostics serialisable with `serde`
+- [ ] Block rules beyond nctab's: two G codes of one modal group in a block,
+      two G codes that both take axis words, words a code does not accept (an
+      `R` without an arc or a cycle), an arc without a plane axis
+- [ ] Arc rules: an `I J K` arc whose radius at the end differs from the
+      radius at the start by more than an absolute and a relative tolerance (a
+      spiral the control may refuse), a zero-radius arc, an `R` arc beyond the
+      arc tolerance; today path lengths take the start radius and say nothing
+
+Geometry that path lengths get wrong today:
+
+- [ ] Arcs of several turns: `G2`/`G3` with a turn count (`P` on LinuxCNC)
+      add that many full circles. The address is dialect data, off in the
+      built-in dialects so that they keep agreeing with nctab; without it a
+      helix for thread milling is measured as one turn
 
 Units, which rules and path lengths both need. A program's units stay its own
 (`G20`/`G21`, already in the state); a dialect does not fix them, it only says
@@ -82,9 +96,31 @@ what the control assumes before them:
       before the first `G20`/`G21`, unknown today
 - [ ] Arc tolerance per unit system (`arc_tolerance = { mm = "0.002", inch =
       "0.0001" }`), chosen by the units of the line; in 0.3 it is one value in
-      program units, so 0.002 is coarser in an inch program
+      program units, so 0.002 is coarser in an inch program. LinuxCNC, for
+      comparison, accepts 0.00005 in or 0.00127 mm for `R` and about 0.028 mm
+      (configurable) for the radius difference of `I J K` arcs
 - [ ] Path totals in units the caller chooses, so a program that switches
       between `G20` and `G21` adds up correctly; rotary axes stay out of lengths
+
+## Machine model (`sim`) — after M4, before 1.0
+
+Ideas from LinuxCNC's interpreter (`src/emc/rs274ngc`), whose behaviour is a
+useful reference. LinuxCNC is GPL-2.0: nclex takes no code from it, only
+behaviour, written again from nclex's own specification and tests.
+
+- [ ] Canned cycles measured: `G73`, `G81`–`G89` expanded into their moves
+      (initial and `R` plane, `G98`/`G99` retract, peck depth `Q`) instead of
+      *cycle*
+- [ ] Work offsets: `G54`–`G59.3`, `G92` and `G53`, so that a move between two
+      coordinate systems is measured in machine coordinates; today positions
+      are program coordinates
+- [ ] Move geometry for viewers: each segment with its start, end, centre,
+      plane and turns, not only its length, so that nctab and other tools can
+      draw the path from one walk
+- [ ] Cycle time: feed and rapid limits, acceleration per axis and a
+      look-ahead over trapezoid profiles, as dialect data; a time per line that
+      sums to the program's, clearly an estimate (overrides and dwell waits
+      left out)
 
 ## M5 — Edit (`edit` feature) → 0.5.0
 
