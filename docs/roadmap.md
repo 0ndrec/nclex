@@ -66,7 +66,7 @@ Whole programs in one buffer, queried without per-line objects.
 - [x] States and path lengths checked line by line against nctab; differences
       recorded in [compatibility](compatibility.md)
 - [x] Fuzz target for the state walk and path geometry
-- [ ] 0.3.0 published on crates.io by the release workflow
+- [x] 0.3.0 published on crates.io by the release workflow
 
 ## M4 — Lint (`lint` feature) → 0.4.0
 
