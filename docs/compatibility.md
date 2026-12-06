@@ -22,7 +22,7 @@ is never silent: it is either listed here or a bug.
 | Decoding files | `text::decode` | file loader | `decoding.jsonl` | edge cases of every encoding |
 | Search and navigation | `query` | `ops.find`, editor tool, mode and block stops | `queries.jsonl` | corpus + 450 generated programs, 3 dialects |
 | Modal state of every line | `state` (`sim`) | `core.state.iter_states` | `states.jsonl` | corpus + 750 generated programs, 5 dialects |
-| Path length of every motion line, and totals | `path` (`sim`) | `ops.path.PathMeter` | `paths.jsonl` | corpus + generated arc programs, 5 dialects |
+| Path length of every motion line, and totals | `path` (`sim`) | `ops.path.PathMeter` | `paths.jsonl` | corpus + 1000 generated programs rich in arcs (`I J K` and `R`, three planes, helical, incremental), 5 dialects, 0–6 decimals |
 | Dialects | `Dialect`, TOML files | machine profiles | `tests/data/nctab-profiles/` | the five built-in profiles |
 
 Not compared yet, because nclex does not have it yet: lint rules (M4),

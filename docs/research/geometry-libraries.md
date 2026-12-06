@@ -64,11 +64,12 @@ or viewers rather than libraries for analysis.
 
 1. **Exact integer arithmetic for lengths.** Positions and `IJK` centres are
    `Decimal` sums. Square roots (straight lengths, the radius, helical
-   lengths) are computed on scaled `u128` with `isqrt` and rounded to the
+   lengths) are computed with `u128::isqrt` on sums of squares held in 256
+   bits (any two 18-digit decimals, at any scales), and rounded to the
    requested digits, ties away from zero (as nctab's `ROUND_HALF_UP`). Because
    `⌊√⌊x⌋⌋ = ⌊√x⌋`, flooring divisions before the square root keeps the result
-   exact. A value that does not fit is reported as not measurable rather than
-   computed approximately.
+   exact. A result that does not fit a decimal is reported as not measurable
+   rather than computed approximately.
 2. **nctab's `f64` steps, reproduced, for the `R` centre and the sweep.** An
    exact `R` centre needs √ of a product of three 18-digit values, beyond 128
    bits, and would still differ from nctab whenever its float result lands on

@@ -178,8 +178,8 @@ dialect says centres are absolute. A sum that does not fit is *range*.
 **M-4.7 Arc length.** With the centre `(cu, cv)`:
 
 1. The radius is `√((su − cu)² + (sv − cv)²)`, computed exactly; it enters the
-   next steps as the `f64` nearest to its value to at least 18 significant
-   digits.
+   next steps as the `f64` nearest to its first 28 or more significant digits
+   (nctab rounds it to 28).
 2. `a₀ = atan2(sv − cv, su − cu)` and `a₁ = atan2(ev − cv, eu − cu)`, where the
    differences are exact and enter as the nearest `f64`, and `atan2` is that of
    the `libm` crate.
