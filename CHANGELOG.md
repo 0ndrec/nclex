@@ -30,8 +30,18 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   256 lines by default), kept valid across edits by forgetting only the
   snapshots below the first changed line.
 - `Decimal::checked_add`.
+- Module `path` (feature `sim`): the length of every motion line (`measure`,
+  `segments`) and of a program's path (`path_lengths`, `PathLengths`), rapid,
+  linear and arc (helical included) apart, with the reason a line could not be
+  measured (`Reason`). Square roots are exact; arc centres from `R` and sweeps
+  repeat nctab's float steps with `libm`'s `atan2`, so results are the same on
+  every platform. Checked line by line against nctab's `PathMeter`.
+- Dependency `libm` (MIT, pure Rust), only with the `sim` feature.
 
 ### Changed
+
+- `Decimal::to_f64` converts without formatting when the mantissa and the power
+  of ten are exact in `f64` (the result is unchanged: correctly rounded).
 
 - The message of `DialectErrorKind::InvalidAddress` no longer says
   "block-number address", as the error now covers every address a dialect
@@ -41,6 +51,8 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 
 - `docs/compatibility.md`: what the differential test compares with nctab, and
   every difference from it, each with a stable identifier.
+- State specification section 4 (geometry) is normative; the geometry research
+  note records why the `R` centre and the sweep follow nctab's float steps.
 
 ## [0.2.1] - 2026-12-05
 

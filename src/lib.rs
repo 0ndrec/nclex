@@ -42,6 +42,7 @@
 //!   blocks in a program.
 //! - [`stream`]: reading a program line by line from any `BufRead`.
 //! - `state` (feature `sim`): the modal state of a program at every line.
+//! - `path` (feature `sim`): the length of every motion line, and of the path.
 //! - [`number`]: exact fixed-point decimals.
 //! - [`dialect`]: controller dialects.
 //! - [`modal`]: what G and M codes do: motion modes, planes, distance mode and
@@ -62,6 +63,9 @@ pub mod dialect;
 pub mod lex;
 pub mod modal;
 pub mod number;
+#[cfg(feature = "sim")]
+#[cfg_attr(docsrs, doc(cfg(feature = "sim")))]
+pub mod path;
 pub mod program;
 pub mod query;
 #[cfg(feature = "sim")]

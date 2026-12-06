@@ -62,19 +62,24 @@ or viewers rather than libraries for analysis.
 
 ## Decision
 
-1. **Exact integer arithmetic for everything but the sweep angle.** Positions and
-   `IJK` centres are `Decimal` sums. Square roots (straight lengths, radius,
-   the offset of an `R` centre from the chord) are computed on scaled `u128`
-   with `isqrt` and rounded to the requested digits, ties away from zero (as
-   nctab's `ROUND_HALF_UP`). Because `⌊√⌊x⌋⌋ = ⌊√x⌋`, flooring divisions
-   before the square root keeps the result exact. These results are exact up to
-   that rounding, identical on every platform, and need no dependency. A
-   product that can exceed 128 bits uses a 256-bit intermediate (two `u128`
-   halves); a value that does not fit even then is reported as not measurable
+1. **Exact integer arithmetic for lengths.** Positions and `IJK` centres are
+   `Decimal` sums. Square roots (straight lengths, the radius, helical
+   lengths) are computed with `u128::isqrt` on sums of squares held in 256
+   bits (any two 18-digit decimals, at any scales), and rounded to the
+   requested digits, ties away from zero (as nctab's `ROUND_HALF_UP`). Because
+   `⌊√⌊x⌋⌋ = ⌊√x⌋`, flooring divisions before the square root keeps the result
+   exact. A result that does not fit a decimal is reported as not measurable
    rather than computed approximately.
-2. **`libm` for `atan2`,** behind the `sim` feature only, so that the lexer and
-   program store stay dependency-free (G8). Arc length is radius × sweep in f64,
-   then rounded to the requested digits, ties away from zero.
+2. **nctab's `f64` steps, reproduced, for the `R` centre and the sweep.** An
+   exact `R` centre needs √ of a product of three 18-digit values, beyond 128
+   bits, and would still differ from nctab whenever its float result lands on
+   the other side of a rounding boundary. Instead nclex does nctab's float
+   operations in nctab's order: each is a basic IEEE 754 operation, so the
+   result is the same bit for bit, on every platform. `atan2` comes from
+   `libm`, behind the `sim` feature only, so that the lexer and program store
+   stay dependency-free (G8). Rounding from a float goes through its shortest
+   decimal form (Rust's `{:e}` and Python's `repr` give the same digits), on the
+   stack.
 3. **No vector or geometry crate for the modal state.** The types M3 needs (a
    point of up to nine axes, a 2D vector in the active plane) are small, `Copy`,
    and specific to NC. nalgebra is planned only for the rotate, mirror and
@@ -83,14 +88,18 @@ or viewers rather than libraries for analysis.
 
 ## Agreement with nctab
 
-nctab computes the `R` centre and the sweep in Python `float` and rounds with
-`Decimal.quantize(…, ROUND_HALF_UP)`; straight lengths use `Decimal.sqrt` (28
-significant digits).
-After rounding to 3–4 digits both approaches give the same value except when the
-exact result lies within one float ulp of a rounding boundary. The differential
-test compares rounded values; any disagreement it finds is examined and, if
-nclex's exact result is the correct one, recorded in the state specification as
-a deliberate difference.
+The decision above was revised when the geometry was implemented: the first
+plan computed the `R` centre exactly too. Reproducing nctab's float steps makes
+the two agree everywhere except in two narrow cases, recorded in the state
+specification (M-5.3) and in [compatibility](../compatibility.md) (C-13):
+
+- nctab's square roots are `Decimal.sqrt` to 28 significant digits; nclex's are
+  exact. They round differently only when the exact value lies within 28
+  digits of a rounding boundary without reaching it.
+- nctab's `atan2` is the platform C library's, nclex's is `libm`'s; they can
+  differ in the last bit, which matters only within an ulp of a boundary.
+
+The differential test compares every measured line and the totals.
 
 ## Sources
 

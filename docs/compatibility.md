@@ -22,10 +22,11 @@ is never silent: it is either listed here or a bug.
 | Decoding files | `text::decode` | file loader | `decoding.jsonl` | edge cases of every encoding |
 | Search and navigation | `query` | `ops.find`, editor tool, mode and block stops | `queries.jsonl` | corpus + 450 generated programs, 3 dialects |
 | Modal state of every line | `state` (`sim`) | `core.state.iter_states` | `states.jsonl` | corpus + 750 generated programs, 5 dialects |
+| Path length of every motion line, and totals | `path` (`sim`) | `ops.path.PathMeter` | `paths.jsonl` | corpus + 1000 generated programs rich in arcs (`I J K` and `R`, three planes, helical, incremental), 5 dialects, 0–6 decimals |
 | Dialects | `Dialect`, TOML files | machine profiles | `tests/data/nctab-profiles/` | the five built-in profiles |
 
-Not compared yet, because nclex does not have it yet: arc geometry and path
-lengths (M3), lint rules (M4), transforms (M5), NC-aware diff (M6).
+Not compared yet, because nclex does not have it yet: lint rules (M4),
+transforms (M5), NC-aware diff (M6).
 
 ## How a difference is recorded
 
@@ -57,12 +58,8 @@ the nclex behaviour.
 | C-10 | Planes in a dialect file | Any two letters | `XY`, `ZX`, `YZ`; others are refused | deliberate | [M-5.2](spec/state.md) | Built-in profiles only |
 | C-11 | Block number in the state walk | Leaves out `N` words | Leaves out words with the dialect's block address (`N` in every built-in dialect) | deliberate | [M-5.4](spec/state.md) | Built-in dialects only |
 | C-12 | Distance-mode codes | Switches only on `G90`/`G91`, and only when the profile names exactly those | Switches on whatever codes the dialect maps (built-in: `G90`/`G91`) | deliberate | [M-1.1, M-1.4](spec/state.md) | Built-in dialects only |
-
-Planned, to be confirmed by the geometry step of M3:
-
-| ID | Area | nctab | nclex | Rule |
-|---|---|---|---|---|
-| C-13 | Arc centres from `R` and sweeps | Python floats, then rounded | Exact integer arithmetic; only the sweep in `f64` (`libm`); results equal after rounding except within one float ulp of a rounding boundary | [M-5.3](spec/state.md) |
+| C-13 | Square roots and `atan2` in path lengths | `Decimal.sqrt` to 28 digits; the C library's `atan2` | Exact square roots; `libm`'s `atan2`; every other float step of an arc is nctab's, in the same order | deliberate | [M-5.3](spec/state.md) | None found; every measured line and the totals are compared |
+| C-14 | `R`, `I`, `J`, `K` over 18 digits | Used as written | The arc is not measured (*range*) | limit | [M-5.1](spec/state.md) | Generated numbers have at most 18 digits |
 
 ## Differences of form
 
