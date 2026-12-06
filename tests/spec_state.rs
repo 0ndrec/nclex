@@ -215,6 +215,18 @@ fn m_2_6_incremental_sums_are_exact_or_unknown() {
 }
 
 #[test]
+fn m_2_6_codes_after_the_coordinates_still_apply_to_them() {
+    // Positions are computed after every word of the block (M-2.6).
+    assert_eq!(last("X5\nX1 G91").position('X'), Some(d("6")));
+    assert_eq!(last("G91\nX1 G90").position('X'), Some(d("1")));
+    assert_eq!(last("X5\nX0 G28").position('X'), None);
+    assert_eq!(last("X5\nX0 G28 G90").position('X'), None);
+    let state = last("X5 Y5\nX1 Y2 G91 G28");
+    assert_eq!((state.position('X'), state.position('Y')), (None, None));
+    assert_eq!(state.start('X'), Some(d("5")));
+}
+
+#[test]
 fn m_2_6_repeated_axis_words_apply_in_order() {
     assert_eq!(last("X5 X7").position('X'), Some(d("7")));
     let state = last("X5\nG91 X1 X1");
