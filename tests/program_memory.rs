@@ -3,35 +3,67 @@
 //! layout uses exactly 8 bytes per line, 8 per token and 8 more per word
 //! (P-4.3).
 //!
-//! The only test in this binary, so that no other test allocates meanwhile.
+//! The only test in this binary. Only the test's own thread is counted: the
+//! test harness and the runtime may allocate on other threads meanwhile (seen
+//! on macOS), and those bytes are not the program's.
 #![allow(
     unsafe_code,
     reason = "a counting global allocator needs `unsafe impl`"
 )]
 
 use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
 use std::fmt::Write as _;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicIsize, Ordering};
 
 use nclex::dialect::Dialect;
 use nclex::lex::TokenKind;
 use nclex::program::Program;
 
-/// The system allocator, counting the bytes in use.
+/// The system allocator, counting the bytes in use on the threads that ask
+/// for it.
 struct Counting;
 
-static LIVE: AtomicUsize = AtomicUsize::new(0);
+/// Bytes allocated minus bytes freed by counted threads; signed, since a
+/// counted thread may free what it allocated before it was counted.
+static LIVE: AtomicIsize = AtomicIsize::new(0);
+
+thread_local! {
+    /// Whether this thread's allocations are counted. A `const` `Cell` of a
+    /// `bool` needs no allocation and no destructor, so the allocator can read
+    /// it at any time.
+    static COUNTED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether the current thread is counted; false while its locals are torn down.
+fn counted() -> bool {
+    COUNTED.try_with(Cell::get).unwrap_or(false)
+}
+
+/// The bytes in use, as counted so far.
+fn live() -> isize {
+    LIVE.load(Ordering::Relaxed)
+}
+
+/// A layout's size, as a signed count.
+fn size(layout: Layout) -> isize {
+    isize::try_from(layout.size()).unwrap_or(isize::MAX)
+}
 
 // SAFETY: every call is forwarded unchanged to the system allocator.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        LIVE.fetch_add(layout.size(), Ordering::Relaxed);
+        if counted() {
+            LIVE.fetch_add(size(layout), Ordering::Relaxed);
+        }
         // SAFETY: the caller upholds `GlobalAlloc::alloc`'s contract.
         unsafe { System.alloc(layout) }
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        LIVE.fetch_sub(layout.size(), Ordering::Relaxed);
+        if counted() {
+            LIVE.fetch_sub(size(layout), Ordering::Relaxed);
+        }
         // SAFETY: the caller upholds `GlobalAlloc::dealloc`'s contract.
         unsafe { System.dealloc(ptr, layout) }
     }
@@ -64,14 +96,16 @@ fn program_text() -> String {
 
 #[test]
 fn a_program_fits_the_memory_budget() {
+    COUNTED.with(|counted| counted.set(true));
+    let used_since = |before: isize| usize::try_from(live() - before).unwrap();
     let dialect = Dialect::fanuc_mill();
-    let before = LIVE.load(Ordering::Relaxed);
+    let before = live();
 
     let source = program_text();
     let len = source.len();
     let program = Program::new(source, dialect).unwrap();
 
-    let used = LIVE.load(Ordering::Relaxed) - before;
+    let used = used_since(before);
     let (lines, tokens) = (program.line_count(), program.token_count());
     assert!(tokens > 150_000, "{tokens}");
     let budget = len + 8 * lines + 24 * tokens + 1024;
@@ -99,7 +133,7 @@ fn a_program_fits_the_memory_budget() {
         .unwrap();
     program.replace_lines(5000..5100, "").unwrap();
     program.shrink_to_fit();
-    let used = LIVE.load(Ordering::Relaxed) - before;
+    let used = used_since(before);
     let (len, lines, tokens) = (
         program.source().len(),
         program.line_count(),
