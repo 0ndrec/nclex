@@ -123,3 +123,15 @@ fn converts_to_integers_and_floats() {
     assert!((d("10.5").to_f64() - 10.5).abs() < f64::EPSILON);
     assert!((d("-.25").to_f64() + 0.25).abs() < f64::EPSILON);
 }
+
+#[test]
+fn checked_add_is_exact_and_keeps_the_larger_scale() {
+    let sum = |a: &str, b: &str| d(a).checked_add(d(b)).map(|v| v.to_string());
+    assert_eq!(sum("1.5", "0.25").as_deref(), Some("1.75"));
+    assert_eq!(sum("1.50", "-1.5").as_deref(), Some("0.00"));
+    assert_eq!(sum("-2", "0.001").as_deref(), Some("-1.999"));
+    assert_eq!(sum("999999999999999999", "0").as_deref(), Some("999999999999999999"));
+    assert_eq!(sum("999999999999999999", "1"), None);
+    assert_eq!(sum("99999999999999999.9", "0.01"), None);
+    assert_eq!(sum("-999999999999999999", "-1"), None);
+}
