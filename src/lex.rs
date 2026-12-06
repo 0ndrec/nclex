@@ -20,6 +20,8 @@ use crate::number::Decimal;
 
 mod facts;
 
+#[cfg(feature = "sim")]
+pub(crate) use facts::line_kind;
 pub use facts::{BlockSkip, LineFacts, LineKind};
 
 /// Splits one line's content (without its terminator) into tokens.

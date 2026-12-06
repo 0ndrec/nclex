@@ -35,7 +35,7 @@ use core::fmt;
 use core::iter::FusedIterator;
 
 use crate::dialect::Dialect;
-use crate::lex::{TokenKind, Value};
+use crate::lex::Value;
 use crate::modal::Motion;
 use crate::number::{Decimal, MAX_DIGITS, StackText, exact_f64};
 use crate::program::{Line, Program};
@@ -351,10 +351,8 @@ struct CentreWords<'a> {
 impl<'a> CentreWords<'a> {
     fn of(line: Line<'a>) -> Self {
         let mut words = Self::default();
-        for token in line.tokens() {
-            let TokenKind::Word { address, value } = token.kind() else {
-                continue;
-            };
+        let mut tokens = line.tokens();
+        while let Some((address, value)) = tokens.next_word_value() {
             let slot = match address {
                 'R' => &mut words.radius,
                 'I' => &mut words.centre[0],
@@ -471,7 +469,12 @@ fn hypot(pairs: impl Iterator<Item = (Decimal, Decimal)> + Clone, digits: u8) ->
     // ⌊√N⌋ with N = S · 10^(2(digits + 1) − 2·scale) is the length with one
     // more decimal, truncated; ⌊√⌊x⌋⌋ = ⌊√x⌋, so flooring N loses nothing.
     let shift = 2 * (i32::from(digits) + 1) - 2 * i32::from(squares.scale);
-    let n = squares.sum.shifted(shift)?.to_u128()?;
+    let n = match squares.sum.to_u128() {
+        // Most sums fit 128 bits; then so must N, or the length does not fit.
+        Some(sum) if shift >= 0 => sum.checked_mul(10_u128.checked_pow(shift.unsigned_abs())?)?,
+        Some(sum) => sum / 10_u128.checked_pow(shift.unsigned_abs())?,
+        None => squares.sum.shifted(shift)?.to_u128()?,
+    };
     let rounded = (n.isqrt() + 5) / 10;
     Decimal::new(i64::try_from(rounded).ok()?, digits)
 }
@@ -490,12 +493,28 @@ fn sum_of_squares(pairs: impl Iterator<Item = (Decimal, Decimal)> + Clone) -> Op
         .max()
         .unwrap_or(0);
     let mut sum = Wide::ZERO;
+    let mut small = Some(0_u128);
     for (a, b) in pairs {
         // Each value is below 10^18 at a scale of at most 18: the difference is
         // below 2 × 10^36 < 2^121, and three squares stay below 2^244.
         let difference = widen(b, scale) - widen(a, scale);
         let magnitude = difference.unsigned_abs();
+        // While the sum fits 128 bits it is kept there, which is faster.
+        if let Some(total) = small {
+            let next = magnitude
+                .checked_mul(magnitude)
+                .and_then(|square| total.checked_add(square));
+            if next.is_some() {
+                small = next;
+                continue;
+            }
+            sum = Wide::from_u128(total);
+            small = None;
+        }
         sum = sum.add(Wide::product(magnitude, magnitude))?;
+    }
+    if let Some(total) = small {
+        sum = Wide::from_u128(total);
     }
     Some(Squares { sum, scale })
 }
@@ -699,6 +718,11 @@ const fn low(value: u128) -> u64 {
 
 impl Wide {
     const ZERO: Self = Self([0; 4]);
+
+    /// `value`.
+    const fn from_u128(value: u128) -> Self {
+        Self([low(value), low(value >> 64), 0, 0])
+    }
 
     /// `a × b`.
     fn product(a: u128, b: u128) -> Self {

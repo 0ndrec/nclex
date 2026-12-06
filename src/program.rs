@@ -42,6 +42,8 @@ use core::ops::Range;
 
 use crate::dialect::Dialect;
 use crate::lex::{DiagnosticCode, LineFacts, Token, TokenKind, Value, tokens};
+#[cfg(feature = "sim")]
+use crate::lex::{LineKind, line_kind};
 use crate::number::Decimal;
 use crate::text;
 
@@ -436,6 +438,13 @@ impl<'p> Line<'p> {
         LineFacts::of(self.tokens(), self.program.dialect())
     }
 
+    /// The line's kind (L-6.3) alone, read from the packed tokens: the same as
+    /// `facts().kind()`, without decoding token texts.
+    #[cfg(all(test, feature = "sim"))]
+    pub(crate) fn kind(&self) -> LineKind {
+        self.tokens().kind(self.program.dialect())
+    }
+
     /// Whether the line is blank (L-6.3: nothing but spaces), read from the
     /// packed kinds alone.
     #[inline]
@@ -630,6 +639,55 @@ impl<'p> LineTokens<'p> {
             .map(|(end, kind)| (end, kind == Meta::COMMENT))
     }
 
+    /// The next token's kind, read from its packed slots; its text is sliced
+    /// only for an expression or a number out of range, whose value it is.
+    #[cfg(feature = "sim")]
+    #[inline]
+    pub(crate) fn next_kind(&mut self) -> Option<TokenKind<'p>> {
+        let (record, rest) = self.slots.split_first()?;
+        let [start, meta] = record.0;
+        let meta = Meta(meta);
+        let (value, rest) = match rest.split_first() {
+            Some((value, after)) if meta.has_value() => (value.as_value(), after),
+            _ => (0, rest),
+        };
+        self.slots = rest;
+        let text = if meta.has_text_value() {
+            let end = rest
+                .first()
+                .map_or(self.content.len(), |next| widen(next.0[0]));
+            self.content.get(widen(start)..end).unwrap_or_default()
+        } else {
+            ""
+        };
+        Some(meta.kind(text, value))
+    }
+
+    /// The line's kind (L-6.3), from the tokens not yet read: all of them on a
+    /// fresh iterator.
+    #[cfg(feature = "sim")]
+    #[inline]
+    pub(crate) fn kind(mut self, dialect: &Dialect) -> LineKind {
+        line_kind(core::iter::from_fn(|| self.next_kind()), dialect)
+    }
+
+    /// The next word's address and value, stepping over other tokens without
+    /// decoding them.
+    #[cfg(feature = "sim")]
+    #[inline]
+    pub(crate) fn next_word_value(&mut self) -> Option<(char, Value<'p>)> {
+        loop {
+            let (record, rest) = self.slots.split_first()?;
+            if Meta(record.0[1]).has_value() {
+                if let Some(TokenKind::Word { address, value }) = self.next_kind() {
+                    return Some((address, value));
+                }
+            } else {
+                self.slots = rest;
+            }
+        }
+    }
+
     /// The next word with `address` (in upper case), decoding no other token.
     #[inline]
     pub(crate) fn next_word(&mut self, address: u8) -> Option<Token<'p>> {
@@ -748,6 +806,13 @@ impl Meta {
     /// Whether the token is a word, followed by a value slot.
     const fn has_value(self) -> bool {
         self.0 & 0xff >= Self::NUMBER as u32
+    }
+
+    /// Whether the value of the word is a piece of its text: an expression or
+    /// a number out of range.
+    #[cfg(feature = "sim")]
+    const fn has_text_value(self) -> bool {
+        matches!(self.kind_byte(), Self::EXPRESSION | Self::OUT_OF_RANGE)
     }
 
     /// The kind byte: one of the constants above.

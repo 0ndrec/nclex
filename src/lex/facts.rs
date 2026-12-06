@@ -99,38 +99,22 @@ impl LineFacts {
         let mut block_number = None;
         let mut skip = None;
         for token in tokens {
-            match token.kind() {
-                TokenKind::Space => continue,
+            let kind = token.kind();
+            match kind {
                 TokenKind::Word { address, value } if address == block_address => {
                     if !seen.block_word {
                         seen.block_word = true;
                         block_number = integer(value);
                     }
                 }
-                TokenKind::Word { address, value } => {
-                    seen.word = true;
-                    seen.only_o &= address == 'O';
-                    if dialect.is_axis(address) {
-                        seen.motion = true;
-                    } else if address == 'G' {
-                        seen.g = true;
-                        seen.motion |= integer(value).is_some_and(|g| (0..=3).contains(&g));
-                    } else if address == 'M' {
-                        seen.m = true;
-                    }
+                TokenKind::Skip if skip.is_none() => {
+                    skip = Some(BlockSkip {
+                        level: skip_level(token.text()),
+                    });
                 }
-                TokenKind::Comment => seen.comment = true,
-                TokenKind::Skip => {
-                    if skip.is_none() {
-                        skip = Some(BlockSkip {
-                            level: skip_level(token.text()),
-                        });
-                    }
-                }
-                TokenKind::Delimiter => seen.delimiter = true,
-                _ => seen.other = true,
+                _ => {}
             }
-            seen.anything = true;
+            seen.see(kind, block_address, dialect);
         }
         Self {
             kind: seen.kind(),
@@ -163,6 +147,20 @@ impl LineFacts {
     pub const fn is_skipped(self) -> bool {
         self.skip.is_some()
     }
+}
+
+/// The kind of the line whose tokens have these kinds (L-6.3), in one pass.
+#[cfg(feature = "sim")]
+pub(crate) fn line_kind<'a>(
+    kinds: impl IntoIterator<Item = TokenKind<'a>>,
+    dialect: &Dialect,
+) -> LineKind {
+    let block_address = dialect.block_address();
+    let mut seen = Seen::default();
+    for kind in kinds {
+        seen.see(kind, block_address, dialect);
+    }
+    seen.kind()
 }
 
 /// What one pass over a line's tokens has seen (L-6.3).
@@ -212,6 +210,32 @@ impl Default for Seen {
 }
 
 impl Seen {
+    /// Notes one token of the line.
+    #[inline]
+    fn see(&mut self, kind: TokenKind<'_>, block_address: char, dialect: &Dialect) {
+        match kind {
+            TokenKind::Space => return,
+            TokenKind::Word { address, .. } if address == block_address => {}
+            TokenKind::Word { address, value } => {
+                self.word = true;
+                self.only_o &= address == 'O';
+                if dialect.is_axis(address) {
+                    self.motion = true;
+                } else if address == 'G' {
+                    self.g = true;
+                    self.motion |= integer(value).is_some_and(|g| (0..=3).contains(&g));
+                } else if address == 'M' {
+                    self.m = true;
+                }
+            }
+            TokenKind::Comment => self.comment = true,
+            TokenKind::Skip => {}
+            TokenKind::Delimiter => self.delimiter = true,
+            _ => self.other = true,
+        }
+        self.anything = true;
+    }
+
     /// The kind table of L-6.3: the first row that matches.
     const fn kind(self) -> LineKind {
         if !self.anything {

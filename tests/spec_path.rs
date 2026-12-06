@@ -302,6 +302,13 @@ fn m_4_3_straight_moves_are_exact_at_any_scale() {
     let p = program("G0 X0.000000000000000001 Y0 Z0\nG1 X100000000000000000\n");
     assert_eq!(last_in(&p, 0), linear("100000000000000000"));
     assert_eq!(last_in(&p, 3), Measure::Unmeasured(Reason::Range));
+    // Each square fits 128 bits, their sum does not.
+    let start = "G0 X0.000000000000000001 Y0.000000000000000001 Z0.000000000000000001\n";
+    let p = program(&format!("{start}G1 X15 Y15\nZ15\n"));
+    let lengths: Vec<_> = measures(&p, 3).into_iter().map(|(_, m)| m).collect();
+    assert_eq!(lengths[1..], [linear("21.213"), linear("15")]);
+    let p = program(&format!("{start}G1 X15 Y15 Z15\n"));
+    assert_eq!(last_in(&p, 3), linear("25.981"));
     let p = program("G0 X0.000000000000000002 Y0 Z0\nG1 X0.500000000000000001\n");
     assert_eq!(last_in(&p, 0), linear("0"), "just below the tie");
     let p = program("G0 X0.000000000000000001 Y0 Z0\nG1 X0.500000000000000001\n");

@@ -40,6 +40,12 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 
 ### Changed
 
+- The state walk reads each line's packed tokens directly: one pass for the
+  line's kind and one over its words, without decoding token texts. Walking
+  100k CAM blocks takes about 15 ms instead of 25.7 ms (local benchmark); the
+  previous walk is kept in the tests as the reference it must equal.
+- Path lengths keep sums of squares in 128 bits while they fit, and read the
+  `R I J K` words from packed tokens.
 - `Decimal::to_f64` converts without formatting when the mantissa and the power
   of ten are exact in `f64` (the result is unchanged: correctly rounded).
 
