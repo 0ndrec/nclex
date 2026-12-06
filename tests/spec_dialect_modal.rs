@@ -171,7 +171,10 @@ fn m_1_5_the_arc_tolerance_can_be_set_and_is_never_negative() {
     let error = Dialect::new("shop")
         .with_arc_tolerance(negative)
         .unwrap_err();
-    assert_eq!(error.kind(), DialectErrorKind::InvalidArcTolerance(negative));
+    assert_eq!(
+        error.kind(),
+        DialectErrorKind::InvalidArcTolerance(negative)
+    );
     assert!(error.to_string().contains("arc tolerance"), "{error}");
 }
 

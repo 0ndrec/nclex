@@ -10,6 +10,7 @@ use alloc::borrow::Cow;
 use core::fmt;
 
 use crate::modal::{Compensation, Distance, Effect, FeedMode, Motion, Plane, Spindle, Units};
+use crate::number::Decimal;
 
 #[cfg(feature = "serde")]
 mod file;
@@ -65,6 +66,7 @@ pub struct Dialect {
     effects: Cow<'static, [(u8, u16, Effect)]>,
     addresses: WordAddresses,
     absolute_arc_centres: bool,
+    arc_tolerance: Decimal,
 }
 
 impl Dialect {
@@ -152,6 +154,7 @@ impl Dialect {
             effects: Cow::Borrowed(ISO_EFFECTS),
             addresses: WordAddresses::ISO,
             absolute_arc_centres: false,
+            arc_tolerance: Self::ARC_TOLERANCE,
         }
     }
 
@@ -436,6 +439,43 @@ impl Dialect {
         self.absolute_arc_centres = absolute;
         self
     }
+
+    /// The arc tolerance of the built-in dialects: 0.002, which covers end
+    /// points rounded to 3 decimals.
+    pub const ARC_TOLERANCE: Decimal = Decimal::from_valid_parts(2, 3);
+
+    /// How far the half chord of an arc given by `R` may exceed `|R|`, in
+    /// program units (state specification, M-1.5). Within it the arc is
+    /// measured as a half circle; 0 accepts no excess, as nctab.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    ///
+    /// assert_eq!(Dialect::fanuc_mill().arc_tolerance().to_string(), "0.002");
+    /// let exact = Dialect::fanuc_mill().with_arc_tolerance("0".parse()?)?;
+    /// assert_eq!(exact.arc_tolerance().to_string(), "0");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub const fn arc_tolerance(&self) -> Decimal {
+        self.arc_tolerance
+    }
+
+    /// Sets the arc tolerance (M-1.5).
+    ///
+    /// # Errors
+    ///
+    /// [`InvalidArcTolerance`](DialectErrorKind::InvalidArcTolerance) if it is
+    /// negative.
+    pub fn with_arc_tolerance(mut self, tolerance: Decimal) -> Result<Self, DialectError> {
+        if tolerance.mantissa() < 0 {
+            return Err(DialectError::new(DialectErrorKind::InvalidArcTolerance(
+                tolerance,
+            )));
+        }
+        self.arc_tolerance = tolerance;
+        Ok(self)
+    }
 }
 
 impl Default for Dialect {
@@ -659,6 +699,8 @@ pub enum DialectErrorKind {
     InvalidAxis(char),
     /// Only `G` and `M` codes have effects.
     InvalidCodeAddress(char),
+    /// An arc tolerance is at least 0.
+    InvalidArcTolerance(Decimal),
 }
 
 impl fmt::Display for DialectError {
@@ -676,6 +718,9 @@ impl fmt::Display for DialectError {
             DialectErrorKind::InvalidAxis(c) => write!(f, "{c:?} cannot be an axis address"),
             DialectErrorKind::InvalidCodeAddress(c) => {
                 write!(f, "{c:?} codes have no effects; only G and M codes do")
+            }
+            DialectErrorKind::InvalidArcTolerance(t) => {
+                write!(f, "{t} cannot be an arc tolerance; it must be at least 0")
             }
         }
     }

@@ -224,7 +224,10 @@ fn m_4_5_a_chord_beyond_the_arc_tolerance_has_no_centre() {
         arc("11.002")
     );
     // A tolerance of 0 is nctab's behaviour.
-    assert_eq!(last_with_tolerance("G0 X0 Y0 Z0\nG2 X7.002 R3.5", "0"), none);
+    assert_eq!(
+        last_with_tolerance("G0 X0 Y0 Z0\nG2 X7.002 R3.5", "0"),
+        none
+    );
     assert_eq!(
         last_with_tolerance("G0 X-24.5 Y-50 Z0\nG3 X-17.5 Y-49.992 R-3.5", "0"),
         none
