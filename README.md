@@ -4,6 +4,14 @@
 [![docs.rs](https://img.shields.io/docsrs/nclex)](https://docs.rs/nclex)
 [![CI](https://github.com/0ndrec/nclex/actions/workflows/ci.yml/badge.svg)](https://github.com/0ndrec/nclex/actions/workflows/ci.yml)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
+[![MSRV](https://img.shields.io/crates/msrv/nclex)](https://github.com/0ndrec/nclex/blob/main/Cargo.toml#L5)
+
+[![CodeQL](https://github.com/0ndrec/nclex/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/0ndrec/nclex/actions/workflows/github-code-scanning/codeql)
+[![Fuzz](https://github.com/0ndrec/nclex/actions/workflows/fuzz.yml/badge.svg)](https://github.com/0ndrec/nclex/actions/workflows/fuzz.yml)
+[![dependencies](https://deps.rs/repo/github/0ndrec/nclex/status.svg)](https://deps.rs/repo/github/0ndrec/nclex)
+[![unsafe forbidden](https://img.shields.io/badge/unsafe-forbidden-success.svg)](https://github.com/0ndrec/nclex/blob/main/src/lib.rs#L57)
+[![clippy: pedantic](https://img.shields.io/badge/clippy-pedantic-success.svg)](https://github.com/0ndrec/nclex/blob/main/Cargo.toml#L62-L64)
+[![docs: every public item](https://img.shields.io/badge/docs-every%20public%20item-success.svg)](https://github.com/0ndrec/nclex/blob/main/Cargo.toml#L57)
 
 **A lossless, dialect-aware lexer and toolkit for CNC programs (ISO 6983 / RS-274
 "G-code"), built for tools that must handle programs of millions of lines exactly.**
