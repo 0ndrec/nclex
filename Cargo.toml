@@ -23,6 +23,8 @@ include = [
 [features]
 ## `Serialize` and `Deserialize` for dialects, to load them from TOML or JSON.
 serde = ["dep:serde"]
+## Modal state: the state of the control at every line of a program.
+sim = []
 
 [dependencies]
 serde = { version = "1.0.219", optional = true, default-features = false, features = ["std", "derive"] }

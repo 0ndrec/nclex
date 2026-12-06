@@ -155,6 +155,24 @@ impl Decimal {
             .and_then(|s| s.parse().ok());
         parsed.unwrap_or(f64::NAN)
     }
+
+    /// The exact sum, with the larger of the two scales, or `None` when it has
+    /// more than [`MAX_DIGITS`] digits.
+    ///
+    /// ```
+    /// use nclex::number::Decimal;
+    ///
+    /// let sum = "1.5".parse::<Decimal>()?.checked_add("0.25".parse()?);
+    /// assert_eq!(sum.map(|v| v.to_string()).as_deref(), Some("1.75"));
+    /// # Ok::<(), nclex::number::ParseDecimalError>(())
+    /// ```
+    #[must_use]
+    pub fn checked_add(self, other: Self) -> Option<Self> {
+        let scale = self.scale.max(other.scale);
+        let widen = |value: Self| value.mantissa.checked_mul(pow10(scale - value.scale));
+        let mantissa = widen(self)?.checked_add(widen(other)?)?;
+        Self::new(mantissa, scale)
+    }
 }
 
 impl FromStr for Decimal {

@@ -1,0 +1,272 @@
+//! The state of a line and walking a program (state specification, sections 2
+//! and 3).
+#![cfg(feature = "sim")]
+
+use nclex::dialect::Dialect;
+use nclex::modal::{Compensation, Distance, FeedMode, Motion, Plane, Spindle, Units};
+use nclex::number::Decimal;
+use nclex::program::Program;
+use nclex::state::{State, states, states_in};
+
+fn d(text: &str) -> Decimal {
+    text.parse().unwrap()
+}
+
+fn program(source: &str) -> Program {
+    Program::new(source, Dialect::fanuc_mill()).unwrap()
+}
+
+/// The state of every line of `source`.
+fn walk(source: &str) -> Vec<State> {
+    states(&program(source)).map(|(_, state)| state).collect()
+}
+
+/// The state of the last line of `source`.
+fn last(source: &str) -> State {
+    walk(source).pop().unwrap()
+}
+
+fn position(state: &State, axis: char) -> Option<String> {
+    state.position(axis).map(|v| v.to_string())
+}
+
+#[test]
+fn m_2_2_the_initial_state() {
+    let state = State::initial(&Dialect::fanuc_mill());
+    assert_eq!(state.motion(), None);
+    assert_eq!(state.plane(), Plane::XY);
+    assert_eq!(state.distance(), Distance::Absolute);
+    assert_eq!(state.compensation(), Compensation::Off);
+    assert_eq!(state.units(), None);
+    assert_eq!(state.feed_mode(), FeedMode::PerMinute);
+    assert_eq!(
+        (state.tool(), state.radius_offset(), state.length_offset()),
+        (None, None, None)
+    );
+    assert_eq!((state.feed(), state.speed()), (None, None));
+    assert_eq!(state.spindle(), Spindle::Stopped);
+    assert!(!state.coolant());
+    for axis in "XYZABC".chars() {
+        assert_eq!((state.start(axis), state.position(axis)), (None, None));
+    }
+    assert!(!state.moves());
+}
+
+#[test]
+fn m_2_2_the_initial_plane_is_that_of_g17() {
+    let dialect = Dialect::new("odd")
+        .with_effect('G', 17, Some(nclex::modal::Effect::Plane(Plane::ZX)))
+        .unwrap();
+    assert_eq!(State::initial(&dialect).plane(), Plane::ZX);
+    let none = Dialect::new("none").with_effect('G', 17, None).unwrap();
+    assert_eq!(State::initial(&none).plane(), Plane::XY);
+}
+
+#[test]
+fn m_2_3_a_program_has_one_state_per_line() {
+    let source = "%\nO1000\nG0 X1\n\n(done)\n%";
+    assert_eq!(walk(source).len(), program(source).line_count());
+}
+
+#[test]
+fn m_2_3_modal_words_apply_to_their_own_block() {
+    let states = walk("G90 X5\nG91 X1\nX1\nG90 X0");
+    let x: Vec<_> = states.iter().map(|s| position(s, 'X')).collect();
+    assert_eq!(
+        x,
+        [Some("5"), Some("6"), Some("7"), Some("0")].map(|v| v.map(String::from))
+    );
+    assert_eq!(states[1].distance(), Distance::Incremental);
+}
+
+#[test]
+fn m_2_4_lines_without_effect_settle_the_start() {
+    let states = walk("G0 X1\nX2\n(note)\n\nN10\n%\nX3");
+    for (i, state) in states.iter().enumerate() {
+        let moved = i == 0 || i == 1 || i == 6;
+        assert_eq!(state.start('X') != state.position('X'), moved, "line {i}");
+    }
+    assert_eq!(states[1].start('X'), Some(d("1")));
+    assert_eq!(states[2].start('X'), Some(d("2")));
+    assert_eq!(states[6].start('X'), Some(d("2")));
+}
+
+#[test]
+fn m_2_5_motion_modes_and_canned_cycles() {
+    assert_eq!(last("G0").motion(), Some(Motion::Rapid));
+    assert_eq!(last("G1").motion(), Some(Motion::Linear));
+    assert_eq!(last("G02").motion(), Some(Motion::ArcClockwise));
+    assert_eq!(last("g3").motion(), Some(Motion::ArcCounterClockwise));
+    assert_eq!(last("G81 Z-5 R1").motion(), Some(Motion::Cycle(81)));
+    assert_eq!(last("G81 Z-5 R1\nG80").motion(), None);
+    assert_eq!(last("G0\nG17").motion(), Some(Motion::Rapid));
+}
+
+#[test]
+fn m_2_5_a_later_word_overrides_an_earlier_one() {
+    assert_eq!(last("G0 G1").motion(), Some(Motion::Linear));
+    assert_eq!(last("G41 G40").compensation(), Compensation::Off);
+    assert_eq!(last("M3 M5").spindle(), Spindle::Stopped);
+}
+
+#[test]
+fn m_2_5_codes_are_integers() {
+    assert_eq!(last("G1.0").motion(), Some(Motion::Linear));
+    assert_eq!(last("G0\nG1.5").motion(), Some(Motion::Rapid));
+    assert_eq!(last("G0\nG#1").motion(), Some(Motion::Rapid));
+    assert_eq!(last("G0\nG54.1 P1").motion(), Some(Motion::Rapid));
+    assert_eq!(last("M3.0").spindle(), Spindle::Clockwise);
+}
+
+#[test]
+fn m_2_5_every_modal_group() {
+    let state = last("G18 G91 G42 G20 G95 M4 M8");
+    assert_eq!(state.plane(), Plane::ZX);
+    assert_eq!(state.distance(), Distance::Incremental);
+    assert_eq!(state.compensation(), Compensation::Right);
+    assert_eq!(state.units(), Some(Units::Inch));
+    assert_eq!(state.feed_mode(), FeedMode::PerRevolution);
+    assert_eq!(state.spindle(), Spindle::CounterClockwise);
+    assert!(state.coolant());
+    let state = last("G18 G91 G42 G20 G95 M4 M8\nG19 G90 G41 G21 G94 M3 M9");
+    assert_eq!(state.plane(), Plane::YZ);
+    assert_eq!(state.distance(), Distance::Absolute);
+    assert_eq!(state.compensation(), Compensation::Left);
+    assert_eq!(state.units(), Some(Units::Millimetre));
+    assert_eq!(state.feed_mode(), FeedMode::PerMinute);
+    assert_eq!(state.spindle(), Spindle::Clockwise);
+    assert!(!state.coolant());
+    for stop in ["M2", "M5", "M19", "M30"] {
+        assert_eq!(last(&format!("M3\n{stop}")).spindle(), Spindle::Stopped);
+    }
+}
+
+#[test]
+fn m_2_5_tool_and_offsets_are_integers_or_unknown() {
+    let state = last("T3 D13 H3.0");
+    assert_eq!(
+        (state.tool(), state.radius_offset(), state.length_offset()),
+        (Some(3), Some(13), Some(3))
+    );
+    for changed in ["T1.5", "T#1", "T[#1+1]", "T12345678901234567890"] {
+        assert_eq!(last(&format!("T3\n{changed}")).tool(), None, "{changed}");
+    }
+    assert_eq!(last("T-2").tool(), Some(-2));
+}
+
+#[test]
+fn m_2_5_feed_and_speed_are_numbers() {
+    let state = last("F150.5 S1200");
+    assert_eq!(state.feed(), Some(d("150.5")));
+    assert_eq!(state.speed(), Some(d("1200")));
+    let state = last("F150.5 S1200\nF#1 S[#2]");
+    assert_eq!(state.feed(), Some(d("150.5")));
+    assert_eq!(state.speed(), Some(d("1200")));
+    assert_eq!(last("F100\nF12345678901234567890").feed(), None);
+}
+
+#[test]
+fn m_2_5_the_dialect_names_the_word_addresses() {
+    use nclex::dialect::WordRole;
+    let dialect = Dialect::new("shop")
+        .with_address(WordRole::Tool, 'Q')
+        .unwrap();
+    let program = Program::new("T5 Q7", dialect).unwrap();
+    let (_, state) = states(&program).last().unwrap();
+    assert_eq!(state.tool(), Some(7));
+}
+
+#[test]
+fn m_2_6_positions() {
+    let state = last("G0 X1 Y2.50 Z-3");
+    assert_eq!(position(&state, 'X').as_deref(), Some("1"));
+    assert_eq!(position(&state, 'Y').as_deref(), Some("2.50"));
+    assert_eq!(position(&state, 'Z').as_deref(), Some("-3"));
+    assert_eq!(state.position('A'), None);
+    assert_eq!(state.position('U'), None, "not an axis of fanuc-mill");
+    assert_eq!(last("G0 X1 U5").position('U'), None);
+    assert_eq!(last("G0 x1").position('X'), Some(d("1")));
+}
+
+#[test]
+fn m_2_6_unknown_positions() {
+    assert_eq!(last("G91 X1").position('X'), None);
+    assert_eq!(last("X5\nG28 X0").position('X'), None);
+    assert_eq!(last("X5\nX#1").position('X'), None);
+    assert_eq!(last("X5\nX[#1+2]").position('X'), None);
+    assert_eq!(last("X5\nX12345678901234567890").position('X'), None);
+    let state = last("X5 Y5\nG28 X0\nY6");
+    assert_eq!(state.position('X'), None);
+    assert_eq!(state.position('Y'), Some(d("6")));
+    assert_eq!(last("X5\nG28 X0\nG90 X1").position('X'), Some(d("1")));
+}
+
+#[test]
+fn m_2_6_incremental_sums_are_exact_or_unknown() {
+    assert_eq!(
+        position(&last("X0.1\nG91 X0.2"), 'X').as_deref(),
+        Some("0.3")
+    );
+    assert_eq!(
+        last("X999999999999999999\nG91 X1").position('X'),
+        None,
+        "M-5.1"
+    );
+}
+
+#[test]
+fn m_2_6_codes_after_the_coordinates_still_apply_to_them() {
+    // Positions are computed after every word of the block (M-2.6).
+    assert_eq!(last("X5\nX1 G91").position('X'), Some(d("6")));
+    assert_eq!(last("G91\nX1 G90").position('X'), Some(d("1")));
+    assert_eq!(last("X5\nX0 G28").position('X'), None);
+    assert_eq!(last("X5\nX0 G28 G90").position('X'), None);
+    let state = last("X5 Y5\nX1 Y2 G91 G28");
+    assert_eq!((state.position('X'), state.position('Y')), (None, None));
+    assert_eq!(state.start('X'), Some(d("5")));
+}
+
+#[test]
+fn m_2_6_repeated_axis_words_apply_in_order() {
+    assert_eq!(last("X5 X7").position('X'), Some(d("7")));
+    let state = last("X5\nG91 X1 X1");
+    assert_eq!(state.position('X'), Some(d("7")));
+    assert_eq!(state.start('X'), Some(d("5")));
+}
+
+#[test]
+fn m_2_7_motion_lines() {
+    let states = walk("X1\nG0 X1\nG17\nY2\nM3\nG80 X5");
+    let moves: Vec<_> = states.iter().map(State::moves).collect();
+    assert_eq!(moves, [false, true, false, true, false, false]);
+}
+
+#[test]
+fn m_3_1_a_range_starts_from_the_state_before_it() {
+    let source = "G0 X1\nG91\nX1\nX1\nT4\nX1";
+    let program = program(source);
+    let indexed = |(line, state): (nclex::program::Line<'_>, State)| (line.index(), state);
+    let whole: Vec<_> = states(&program).map(indexed).collect();
+    for start in 0..=program.line_count() {
+        for end in start..=program.line_count() + 1 {
+            let ranged: Vec<_> = states_in(&program, start..end).map(indexed).collect();
+            let expected: Vec<_> = whole
+                .iter()
+                .filter(|(index, _)| (start..end).contains(index))
+                .cloned()
+                .collect();
+            assert_eq!(ranged, expected, "{start}..{end}");
+        }
+    }
+}
+
+#[test]
+fn m_3_4_states_can_be_read_without_copying() {
+    let program = program("G0 X1\nX2");
+    let mut walk = states(&program);
+    let mut x = Vec::new();
+    while let Some(line) = walk.advance() {
+        x.push((line.index(), walk.state().position('X')));
+    }
+    assert_eq!(x, [(0, Some(d("1"))), (1, Some(d("2")))]);
+}

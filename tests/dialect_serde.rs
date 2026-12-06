@@ -1,7 +1,8 @@
 //! Dialects in files (feature `serde`), compatible with nctab profiles.
 #![cfg(feature = "serde")]
 
-use nclex::dialect::Dialect;
+use nclex::dialect::{Dialect, WordRole};
+use nclex::modal::{Distance, Effect, Plane};
 
 fn load(text: &str) -> Result<Dialect, toml::de::Error> {
     toml::from_str(text)
@@ -55,6 +56,53 @@ fn every_lexical_field_can_be_set() {
 }
 
 #[test]
+fn every_modal_field_can_be_set() {
+    // State specification M-1.4.
+    let text = r#"
+        id = "shop"
+        tool_word = "q"
+        radius_comp = "E"
+        length_comp = "L"
+        feed = "f"
+        spindle = "R"
+        absolute = "G900"
+        incremental = "g901"
+        arc_center_absolute = true
+        planes = { G17 = "XY", G170 = "YZ" }
+    "#;
+    let expected = Dialect::new("shop")
+        .with_address(WordRole::Tool, 'Q')
+        .and_then(|d| d.with_address(WordRole::RadiusOffset, 'E'))
+        .and_then(|d| d.with_address(WordRole::LengthOffset, 'L'))
+        .and_then(|d| d.with_address(WordRole::Feed, 'F'))
+        .and_then(|d| d.with_address(WordRole::Speed, 'R'))
+        .and_then(|d| d.with_effect('G', 18, None))
+        .and_then(|d| d.with_effect('G', 19, None))
+        .and_then(|d| d.with_effect('G', 170, Some(Effect::Plane(Plane::YZ))))
+        .and_then(|d| d.with_effect('G', 90, None))
+        .and_then(|d| d.with_effect('G', 91, None))
+        .and_then(|d| d.with_effect('G', 900, Some(Effect::Distance(Distance::Absolute))))
+        .and_then(|d| d.with_effect('G', 901, Some(Effect::Distance(Distance::Incremental))))
+        .unwrap()
+        .with_absolute_arc_centres(true);
+    assert_eq!(load(text).unwrap(), expected);
+}
+
+#[test]
+fn a_distance_mode_can_be_left_without_a_code() {
+    let dialect = load(
+        r#"id = "shop"
+        incremental = """#,
+    )
+    .unwrap();
+    assert_eq!(dialect.effect('G', 91), None);
+    assert_eq!(
+        dialect.effect('G', 90),
+        Some(Effect::Distance(Distance::Absolute))
+    );
+}
+
+#[test]
 fn a_delimiter_may_reuse_the_default_skip_mark_when_skip_is_off() {
     let text = r#"
         id = "odd"
@@ -92,7 +140,7 @@ fn invalid_values_are_rejected_with_a_reason() {
         (
             r#"id = "x"
             block_number = "1""#,
-            "block-number address",
+            "address",
         ),
         (
             r#"id = "x"
@@ -109,6 +157,36 @@ fn invalid_values_are_rejected_with_a_reason() {
             axes = ["1"]"#,
             "axis",
         ),
+        (
+            r#"id = "x"
+            tool_word = "TT""#,
+            "one character",
+        ),
+        (
+            r#"id = "x"
+            feed = "1""#,
+            "address",
+        ),
+        (
+            r#"id = "x"
+            planes = { G17 = "XZ" }"#,
+            "plane",
+        ),
+        (
+            r#"id = "x"
+            planes = { M17 = "XY" }"#,
+            "G code",
+        ),
+        (
+            r#"id = "x"
+            absolute = "G90.1""#,
+            "G code",
+        ),
+        (
+            r#"id = "x"
+            incremental = "G99999""#,
+            "G code",
+        ),
     ] {
         let error = load(text).unwrap_err();
         assert!(error.message().contains(reason), "{text}: {error}");
@@ -124,7 +202,16 @@ fn dialects_round_trip_through_toml() {
         .with_skip_mark(None)
         .unwrap()
         .with_axes(['Z', 'q'])
-        .unwrap();
+        .unwrap()
+        .with_address(WordRole::Tool, 'E')
+        .unwrap()
+        .with_effect('G', 18, None)
+        .unwrap()
+        .with_effect('G', 91, None)
+        .unwrap()
+        .with_effect('G', 191, Some(Effect::Distance(Distance::Incremental)))
+        .unwrap()
+        .with_absolute_arc_centres(true);
     for dialect in Dialect::BUILT_IN
         .iter()
         .filter_map(|name| Dialect::built_in(name))
@@ -140,6 +227,26 @@ fn files_use_the_nctab_field_names() {
     let text = toml::to_string(&Dialect::siemens_iso()).unwrap();
     assert_eq!(
         text,
-        "id = \"siemens-iso\"\ncomment = [\";\"]\nprogram_delimiters = [\"%\"]\nskip_address = \"/\"\nblock_number = \"N\"\naxes = [\"X\", \"Y\", \"Z\", \"A\", \"B\", \"C\"]\n"
+        concat!(
+            "id = \"siemens-iso\"\n",
+            "comment = [\";\"]\n",
+            "program_delimiters = [\"%\"]\n",
+            "skip_address = \"/\"\n",
+            "block_number = \"N\"\n",
+            "axes = [\"X\", \"Y\", \"Z\", \"A\", \"B\", \"C\"]\n",
+            "tool_word = \"T\"\n",
+            "length_comp = \"H\"\n",
+            "radius_comp = \"D\"\n",
+            "feed = \"F\"\n",
+            "spindle = \"S\"\n",
+            "incremental = \"G91\"\n",
+            "absolute = \"G90\"\n",
+            "arc_center_absolute = false\n",
+            "\n",
+            "[planes]\n",
+            "G17 = \"XY\"\n",
+            "G18 = \"ZX\"\n",
+            "G19 = \"YZ\"\n",
+        )
     );
 }

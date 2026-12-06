@@ -67,6 +67,32 @@ fn classify_program(text: &str, dialect: &Dialect) -> usize {
 
 /// Queries over the built program: a literal in most lines, a rare one, a
 /// word with a condition, a code on every block, and the navigation passes.
+/// Walking the modal state of every line (feature `sim`): reading each state in
+/// place, and copying it out as the iterator does.
+#[cfg(feature = "sim")]
+fn bench_states(c: &mut Criterion, built: &Program, bytes: u64) {
+    let mut group = c.benchmark_group("state");
+    group.throughput(Throughput::Bytes(bytes));
+    group.bench_function("walk_100k_blocks", |b| {
+        b.iter(|| {
+            let mut walk = nclex::state::states(black_box(built));
+            let mut moves = 0_usize;
+            while walk.advance().is_some() {
+                moves += usize::from(walk.state().moves());
+            }
+            moves
+        });
+    });
+    group.bench_function("iterate_100k_blocks", |b| {
+        b.iter(|| {
+            nclex::state::states(black_box(built))
+                .filter(|(_, state)| state.moves())
+                .count()
+        });
+    });
+    group.finish();
+}
+
 fn bench_queries(c: &mut Criterion, built: &Program, bytes: u64) {
     let mut group = c.benchmark_group("query");
     group.throughput(Throughput::Bytes(bytes));
@@ -141,6 +167,8 @@ fn benches(c: &mut Criterion) {
     group.finish();
 
     bench_queries(c, &built, program.len() as u64);
+    #[cfg(feature = "sim")]
+    bench_states(c, &built, program.len() as u64);
 
     let mut group = c.benchmark_group("stream");
     group.throughput(Throughput::Bytes(program.len() as u64));

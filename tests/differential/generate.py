@@ -1,5 +1,5 @@
-"""Write the reference tokens, line facts, decodings and query results that
-tests/differential.rs compares nclex with.
+"""Write the reference tokens, line facts, decodings, query results and modal
+states that tests/differential.rs compares nclex with.
 
 Run with the nctab version pinned in .github/workflows/ci.yml:
 
@@ -226,6 +226,90 @@ def query_records() -> list:
     return records
 
 
+STATES_OUTPUT = ROOT / "tests" / "differential" / "states.jsonl"
+STATES_PROGRAMS_PER_DIALECT = 150
+
+# Words that exercise every rule of the state specification. Numbers stay at
+# most 18 digits and incremental sums small (M-5.1).
+STATE_WORDS = (
+    [f"G{c}" for c in (0, 1, 2, 3, 17, 18, 19, 20, 21, 28, 30, 40, 41, 42, 53)]
+    + [f"G{c}" for c in (73, 80, 81, 83, 90, 91, 94, 95)]
+    + ["G00", "G01.0", "G1.5", "G54", "G54.1", "G#1", "g2"]
+    + [f"M{c}" for c in (2, 3, 4, 5, 6, 7, 8, 9, 19, 30)]
+    + ["M3.0", "M#2"]
+    + ["T1", "T12", "T0101", "T1.5", "T#3", "T-2", "D5", "D[#1]", "H3", "H3.0"]
+    + ["F100", "F.5", "F#4", "S1200", "S[#5+1]", "N10", "N20"]
+    + ["X1", "X-2.5", "X0.001", "X#6", "X[#7*2]", "Y3", "Y-0.25", "Z5.", "Z-1"]
+    + ["A90", "B-45.5", "C0", "U1.5", "W-2", "x4", "y-1"]
+    + ["I1", "J-1", "K0.5", "R2", "P1", "Q2"]
+)
+STATE_LINES = ["", "(comment)", "%", "O1000", ";note", "#1=2"]
+
+
+def state_program(rng: random.Random) -> str:
+    lines = []
+    for _ in range(rng.randint(1, 14)):
+        if rng.random() < 0.12:
+            lines.append(rng.choice(STATE_LINES))
+            continue
+        words = [rng.choice(STATE_WORDS) for _ in range(rng.randint(1, 5))]
+        if rng.random() < 0.1:
+            words.append("(c)")
+        lines.append(" ".join(words))
+    return "\n".join(lines) + rng.choice(["", "\n"])
+
+
+def number_text(value) -> "str | None":
+    return None if value is None else format(value, "f")
+
+
+def state_record(dialect: str, text: str) -> dict:
+    from nctab.core.parse import parse_text
+    from nctab.core.state import iter_states
+
+    profile = load_profile(dialect)
+    program = parse_text(text, profile)
+    states = []
+    for line_state in iter_states(program, profile):
+        s = line_state.state
+        positions = {
+            axis: [number_text(s.start.get(axis)), number_text(s.position.get(axis))]
+            for axis in profile.axes
+            if s.start.get(axis) is not None or s.position.get(axis) is not None
+        }
+        states.append(
+            [
+                s.motion,
+                s.plane,
+                s.absolute,
+                s.comp,
+                s.units,
+                s.feed_mode,
+                s.tool,
+                s.d,
+                s.h,
+                number_text(s.feed),
+                number_text(s.speed),
+                s.spindle,
+                s.coolant,
+                line_state.is_motion,
+                positions,
+            ]
+        )
+    return {"dialect": dialect, "text": text, "states": states}
+
+
+def state_records() -> list:
+    rng = random.Random(SEED)
+    records = []
+    for path in sorted((ROOT / "corpus").glob("*.nc")):
+        records.append(state_record("fanuc-mill", path.read_bytes().decode("utf-8")))
+    for dialect in ("fanuc-mill", "haas-mill", "siemens-iso", "fanuc-turn", "generic-iso"):
+        for _ in range(STATES_PROGRAMS_PER_DIALECT):
+            records.append(state_record(dialect, state_program(rng)))
+    return records
+
+
 def jsonl(records: list) -> bytes:
     return "".join(
         json.dumps(r, ensure_ascii=True, separators=(",", ":")) + "\n" for r in records
@@ -235,6 +319,7 @@ def jsonl(records: list) -> bytes:
 def main() -> None:
     DECODING_OUTPUT.write_bytes(jsonl(decoding_records(random.Random(SEED))))
     QUERIES_OUTPUT.write_bytes(jsonl(query_records()))
+    STATES_OUTPUT.write_bytes(jsonl(state_records()))
     records = []
     for path in sorted((ROOT / "corpus").glob("*.nc")):
         records.append(record("fanuc-mill", path.read_bytes().decode("utf-8")))
