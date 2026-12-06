@@ -87,4 +87,4 @@ shape each language expects.
 
 [Lexical](spec/lexical.md) · [Program store](spec/program.md) ·
 [Streaming and decoding](spec/stream.md) · [Queries](spec/query.md) ·
-[Modal state](spec/state.md)
+[Modal state](spec/state.md) · [Lint](spec/lint.md) (draft)
