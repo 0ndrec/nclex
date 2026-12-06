@@ -4,8 +4,9 @@ Status: **normative from M2**. Queries find things in the lines of a
 [`Program`](program.md): text, words and G/M codes, tool changes, motion-mode
 lines and blocks by number. They give the reference's answers (the search,
 tool-stop, mode-stop and go-to-block functions of nctab 0.2.1), and the
-differential test compares them. A query reads lines in order, once, and
-allocates nothing per line or per match.
+differential test compares them; the differences are marked **Deviation** and
+listed in [compatibility with nctab](../compatibility.md). A query reads lines in
+order, once, and allocates nothing per line or per match.
 
 ## 1. Which lines
 

@@ -1,0 +1,92 @@
+# Compatibility with nctab
+
+nclex is a product of its own: its behaviour is defined by its
+[specifications](#specifications), not by another program. It started from
+[nctab](https://github.com/0ndrec/nctab), a terminal NC editor and toolkit, and
+uses nctab as a **reference implementation**: a differential test runs both on
+the same programs and requires the same results, so that nctab can move onto
+nclex (milestone M7) without changing what its users see.
+
+This page is the single list of every place where the two differ. A difference
+is never silent: it is either listed here or a bug.
+
+**Reference version:** nctab **0.2.1**, pinned in
+[`ci.yml`](../.github/workflows/ci.yml) and in
+[`generate.py`](../tests/differential/generate.py).
+
+## What is compared
+
+| Area | nclex | nctab | Reference data | Inputs |
+|---|---|---|---|---|
+| Lines, tokens, diagnostics, line facts | `text`, `lex` | `core.parse` | `reference.jsonl` | corpus + 900 generated programs, 3 dialects |
+| Decoding files | `text::decode` | file loader | `decoding.jsonl` | edge cases of every encoding |
+| Search and navigation | `query` | `ops.find`, editor tool, mode and block stops | `queries.jsonl` | corpus + 450 generated programs, 3 dialects |
+| Modal state of every line | `state` (`sim`) | `core.state.iter_states` | `states.jsonl` | corpus + 750 generated programs, 5 dialects |
+| Dialects | `Dialect`, TOML files | machine profiles | `tests/data/nctab-profiles/` | the five built-in profiles |
+
+Not compared yet, because nclex does not have it yet: arc geometry and path
+lengths (M3), lint rules (M4), transforms (M5), NC-aware diff (M6).
+
+## How a difference is recorded
+
+1. The rule in the specification says what nclex does and marks the difference
+   (**Deviation** in the lexical and query specifications, section 5 of the
+   state specification).
+2. It gets an entry below with an identifier that never changes or gets reused.
+3. The differential test either keeps its inputs outside the difference (and
+   says so) or maps the reference's result to what nclex specifies; it never
+   skips a mismatch it cannot explain.
+
+**Kind:** *limit*: nclex has a bound nctab has not; *deliberate*: nclex
+chose differently and keeps it; *align nctab*: nctab is expected to change to
+the nclex behaviour.
+
+## Differences
+
+| ID | Area | nctab | nclex | Kind | Rule | In the differential test |
+|---|---|---|---|---|---|---|
+| C-1 | Whitespace | Any Unicode space (`str.isspace`) | Space, tab, vertical tab, form feed only | align nctab | [L-2.1](spec/lexical.md) | Inputs are ASCII |
+| C-2 | Letters and digits | Any Unicode letter or digit | ASCII only; others are `unexpected-char` | deliberate | [L-2.2](spec/lexical.md) | Inputs are ASCII |
+| C-3 | `#` without a variable | Not content, so a later `/1` is a block skip | Content, like every `Other` token | align nctab | [L-4, Q3](spec/lexical.md) | Inputs always follow `#` with a variable |
+| C-4 | Size of numbers | Unbounded | At most 18 digits; more is `number-out-of-range` and keeps only its text | limit | [L-5.2](spec/lexical.md) | An out-of-range word is compared by its written digits (the corpus has one) |
+| C-5 | Block numbers over 18 digits | Gives the value | No block number | limit | [L-5.2, section 8](spec/lexical.md) | Generated numbers have at most 18 digits |
+| C-6 | Case-insensitive search | Folds non-ASCII letters too | Folds ASCII only | deliberate | [S-2.2](spec/query.md) | Query literals are ASCII |
+| C-7 | Word conditions | Compares numbers of any size | A number over 18 digits never satisfies `value`, `min`, `max` | limit | [S-2.4](spec/query.md) | Generated numbers have at most 18 digits |
+| C-8 | `Query::code` | Accepts any number of digits | Refuses a code over 18 digits (`bad-code`) | limit | [S-2.5](spec/query.md) | Codes are short |
+| C-9 | Modal values over 18 digits | Used as written | A G or M code has no effect; a tool, offset, feed, speed or axis value becomes unknown; an incremental sum that does not fit becomes unknown | limit | [M-5.1](spec/state.md) | Reference values over 18 digits are compared as unknown |
+| C-10 | Planes in a dialect file | Any two letters | `XY`, `ZX`, `YZ`; others are refused | deliberate | [M-5.2](spec/state.md) | Built-in profiles only |
+| C-11 | Block number in the state walk | Leaves out `N` words | Leaves out words with the dialect's block address (`N` in every built-in dialect) | deliberate | [M-5.4](spec/state.md) | Built-in dialects only |
+| C-12 | Distance-mode codes | Switches only on `G90`/`G91`, and only when the profile names exactly those | Switches on whatever codes the dialect maps (built-in: `G90`/`G91`) | deliberate | [M-1.1, M-1.4](spec/state.md) | Built-in dialects only |
+
+Planned, to be confirmed by the geometry step of M3:
+
+| ID | Area | nctab | nclex | Rule |
+|---|---|---|---|---|
+| C-13 | Arc centres from `R` and sweeps | Python floats, then rounded | Exact integer arithmetic; only the sweep in `f64` (`libm`); results equal after rounding except within one float ulp of a rounding boundary | [M-5.3](spec/state.md) |
+
+## Differences of form
+
+These are not differences of behaviour: both give the same information, in the
+shape each language expects.
+
+- **Positions** are byte offsets in nclex and character offsets in nctab; the
+  differential test converts.
+- **Numbers** are nclex `Decimal`s (fixed point, 18 digits, written scale kept)
+  and Python `Decimal`s in nctab. Equal values compare equal; the differential
+  test compares values, not texts.
+- **Dialect files** use nctab's profile keys. nclex ignores the keys it does not
+  use (`label`, `toolchange_patterns`, `gcodes`, …), so an nctab profile loads
+  as an nclex dialect; a file nclex writes holds only the keys it uses.
+
+## Open questions shared with nctab
+
+- [Q1](spec/lexical.md): an unclosed `[` in a word has no diagnostic in either;
+  proposed `unclosed-bracket` in both.
+- [Q2](spec/lexical.md): a skip mark after content is `unexpected-char`; a
+  dedicated diagnostic is proposed.
+
+## Specifications
+
+[Lexical](spec/lexical.md) · [Program store](spec/program.md) ·
+[Streaming and decoding](spec/stream.md) · [Queries](spec/query.md) ·
+[Modal state](spec/state.md)

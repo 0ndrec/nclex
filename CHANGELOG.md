@@ -34,6 +34,11 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   "block-number address", as the error now covers every address a dialect
   names.
 
+### Documentation
+
+- `docs/compatibility.md`: what the differential test compares with nctab, and
+  every difference from it, each with a stable identifier.
+
 ## [0.2.1] - 2026-12-05
 
 Faster sparse queries and a README with an example for each strength of the
