@@ -65,8 +65,6 @@ fn classify_program(text: &str, dialect: &Dialect) -> usize {
         .count()
 }
 
-/// Queries over the built program: a literal in most lines, a rare one, a
-/// word with a condition, a code on every block, and the navigation passes.
 /// Walking the modal state of every line (feature `sim`): reading each state in
 /// place, and copying it out as the iterator does.
 #[cfg(feature = "sim")]
@@ -93,6 +91,69 @@ fn bench_states(c: &mut Criterion, built: &Program, bytes: u64) {
     group.finish();
 }
 
+/// A program of arcs: alternating `G2` and `G3`, half with `I J` centres and
+/// half with `R`, on a pseudo-random walk.
+#[cfg(feature = "sim")]
+fn arc_program(blocks: usize) -> String {
+    let mut text = String::from("G90 G17 G21\r\nG0 X0 Y0 Z0\r\n");
+    let mut state: u64 = 6983;
+    let mut next = || {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
+        (state >> 33) % 20_000
+    };
+    for n in 1..=blocks {
+        let (x, y) = (next(), next());
+        let code = if n % 2 == 0 { 2 } else { 3 };
+        let centre = if n % 4 < 2 {
+            format!(
+                "I{}.{:03} J-{}.{:03}",
+                x / 1000,
+                x % 1000,
+                y / 1000,
+                y % 1000
+            )
+        } else {
+            format!("R{}.{:03}", 20 + x / 1000, x % 1000)
+        };
+        // Writing to a `String` cannot fail.
+        write!(
+            text,
+            "N{n} G{code} X{}.{:03} Y{}.{:03} {centre}\r\n",
+            x / 1000,
+            x % 1000,
+            y / 1000,
+            y % 1000
+        )
+        .ok();
+    }
+    text
+}
+
+/// Path lengths (feature `sim`): the straight moves of the CAM program, and a
+/// program of arcs.
+#[cfg(feature = "sim")]
+fn bench_paths(c: &mut Criterion, built: &Program, bytes: u64) {
+    let mut group = c.benchmark_group("path");
+    group.throughput(Throughput::Bytes(bytes));
+    group.bench_function("lines_100k_blocks", |b| {
+        b.iter(|| nclex::path::path_lengths(black_box(built), 3).total());
+    });
+    group.finish();
+    let text = arc_program(100_000);
+    let arcs = Program::new(text.as_str(), Dialect::fanuc_mill())
+        .unwrap_or_else(|_| std::process::abort());
+    let mut group = c.benchmark_group("path");
+    group.throughput(Throughput::Bytes(text.len() as u64));
+    group.bench_function("arcs_100k_blocks", |b| {
+        b.iter(|| nclex::path::path_lengths(black_box(&arcs), 3).total());
+    });
+    group.finish();
+}
+
+/// Queries over the built program: a literal in most lines, a rare one, a
+/// word with a condition, a code on every block, and the navigation passes.
 fn bench_queries(c: &mut Criterion, built: &Program, bytes: u64) {
     let mut group = c.benchmark_group("query");
     group.throughput(Throughput::Bytes(bytes));
@@ -169,6 +230,8 @@ fn benches(c: &mut Criterion) {
     bench_queries(c, &built, program.len() as u64);
     #[cfg(feature = "sim")]
     bench_states(c, &built, program.len() as u64);
+    #[cfg(feature = "sim")]
+    bench_paths(c, &built, program.len() as u64);
 
     let mut group = c.benchmark_group("stream");
     group.throughput(Throughput::Bytes(program.len() as u64));
