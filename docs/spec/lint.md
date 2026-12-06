@@ -32,14 +32,19 @@ code of its table's address (`gcodes = { M3 = "…" }`, `"G1X"`) is refused with
 the key in the message. A dialect is written with its dictionaries in code
 order, each code as `G` or `M` and its value with at least two integer digits
 (`G00`, `G54.1`), so that it reads back as the same dictionary;
-`toolchange_patterns` is written as `["T{num}", "M06"]` or `["T{num}"]`. Without the keys a dialect has no dictionary and changes tools
-by `M6`.
+`toolchange_patterns` is written as `["T{num}", "M06"]` or `["T{num}"]`.
+Without the keys a dialect has no dictionary and changes tools by `M6`. The
+radius tolerance (N-1.4) has the key `radius_tolerance`, which nctab does not
+have, in the form of `arc_tolerance` (M-1.4): a number or a string of a
+decimal, at least 0, written back as a string; without the key it is 0.001.
 
-**N-1.4 Radius tolerance.** Lint has a radius tolerance `r_t`, a decimal of at
-least 0 in program units: how much the radius of an `I J K` arc at its end
-point may differ from its radius at its start point (N-4.5). It is 0.001 unless
-the caller chooses another, as in nctab. *Open question Q1: a dialect field
-instead of a lint setting.*
+**N-1.4 Radius tolerance.** A dialect has a radius tolerance `r_t`, a decimal
+of at least 0 in program units: how much the radius of an `I J K` arc at its
+end point may differ from its radius at its start point (N-5.1, step 8), as a
+control accepts centres that CAM output rounded. The built-in dialects have
+`r_t = 0.001`, nctab's default. It sits next to the arc tolerance (M-1.5): both
+describe what the control accepts, and the per-unit tolerances planned in the
+[roadmap](../roadmap.md) cover both.
 
 ## 2. Diagnostics and the walk
 
@@ -220,7 +225,11 @@ digits of `r_t` or of a rounding boundary of the message.
 characters Python does not print (format characters, separators, unassigned
 ones); nclex escapes only control characters.
 
-**N-6.7 Block numbers.** As M-5.4: nctab leaves out words with address `N`,
+**N-6.7 Radius tolerance.** In nctab the radius tolerance is an option of the
+check (`--arc-tolerance`, default 0.001); in nclex it is the dialect's
+(N-1.4), with the same default.
+
+**N-6.8 Block numbers.** As M-5.4: nctab leaves out words with address `N`,
 nclex the dialect's block-number words.
 
 ## 7. Rules beyond nctab
@@ -229,14 +238,6 @@ Specified in their own steps of milestone M4 ([roadmap](../roadmap.md)), each
 with its own codes, before they are written: two G codes of one modal group in a
 block, two G codes that both take axis words, words a code does not accept, an
 arc without a plane axis, an `I J K` arc that is a spiral by an absolute and a
-relative tolerance, a zero-radius arc. *Open question Q2: on by default, or
-chosen by the caller.*
-
-## 8. Open questions
-
-- **Q1.** The radius tolerance `r_t` is a lint setting, as in nctab. As a
-  dialect field (`radius_tolerance`, next to `arc_tolerance`) it would describe
-  the control, and the per-unit tolerances of the roadmap would cover both.
-- **Q2.** The rules of section 7 run by default (lint finds more than nctab;
-  nctab on nclex chooses its codes, N-2.4), or only when the caller chooses
-  them.
+relative tolerance, a zero-radius arc. They are built-in rules and run by
+default (N-2.4), so lint finds more than nctab; a caller that wants nctab's
+findings only, as nctab on nclex (M7), chooses nctab's codes.

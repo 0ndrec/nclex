@@ -74,8 +74,9 @@ Steps in order, each a pull request that lands its tests before its code:
 
 - [x] [Lint specification](spec/lint.md): diagnostics, the walk, the fourteen
       rules nctab ships (21 codes) and every difference from them
-- [ ] Dialect data: G and M code dictionaries and the tool change (N-1), read
-      from nctab's profile keys; the built-in dialects carry nctab's tables
+- [ ] Dialect data: G and M code dictionaries and the tool change, read from
+      nctab's profile keys, and the radius tolerance of `I J K` arcs (N-1);
+      the built-in dialects carry nctab's tables
 - [ ] `Rule` trait; rules see the program once, in order, and may stop early;
       order, selection and summary (N-2); the rules of lines and blocks (N-3)
 - [ ] The modal rules (N-4)
