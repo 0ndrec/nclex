@@ -46,8 +46,8 @@ message (English text, for people; programs read the code).
 
 **N-2.2 One pass.** Lint walks the states of the program in order
 (M-3.1) and shows each rule the line and its state. After the last line every
-rule is shown the last line and its state once more, as the end of the program,
-or nothing for a program without lines. A rule may declare that it has seen
+rule is shown the last line and its state once more, as the end of the program
+(a program has at least one line, P-2.1). A rule may declare that it has seen
 enough; it is then shown no more lines, but still the end.
 
 **N-2.3 Order.** The diagnostics of a program are sorted by line, whole-program

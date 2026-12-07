@@ -1,0 +1,1116 @@
+//! Lint: what a control would refuse in a program, or what is probably a
+//! mistake ([lint specification](https://github.com/0ndrec/nclex/blob/main/docs/spec/lint.md)).
+//!
+//! Lint walks the states of a program once and shows every [`Rule`] each line
+//! and its state, then the end of the program. It never changes the program
+//! and never executes it.
+//!
+//! ```
+//! use nclex::dialect::Dialect;
+//! use nclex::lint::{Severity, lint};
+//! use nclex::program::Program;
+//!
+//! let program = Program::new("G0 X1 X2\nG77\n", Dialect::fanuc_mill())?;
+//! let summary = lint(&program);
+//! let found: Vec<_> = summary
+//!     .diagnostics()
+//!     .iter()
+//!     .map(|d| (d.line(), d.severity(), d.code(), d.message()))
+//!     .collect();
+//! assert_eq!(
+//!     found,
+//!     [
+//!         (Some(0), Severity::Error, "duplicate-address", "address X appears 2 times"),
+//!         (Some(1), Severity::Warning, "unknown-code", "G77 is not in profile fanuc-mill"),
+//!     ]
+//! );
+//! assert!(!summary.is_clean());
+//! # Ok::<(), nclex::program::ProgramError>(())
+//! ```
+
+use alloc::boxed::Box;
+use alloc::collections::BTreeSet;
+use alloc::string::{String, ToString as _};
+use alloc::vec::Vec;
+use core::fmt::{self, Write as _};
+
+use crate::dialect::Dialect;
+use crate::lex::{DiagnosticCode, TokenKind, Value};
+use crate::program::{Line, Program};
+use crate::state::{State, states};
+
+/// How serious a [`Diagnostic`] is (N-2.1). The order of rank is error,
+/// warning, info; `Ord` follows it, the most serious being the greatest.
+///
+/// ```
+/// use nclex::lint::Severity;
+///
+/// assert!(Severity::Error > Severity::Warning && Severity::Warning > Severity::Info);
+/// assert_eq!(Severity::Warning.as_str(), "warning");
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Severity {
+    /// Worth knowing; nothing is wrong with the program.
+    Info,
+    /// Probably a mistake.
+    Warning,
+    /// What a control would refuse. A program with an error is not clean.
+    Error,
+}
+
+impl Severity {
+    /// The severity's name: `"error"`, `"warning"` or `"info"`.
+    ///
+    /// ```
+    /// use nclex::lint::Severity;
+    ///
+    /// assert_eq!(Severity::Info.as_str(), "info");
+    /// assert_eq!(Severity::Error.to_string(), "error");
+    /// ```
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Info => "info",
+            Self::Warning => "warning",
+            Self::Error => "error",
+        }
+    }
+}
+
+impl fmt::Display for Severity {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// One finding of lint (N-2.1): a line, a severity, a stable code and a
+/// message for people.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::lint::{Severity, lint};
+/// use nclex::program::Program;
+///
+/// let program = Program::new("G0 X1 (rapid\n", Dialect::fanuc_mill())?;
+/// let summary = lint(&program);
+/// let diagnostic = &summary.diagnostics()[0];
+/// assert_eq!(diagnostic.line(), Some(0));
+/// assert_eq!(diagnostic.severity(), Severity::Error);
+/// assert_eq!(diagnostic.code(), "unclosed-comment");
+/// assert_eq!(diagnostic.message(), "unclosed '(' comment");
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Diagnostic {
+    line: Option<usize>,
+    severity: Severity,
+    code: &'static str,
+    message: String,
+}
+
+impl Diagnostic {
+    /// The index of the line the finding is about, or `None` for a finding
+    /// about the whole program.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::lint::lint;
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("G0 X1\nY1 Y2\n", Dialect::fanuc_mill())?;
+    /// assert_eq!(lint(&program).diagnostics()[0].line(), Some(1));
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
+    #[must_use]
+    pub const fn line(&self) -> Option<usize> {
+        self.line
+    }
+
+    /// How serious the finding is.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::lint::{Severity, lint};
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("G0 X1 @\n", Dialect::fanuc_mill())?;
+    /// assert_eq!(lint(&program).diagnostics()[0].severity(), Severity::Warning);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
+    #[must_use]
+    pub const fn severity(&self) -> Severity {
+        self.severity
+    }
+
+    /// The stable kebab-case identifier of the finding, for programs to read.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::lint::lint;
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("G0 X1 @\n", Dialect::fanuc_mill())?;
+    /// assert_eq!(lint(&program).diagnostics()[0].code(), "unexpected-char");
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
+    #[must_use]
+    pub const fn code(&self) -> &'static str {
+        self.code
+    }
+
+    /// The message, English text for people.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::lint::lint;
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("G0 X1 @\n", Dialect::fanuc_mill())?;
+    /// assert_eq!(lint(&program).diagnostics()[0].message(), "unexpected character '@'");
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
+    #[must_use]
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+}
+
+/// A check that lint runs (N-2.2). A rule is shown every line of the program
+/// with its state, in order, until it says it is [`done`](Self::done); then
+/// the end of the program. It reports what it finds through the [`Context`].
+///
+/// A rule is made for one program: [`Lint::run`] consumes it.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::lint::{Context, Lint, Rule, Severity};
+/// use nclex::program::{Line, Program};
+/// use nclex::state::State;
+///
+/// /// An info on every line that moves.
+/// struct Moves;
+///
+/// impl Rule for Moves {
+///     fn codes(&self) -> &'static [&'static str] {
+///         &["moves"]
+///     }
+///
+///     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, state: &State) {
+///         if state.moves() {
+///             cx.report(Some(line.index()), Severity::Info, "moves", "the machine moves");
+///         }
+///     }
+/// }
+///
+/// let program = Program::new("G0 X1\nM5\nG1 X2 F100\n", Dialect::fanuc_mill())?;
+/// let summary = Lint::empty().with_rule(Moves).run(&program);
+/// let lines: Vec<_> = summary.diagnostics().iter().map(|d| d.line()).collect();
+/// assert_eq!(lines, [Some(0), Some(2)]);
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
+pub trait Rule {
+    /// Every code the rule may report, so that a selection of codes
+    /// ([`Lint::only`]) can leave the rule out (N-2.4).
+    ///
+    /// ```
+    /// use nclex::lint::{DuplicateAddress, Rule};
+    ///
+    /// assert_eq!(DuplicateAddress::default().codes(), ["duplicate-address"]);
+    /// ```
+    fn codes(&self) -> &'static [&'static str];
+
+    /// Shows the rule one line and its state.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::lint::{Context, Lint, Rule, Severity};
+    /// use nclex::program::{Line, Program};
+    /// use nclex::state::State;
+    ///
+    /// /// An error on every line with more than 20 characters.
+    /// struct Long;
+    ///
+    /// impl Rule for Long {
+    ///     fn codes(&self) -> &'static [&'static str] {
+    ///         &["long-line"]
+    ///     }
+    ///
+    ///     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {
+    ///         let length = line.content().chars().count();
+    ///         if length > 20 {
+    ///             let message = format!("{length} characters");
+    ///             cx.report(Some(line.index()), Severity::Error, "long-line", message);
+    ///         }
+    ///     }
+    /// }
+    ///
+    /// let program = Program::new("G0 X1\nG1 X100.000 Y200.000 F1000\n", Dialect::fanuc_mill())?;
+    /// let summary = Lint::empty().with_rule(Long).run(&program);
+    /// assert_eq!(summary.diagnostics()[0].message(), "26 characters");
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
+    fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, state: &State);
+
+    /// Shows the rule the end of the program: its last line and that line's
+    /// state once more (a program has at least one line, P-2.1). It comes
+    /// once, after every line, also to a rule that is [`done`](Self::done).
+    /// By default it reports nothing.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::lint::{Context, Lint, Rule, Severity};
+    /// use nclex::modal::Distance;
+    /// use nclex::program::{Line, Program};
+    /// use nclex::state::State;
+    ///
+    /// /// A warning when the program ends incremental.
+    /// struct EndsIncremental;
+    ///
+    /// impl Rule for EndsIncremental {
+    ///     fn codes(&self) -> &'static [&'static str] {
+    ///         &["ends-incremental"]
+    ///     }
+    ///
+    ///     fn line(&mut self, _: &mut Context<'_>, _: Line<'_>, _: &State) {}
+    ///
+    ///     fn end(&mut self, cx: &mut Context<'_>, last: Line<'_>, state: &State) {
+    ///         if state.distance() == Distance::Incremental {
+    ///             let at = Some(last.index());
+    ///             cx.report(at, Severity::Warning, "ends-incremental", "G91 at the end");
+    ///         }
+    ///     }
+    /// }
+    ///
+    /// let program = Program::new("G91\nG0 X1\n", Dialect::fanuc_mill())?;
+    /// let summary = Lint::empty().with_rule(EndsIncremental).run(&program);
+    /// assert_eq!(summary.diagnostics()[0].line(), Some(1));
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
+    fn end(&mut self, cx: &mut Context<'_>, last: Line<'_>, state: &State) {
+        let _ = (cx, last, state);
+    }
+
+    /// Whether the rule has seen enough: it is then shown no more lines, but
+    /// still the [`end`](Self::end). Asked before every line; by default never.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::lint::{Context, Lint, Rule, Severity};
+    /// use nclex::program::{Line, Program};
+    /// use nclex::state::State;
+    ///
+    /// /// An info on the first line that moves, and no more.
+    /// #[derive(Default)]
+    /// struct FirstMove {
+    ///     found: bool,
+    /// }
+    ///
+    /// impl Rule for FirstMove {
+    ///     fn codes(&self) -> &'static [&'static str] {
+    ///         &["first-move"]
+    ///     }
+    ///
+    ///     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, state: &State) {
+    ///         if state.moves() {
+    ///             cx.report(Some(line.index()), Severity::Info, "first-move", "first move");
+    ///             self.found = true;
+    ///         }
+    ///     }
+    ///
+    ///     fn done(&self) -> bool {
+    ///         self.found
+    ///     }
+    /// }
+    ///
+    /// let program = Program::new("M3\nG0 X1\nG0 X2\n", Dialect::fanuc_mill())?;
+    /// let summary = Lint::empty().with_rule(FirstMove::default()).run(&program);
+    /// assert_eq!(summary.diagnostics().len(), 1);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
+    fn done(&self) -> bool {
+        false
+    }
+}
+
+/// What a [`Rule`] is given to report with: the dialect of the program and
+/// the selection of codes.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::lint::{Context, Lint, Rule, Severity};
+/// use nclex::program::{Line, Program};
+/// use nclex::state::State;
+///
+/// /// The dialect's name, on the first line.
+/// struct Name;
+///
+/// impl Rule for Name {
+///     fn codes(&self) -> &'static [&'static str] {
+///         &["name"]
+///     }
+///
+///     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {
+///         if line.index() == 0 {
+///             let message = cx.dialect().name().to_owned();
+///             cx.report(Some(0), Severity::Info, "name", message);
+///         }
+///     }
+/// }
+///
+/// let program = Program::new("G0 X1\n", Dialect::haas_mill())?;
+/// let summary = Lint::empty().with_rule(Name).run(&program);
+/// assert_eq!(summary.diagnostics()[0].message(), "haas-mill");
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
+pub struct Context<'a> {
+    dialect: &'a Dialect,
+    chosen: Option<&'a BTreeSet<String>>,
+    found: &'a mut Vec<Diagnostic>,
+}
+
+impl fmt::Debug for Context<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Context")
+            .field("dialect", &self.dialect.name())
+            .field("chosen", &self.chosen)
+            .field("found", &self.found.len())
+            .finish()
+    }
+}
+
+impl<'a> Context<'a> {
+    /// The dialect of the program.
+    ///
+    /// ```
+    /// use nclex::dialect::{Dialect, WordRole};
+    /// use nclex::lint::{Context, Lint, Rule, Severity};
+    /// use nclex::program::{Line, Program};
+    /// use nclex::state::State;
+    ///
+    /// /// An info on every line that starts with the dialect's tool address.
+    /// struct Tools;
+    ///
+    /// impl Rule for Tools {
+    ///     fn codes(&self) -> &'static [&'static str] {
+    ///         &["tool"]
+    ///     }
+    ///
+    ///     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {
+    ///         let tool = cx.dialect().address(WordRole::Tool);
+    ///         if line.content().starts_with(tool) {
+    ///             cx.report(Some(line.index()), Severity::Info, "tool", "tool word");
+    ///         }
+    ///     }
+    /// }
+    ///
+    /// let program = Program::new("T1 M6\nG0 X1\n", Dialect::fanuc_mill())?;
+    /// let summary = Lint::empty().with_rule(Tools).run(&program);
+    /// assert_eq!(summary.diagnostics().len(), 1);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
+    #[must_use]
+    pub const fn dialect(&self) -> &'a Dialect {
+        self.dialect
+    }
+
+    /// Whether the caller chose `code` (N-2.4): what [`report`](Self::report)
+    /// with another code reports is dropped. Every code is chosen unless the
+    /// caller chose some with [`Lint::only`].
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::lint::{Context, Lint, Rule, Severity};
+    /// use nclex::program::{Line, Program};
+    /// use nclex::state::State;
+    ///
+    /// struct Both;
+    ///
+    /// impl Rule for Both {
+    ///     fn codes(&self) -> &'static [&'static str] {
+    ///         &["first", "second"]
+    ///     }
+    ///
+    ///     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {
+    ///         // Skips work for a code nobody wants.
+    ///         if cx.wants("second") {
+    ///             cx.report(Some(line.index()), Severity::Info, "second", "second");
+    ///         }
+    ///     }
+    /// }
+    ///
+    /// let program = Program::new("G0 X1\n", Dialect::fanuc_mill())?;
+    /// let summary = Lint::empty().with_rule(Both).only(["first"]).run(&program);
+    /// assert!(summary.diagnostics().is_empty());
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
+    #[must_use]
+    pub fn wants(&self, code: &str) -> bool {
+        self.chosen.is_none_or(|chosen| chosen.contains(code))
+    }
+
+    /// Reports a finding: about the line with index `line`, or about the
+    /// whole program for `None`. The message is formatted only when the code
+    /// is [wanted](Self::wants).
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::lint::{Context, Lint, Rule, Severity};
+    /// use nclex::program::{Line, Program};
+    /// use nclex::state::State;
+    ///
+    /// /// A whole-program info with the number of lines.
+    /// #[derive(Default)]
+    /// struct Count(usize);
+    ///
+    /// impl Rule for Count {
+    ///     fn codes(&self) -> &'static [&'static str] {
+    ///         &["lines"]
+    ///     }
+    ///
+    ///     fn line(&mut self, _: &mut Context<'_>, _: Line<'_>, _: &State) {
+    ///         self.0 += 1;
+    ///     }
+    ///
+    ///     fn end(&mut self, cx: &mut Context<'_>, _: Line<'_>, _: &State) {
+    ///         cx.report(None, Severity::Info, "lines", format_args!("{} lines", self.0));
+    ///     }
+    /// }
+    ///
+    /// let program = Program::new("G0 X1\nG0 X2\n", Dialect::fanuc_mill())?;
+    /// let summary = Lint::empty().with_rule(Count::default()).run(&program);
+    /// assert_eq!(summary.diagnostics()[0].line(), None);
+    /// assert_eq!(summary.diagnostics()[0].message(), "2 lines");
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
+    pub fn report(
+        &mut self,
+        line: Option<usize>,
+        severity: Severity,
+        code: &'static str,
+        message: impl fmt::Display,
+    ) {
+        if self.wants(code) {
+            self.found.push(Diagnostic {
+                line,
+                severity,
+                code,
+                message: message.to_string(),
+            });
+        }
+    }
+}
+
+/// A run of lint: the rules to run and the codes to report.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::lint::Lint;
+/// use nclex::program::Program;
+///
+/// let program = Program::new("G0 X1 X2 @\n", Dialect::fanuc_mill())?;
+/// let summary = Lint::new().only(["unexpected-char"]).run(&program);
+/// assert_eq!(summary.diagnostics().len(), 1);
+/// assert_eq!(summary.diagnostics()[0].code(), "unexpected-char");
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
+pub struct Lint {
+    rules: Vec<Box<dyn Rule>>,
+    chosen: Option<BTreeSet<String>>,
+}
+
+impl fmt::Debug for Lint {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Lint")
+            .field("codes", &self.codes().collect::<Vec<_>>())
+            .field("chosen", &self.chosen)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Default for Lint {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Lint {
+    /// Every built-in rule, every code (N-2.4).
+    ///
+    /// ```
+    /// use nclex::lint::Lint;
+    ///
+    /// assert!(Lint::new().codes().any(|code| code == "unknown-code"));
+    /// ```
+    #[must_use]
+    pub fn new() -> Self {
+        Self::empty()
+            .with_rule(ParseIssues::default())
+            .with_rule(DuplicateAddress::default())
+            .with_rule(UnknownCode::default())
+    }
+
+    /// No rule at all, to run only the rules given with
+    /// [`with_rule`](Self::with_rule).
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::lint::{Lint, UnknownCode};
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("G0 X1 X2\nG77\n", Dialect::fanuc_mill())?;
+    /// let summary = Lint::empty().with_rule(UnknownCode::default()).run(&program);
+    /// assert_eq!(summary.warnings(), 1);
+    /// assert_eq!(summary.errors(), 0);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
+    #[must_use]
+    pub const fn empty() -> Self {
+        Self {
+            rules: Vec::new(),
+            chosen: None,
+        }
+    }
+
+    /// Adds a rule, run after those already given.
+    ///
+    /// ```
+    /// use nclex::lint::{DuplicateAddress, Lint, ParseIssues};
+    ///
+    /// let lint = Lint::empty().with_rule(DuplicateAddress::default());
+    /// assert_eq!(lint.codes().collect::<Vec<_>>(), ["duplicate-address"]);
+    /// let lint = lint.with_rule(ParseIssues::default());
+    /// assert_eq!(lint.codes().count(), 6);
+    /// ```
+    #[must_use]
+    pub fn with_rule(mut self, rule: impl Rule + 'static) -> Self {
+        self.rules.push(Box::new(rule));
+        self
+    }
+
+    /// Reports only the codes given, in place of any chosen before (N-2.4).
+    /// A rule none of whose codes is chosen does not run; a code no rule has
+    /// chooses nothing ([`codes`](Self::codes) lists those there are).
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::lint::Lint;
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("G0 X1 X2\nG77\n", Dialect::fanuc_mill())?;
+    /// let summary = Lint::new().only(["unknown-code"]).run(&program);
+    /// assert_eq!(summary.diagnostics()[0].code(), "unknown-code");
+    /// assert_eq!(summary.diagnostics().len(), 1);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
+    #[must_use]
+    pub fn only<I>(mut self, codes: I) -> Self
+    where
+        I: IntoIterator,
+        I::Item: Into<String>,
+    {
+        self.chosen = Some(codes.into_iter().map(Into::into).collect());
+        self
+    }
+
+    /// The codes of the rules, rule by rule, each rule's in its own order.
+    ///
+    /// ```
+    /// use nclex::lint::Lint;
+    ///
+    /// let codes: Vec<_> = Lint::new().codes().collect();
+    /// assert_eq!(codes.first(), Some(&"unclosed-comment"));
+    /// assert_eq!(codes.last(), Some(&"unknown-code"));
+    /// ```
+    pub fn codes(&self) -> impl Iterator<Item = &'static str> + '_ {
+        self.rules
+            .iter()
+            .flat_map(|rule| rule.codes().iter().copied())
+    }
+
+    /// Lints `program` in one walk (N-2.2) and returns the diagnostics in
+    /// order (N-2.3) with their counts (N-2.5).
+    ///
+    /// Diagnostics are sorted by line, whole-program findings first; then by
+    /// rank of severity, errors first; then by code. Those equal in all three
+    /// keep the order of their rules, and of reporting within a rule.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::lint::Lint;
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("G77 @\nG0 X1 X2\n", Dialect::fanuc_mill())?;
+    /// let summary = Lint::new().run(&program);
+    /// let codes: Vec<_> = summary.diagnostics().iter().map(|d| d.code()).collect();
+    /// assert_eq!(codes, ["unexpected-char", "unknown-code", "duplicate-address"]);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
+    #[must_use]
+    pub fn run(self, program: &Program) -> Summary {
+        let chosen = self.chosen;
+        let mut rules: Vec<(Box<dyn Rule>, Vec<Diagnostic>)> = self
+            .rules
+            .into_iter()
+            .filter(|rule| {
+                chosen
+                    .as_ref()
+                    .is_none_or(|chosen| rule.codes().iter().any(|&code| chosen.contains(code)))
+            })
+            .map(|rule| (rule, Vec::new()))
+            .collect();
+        let dialect = program.dialect();
+        let chosen = chosen.as_ref();
+        let mut walk = states(program);
+        let mut last = None;
+        while let Some(line) = walk.advance() {
+            for (rule, found) in &mut rules {
+                if !rule.done() {
+                    let mut cx = Context {
+                        dialect,
+                        chosen,
+                        found,
+                    };
+                    rule.line(&mut cx, line, walk.state());
+                }
+            }
+            last = Some(line);
+        }
+        // A program has at least one line (P-2.1).
+        if let Some(last) = last {
+            for (rule, found) in &mut rules {
+                let mut cx = Context {
+                    dialect,
+                    chosen,
+                    found,
+                };
+                rule.end(&mut cx, last, walk.state());
+            }
+        }
+        let mut diagnostics: Vec<Diagnostic> =
+            rules.into_iter().flat_map(|(_, found)| found).collect();
+        diagnostics.sort_by(|a, b| {
+            a.line
+                .cmp(&b.line)
+                .then_with(|| b.severity.cmp(&a.severity))
+                .then_with(|| a.code.as_bytes().cmp(b.code.as_bytes()))
+        });
+        Summary::new(diagnostics)
+    }
+}
+
+/// Lints `program` with every built-in rule: `Lint::new().run(program)`.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::lint::lint;
+/// use nclex::program::Program;
+///
+/// let program = Program::new("%\nO1\nG0 X1\nM30\n%\n", Dialect::fanuc_mill())?;
+/// assert!(lint(&program).diagnostics().is_empty());
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
+#[must_use]
+pub fn lint(program: &Program) -> Summary {
+    Lint::new().run(program)
+}
+
+/// The result of lint (N-2.5): the diagnostics in order and how many there
+/// are of each severity.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::lint::lint;
+/// use nclex::program::Program;
+///
+/// let program = Program::new("G0 X1 X2 @\nG77\n", Dialect::fanuc_mill())?;
+/// let summary = lint(&program);
+/// assert_eq!((summary.errors(), summary.warnings(), summary.infos()), (1, 2, 0));
+/// assert!(!summary.is_clean());
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Summary {
+    diagnostics: Vec<Diagnostic>,
+    errors: usize,
+    warnings: usize,
+    infos: usize,
+}
+
+impl Summary {
+    fn new(diagnostics: Vec<Diagnostic>) -> Self {
+        let count = |severity| {
+            diagnostics
+                .iter()
+                .filter(|diagnostic| diagnostic.severity == severity)
+                .count()
+        };
+        let (errors, warnings, infos) = (
+            count(Severity::Error),
+            count(Severity::Warning),
+            count(Severity::Info),
+        );
+        Self {
+            diagnostics,
+            errors,
+            warnings,
+            infos,
+        }
+    }
+
+    /// The diagnostics, in order (N-2.3).
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::lint::lint;
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("G0 X1\nY1 Y2\n", Dialect::fanuc_mill())?;
+    /// let summary = lint(&program);
+    /// assert_eq!(summary.diagnostics()[0].message(), "address Y appears 2 times");
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
+    #[must_use]
+    pub fn diagnostics(&self) -> &[Diagnostic] {
+        &self.diagnostics
+    }
+
+    /// The diagnostics, in order, by value.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::lint::lint;
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("G0 X1\nY1 Y2\n", Dialect::fanuc_mill())?;
+    /// let diagnostics = lint(&program).into_diagnostics();
+    /// assert_eq!(diagnostics.len(), 1);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
+    #[must_use]
+    pub fn into_diagnostics(self) -> Vec<Diagnostic> {
+        self.diagnostics
+    }
+
+    /// How many diagnostics are errors.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::lint::lint;
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("X1 X2\nY1 Y2\n", Dialect::fanuc_mill())?;
+    /// assert_eq!(lint(&program).errors(), 2);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
+    #[must_use]
+    pub const fn errors(&self) -> usize {
+        self.errors
+    }
+
+    /// How many diagnostics are warnings.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::lint::lint;
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("G77 M777\n", Dialect::fanuc_mill())?;
+    /// assert_eq!(lint(&program).warnings(), 2);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
+    #[must_use]
+    pub const fn warnings(&self) -> usize {
+        self.warnings
+    }
+
+    /// How many diagnostics are infos.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::lint::lint;
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("G77 M777\n", Dialect::fanuc_mill())?;
+    /// assert_eq!(lint(&program).infos(), 0);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
+    #[must_use]
+    pub const fn infos(&self) -> usize {
+        self.infos
+    }
+
+    /// Whether the program is clean: it has no errors (N-2.5).
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::lint::lint;
+    /// use nclex::program::Program;
+    ///
+    /// // Warnings leave a program clean.
+    /// let program = Program::new("G77\n", Dialect::fanuc_mill())?;
+    /// assert!(lint(&program).is_clean());
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
+    #[must_use]
+    pub const fn is_clean(&self) -> bool {
+        self.errors == 0
+    }
+}
+
+/// Every diagnostic of the lexer on a line, in the order of the tokens
+/// (N-3.1): `unclosed-comment`, `word-no-value` and `bad-macro` are errors,
+/// `unexpected-char` and `number-out-of-range` warnings.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::lint::{Lint, ParseIssues};
+/// use nclex::program::Program;
+///
+/// let program = Program::new("G0 X1 ABC\n", Dialect::fanuc_mill())?;
+/// let summary = Lint::empty().with_rule(ParseIssues::default()).run(&program);
+/// assert_eq!(
+///     summary.diagnostics()[0].message(),
+///     "address 'ABC' without a numeric value"
+/// );
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct ParseIssues {}
+
+impl Rule for ParseIssues {
+    fn codes(&self) -> &'static [&'static str] {
+        &[
+            "unclosed-comment",
+            "word-no-value",
+            "bad-macro",
+            "unexpected-char",
+            "number-out-of-range",
+        ]
+    }
+
+    fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {
+        let at = Some(line.index());
+        for token in line.tokens() {
+            let Some(code) = token.code() else {
+                continue;
+            };
+            let text = Repr(token.text());
+            let name = code.as_str();
+            match code {
+                DiagnosticCode::UnclosedComment => {
+                    cx.report(at, Severity::Error, name, "unclosed '(' comment");
+                }
+                DiagnosticCode::WordNoValue => {
+                    cx.report(
+                        at,
+                        Severity::Error,
+                        name,
+                        format_args!("address {text} without a numeric value"),
+                    );
+                }
+                DiagnosticCode::BadMacro => {
+                    let message = "'#' not followed by a variable number";
+                    cx.report(at, Severity::Error, name, message);
+                }
+                DiagnosticCode::UnexpectedChar => {
+                    cx.report(
+                        at,
+                        Severity::Warning,
+                        name,
+                        format_args!("unexpected character {text}"),
+                    );
+                }
+                DiagnosticCode::NumberOutOfRange => {
+                    cx.report(
+                        at,
+                        Severity::Warning,
+                        name,
+                        format_args!("number {text} is out of range"),
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// A line with two or more words of one address other than `G` and `M`
+/// (N-3.2): an error `duplicate-address` per such address, in the order of
+/// the address's first word.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::lint::{DuplicateAddress, Lint};
+/// use nclex::program::Program;
+///
+/// let program = Program::new("G0 G90 X1 Y2 X3 M3 M8\n", Dialect::fanuc_mill())?;
+/// let summary = Lint::empty().with_rule(DuplicateAddress::default()).run(&program);
+/// assert_eq!(summary.diagnostics()[0].message(), "address X appears 2 times");
+/// assert_eq!(summary.diagnostics().len(), 1);
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct DuplicateAddress {}
+
+/// The index of an address letter, `A` to `Z`, among the 26.
+fn letter(address: char) -> Option<usize> {
+    let index = u32::from(address).checked_sub(u32::from('A'))?;
+    usize::try_from(index).ok().filter(|&index| index < 26)
+}
+
+impl Rule for DuplicateAddress {
+    fn codes(&self) -> &'static [&'static str] {
+        &["duplicate-address"]
+    }
+
+    fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {
+        let block = cx.dialect().block_address();
+        let counted = |address: char| address != block && address != 'G' && address != 'M';
+        let mut counts = [0_usize; 26];
+        let mut repeated = false;
+        let mut words = line.tokens();
+        while let Some((address, _)) = words.next_word_value() {
+            if counted(address) {
+                if let Some(count) = letter(address).and_then(|index| counts.get_mut(index)) {
+                    *count += 1;
+                    repeated |= *count > 1;
+                }
+            }
+        }
+        if !repeated {
+            return;
+        }
+        // In the order of each address's first word; a count is reported once.
+        let mut words = line.tokens();
+        while let Some((address, _)) = words.next_word_value() {
+            if counted(address) {
+                if let Some(count) = letter(address).and_then(|index| counts.get_mut(index)) {
+                    if *count > 1 {
+                        cx.report(
+                            Some(line.index()),
+                            Severity::Error,
+                            "duplicate-address",
+                            format_args!("address {address} appears {count} times"),
+                        );
+                    }
+                    *count = 0;
+                }
+            }
+        }
+    }
+}
+
+/// Each `G` or `M` word with a number that the dialect's complete table of
+/// its address does not know (N-3.3): a warning `unknown-code`. Expressions,
+/// numbers out of range and tables that are not complete are not judged.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::lint::{Lint, UnknownCode};
+/// use nclex::program::Program;
+///
+/// let program = Program::new("G0 G77 X1 M#1\n", Dialect::fanuc_mill())?;
+/// let summary = Lint::empty().with_rule(UnknownCode::default()).run(&program);
+/// assert_eq!(summary.diagnostics()[0].message(), "G77 is not in profile fanuc-mill");
+/// assert_eq!(summary.diagnostics().len(), 1);
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct UnknownCode {}
+
+impl Rule for UnknownCode {
+    fn codes(&self) -> &'static [&'static str] {
+        &["unknown-code"]
+    }
+
+    fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {
+        let dialect = cx.dialect();
+        let block = dialect.block_address();
+        let judged = |address: char| {
+            (address == 'G' || address == 'M')
+                && address != block
+                && dialect.has_complete_table(address)
+        };
+        if !judged('G') && !judged('M') {
+            return;
+        }
+        for token in line.tokens() {
+            if let TokenKind::Word {
+                address,
+                value: Value::Number(code),
+            } = token.kind()
+            {
+                if judged(address) && dialect.code(address, code).is_none() {
+                    cx.report(
+                        Some(line.index()),
+                        Severity::Warning,
+                        "unknown-code",
+                        format_args!("{} is not in profile {}", token.text(), dialect.name()),
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// A text quoted as Python's `repr` quotes a string (N-3.1), escaping only
+/// control characters (N-6.6).
+struct Repr<'a>(&'a str);
+
+impl fmt::Display for Repr<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let quote = if self.0.contains('\'') && !self.0.contains('"') {
+            '"'
+        } else {
+            '\''
+        };
+        f.write_char(quote)?;
+        for c in self.0.chars() {
+            match c {
+                '\\' => f.write_str("\\\\")?,
+                '\n' => f.write_str("\\n")?,
+                '\r' => f.write_str("\\r")?,
+                '\t' => f.write_str("\\t")?,
+                _ if c == quote => {
+                    f.write_char('\\')?;
+                    f.write_char(c)?;
+                }
+                _ if c.is_control() => {
+                    let code = u32::from(c);
+                    if code < 0x100 {
+                        write!(f, "\\x{code:02x}")?;
+                    } else {
+                        write!(f, "\\u{code:04x}")?;
+                    }
+                }
+                _ => f.write_char(c)?,
+            }
+        }
+        f.write_char(quote)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::string::ToString as _;
+
+    use super::Repr;
+
+    #[test]
+    fn repr_quotes_as_python() {
+        for (text, quoted) in [
+            ("@", "'@'"),
+            ("'", "\"'\""),
+            ("\"", "'\"'"),
+            ("'\"", "'\\'\"'"),
+            ("\\", "'\\\\'"),
+            ("\t\n\r", "'\\t\\n\\r'"),
+            ("\u{1}\u{7f}\u{85}", "'\\x01\\x7f\\x85'"),
+            ("é\u{a0}€", "'é\u{a0}€'"),
+        ] {
+            assert_eq!(Repr(text).to_string(), quoted, "{text:?}");
+        }
+    }
+}

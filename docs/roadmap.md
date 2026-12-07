@@ -91,7 +91,7 @@ Steps in order, each a pull request that lands its tests before its code:
       others from their manufacturers' manuals, including the distance codes
       of Fanuc lathes; codes with source `nctab` reach zero before 0.4.0
       ([research](research/code-dictionaries.md))
-- [ ] `Rule` trait; rules see the program once, in order, and may stop early;
+- [x] `Rule` trait; rules see the program once, in order, and may stop early;
       order, selection and summary (N-2); the rules of lines and blocks (N-3)
 - [ ] The modal rules (N-4)
 - [ ] The arc rules (N-5), with exact radii
