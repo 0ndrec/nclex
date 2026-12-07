@@ -143,10 +143,6 @@ behaviour, written again from nclex's own specification and tests.
 - [ ] Move geometry for viewers: each segment with its start, end, centre,
       plane and turns, not only its length, so that nctab and other tools can
       draw the path from one walk
-- [ ] Cycle time: feed and rapid limits, acceleration per axis and a
-      look-ahead over trapezoid profiles, as dialect data; a time per line that
-      sums to the program's, clearly an estimate (overrides and dwell waits
-      left out)
 
 ## M5 — Edit (`edit` feature) → 0.5.0
 
@@ -193,3 +189,14 @@ linear-algebra crate for the coordinate transforms of M5 only:
       `deny.toml` asks for dependencies usable under both MIT and Apache-2.0
 - [ ] No regression: the differential test against nctab and the benchmarks give
       the same results for rotate, mirror and scale as before the move
+
+## 2.0 and later — cycle time
+
+Out of scope for 0.x and 1.x (see the non-goals in [goals](goals.md)): a large
+task of its own, which would need machine data that dialects do not carry and
+an API of its own.
+
+- [ ] Cycle time: feed and rapid limits, acceleration per axis and a
+      look-ahead over trapezoid profiles, as machine data; a time per line that
+      sums to the program's, clearly an estimate (overrides and dwell waits
+      left out)
