@@ -647,7 +647,10 @@ impl Dialect {
 
     /// Sets whether arc centres `I J K` are absolute coordinates.
     ///
+    /// With the `sim` feature, for path lengths:
+    ///
     /// ```
+    /// # #[cfg(feature = "sim")] {
     /// use nclex::dialect::Dialect;
     /// use nclex::path::path_lengths;
     /// use nclex::program::Program;
@@ -660,6 +663,7 @@ impl Dialect {
     /// let centres = Program::new(source, absolute)?;
     /// assert_eq!(path_lengths(&offsets, 3).arc().to_string(), "15.708");
     /// assert_eq!(path_lengths(&centres, 3).arc().to_string(), "10.367");
+    /// # }
     /// # Ok::<(), nclex::program::ProgramError>(())
     /// ```
     #[must_use]
