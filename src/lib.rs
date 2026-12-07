@@ -43,6 +43,8 @@
 //! - [`stream`]: reading a program line by line from any `BufRead`.
 //! - `state` (feature `sim`): the modal state of a program at every line.
 //! - `path` (feature `sim`): the length of every motion line, and of the path.
+//! - `lint` (feature `lint`): what a control would refuse in a program, or
+//!   what is probably a mistake.
 //! - [`number`]: exact fixed-point decimals.
 //! - [`dialect`]: controller dialects.
 //! - [`modal`]: what G and M codes do: motion modes, planes, distance mode and
@@ -61,6 +63,9 @@ extern crate alloc;
 
 pub mod dialect;
 pub mod lex;
+#[cfg(feature = "lint")]
+#[cfg_attr(docsrs, doc(cfg(feature = "lint")))]
+pub mod lint;
 pub mod modal;
 pub mod number;
 #[cfg(feature = "sim")]

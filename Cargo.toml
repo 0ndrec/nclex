@@ -26,6 +26,9 @@ serde = ["dep:serde"]
 ## Modal state and path lengths: the state of the control at every line of a
 ## program, and the length of every move. Adds `libm` for a portable `atan2`.
 sim = ["dep:libm"]
+## Lint: what a control would refuse in a program, or what is probably a
+## mistake, with rules of your own beside the built-in ones. Enables `sim`.
+lint = ["sim"]
 
 [dependencies]
 libm = { version = "0.2.16", optional = true, default-features = false }
