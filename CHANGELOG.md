@@ -88,7 +88,17 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 ### Deprecated
 
 - Dialect files without `format` (the form of 0.3). They keep loading until
-  1.0; reading one and writing the dialect converts it to format 2.
+  1.0; reading one and writing the dialect converts it to format 2. The
+  example `convert_dialect` converts one file, writing `<name>.format2.toml`
+  next to it; it never changes the original or overwrites a file:
+
+  ```sh
+  cargo run --example convert_dialect --features serde -- shop.toml
+  ```
+
+  A dialect whose name a file of format 2 cannot take (one outside D-1.2, or
+  a built-in dialect's) is not converted until `id` is given a name of its
+  own.
 
 ## [0.3.1] - 2026-12-07
 
