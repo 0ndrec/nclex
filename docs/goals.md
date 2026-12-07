@@ -105,12 +105,10 @@ explains the use case.
 
 - **Executing macro programs.** Fanuc Custom Macro B and similar are lexed and
   kept intact, but not evaluated.
-- **Machine kinematics and the control's own timing.** Joint-space transforms
-  of multi-axis machines, servo behaviour and the exact time a particular
-  control takes are not modelled. A cycle-time *estimate* from feed, rapid and
-  acceleration limits given as dialect data is planned before 1.0 (machine
-  model in the [roadmap](roadmap.md#machine-model-sim--after-m4-before-10)):
-  it is always called an estimate and never presented as the control's time.
+- **Machine kinematics, acceleration and cycle time.** Path geometry is
+  measured; how a machine moves along it is not modelled, in 0.x or 1.x. A
+  cycle-time estimate is a large task of its own and is considered from 2.0
+  at the earliest ([roadmap](roadmap.md#20-and-later--cycle-time)).
 - **3D-printer firmware dialects** (Marlin, Klipper, RepRap). Nothing prevents a
   dialect description for them later, but they are not designed for or tested.
 - **Generating programs from geometry** (CAM) and **talking to controllers** (DNC).
