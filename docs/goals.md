@@ -84,7 +84,8 @@ milestone has measured them they are targets, not claims.
 - Semantic versioning, checked with `cargo semver-checks` before every release.
 - Enums and structs that may grow are `#[non_exhaustive]`.
 - MSRV is declared in `Cargo.toml` and tested in CI.
-- **Check:** `missing_docs` is denied; CI builds docs with warnings as errors.
+- **Check:** `missing_docs` is denied; CI builds docs with warnings as errors
+  and denies rustdoc's `missing-doc-code-examples` (on nightly).
 
 ## G8 — Lean dependencies
 
@@ -104,8 +105,12 @@ explains the use case.
 
 - **Executing macro programs.** Fanuc Custom Macro B and similar are lexed and
   kept intact, but not evaluated.
-- **Machine kinematics, acceleration and cycle-time prediction.** Path geometry is
-  measured; how a machine moves along it is not modelled.
+- **Machine kinematics and the control's own timing.** Joint-space transforms
+  of multi-axis machines, servo behaviour and the exact time a particular
+  control takes are not modelled. A cycle-time *estimate* from feed, rapid and
+  acceleration limits given as dialect data is planned before 1.0 (machine
+  model in the [roadmap](roadmap.md#machine-model-sim--after-m4-before-10)):
+  it is always called an estimate and never presented as the control's time.
 - **3D-printer firmware dialects** (Marlin, Klipper, RepRap). Nothing prevents a
   dialect description for them later, but they are not designed for or tested.
 - **Generating programs from geometry** (CAM) and **talking to controllers** (DNC).
