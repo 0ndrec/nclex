@@ -131,12 +131,29 @@ impl Decimal {
     }
 
     /// The digits of the value as an integer, sign included.
+    ///
+    /// ```
+    /// use nclex::number::Decimal;
+    ///
+    /// let d: Decimal = "-12.50".parse()?;
+    /// assert_eq!(d.mantissa(), -1250);
+    /// # Ok::<(), nclex::number::ParseDecimalError>(())
+    /// ```
     #[must_use]
     pub const fn mantissa(self) -> i64 {
         self.mantissa
     }
 
     /// The number of fraction digits.
+    ///
+    /// ```
+    /// use nclex::number::Decimal;
+    ///
+    /// let d: Decimal = "-12.50".parse()?;
+    /// assert_eq!(d.scale(), 2);
+    /// assert_eq!("7.".parse::<Decimal>()?.scale(), 0);
+    /// # Ok::<(), nclex::number::ParseDecimalError>(())
+    /// ```
     #[must_use]
     pub const fn scale(self) -> u8 {
         self.scale
@@ -314,6 +331,13 @@ impl fmt::Debug for Decimal {
 }
 
 /// Why text could not be parsed as a [`Decimal`].
+///
+/// ```
+/// use nclex::number::Decimal;
+///
+/// let error = "1.2.3".parse::<Decimal>().unwrap_err();
+/// assert_eq!(error.to_string(), "invalid decimal number");
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParseDecimalError {
     kind: DecimalErrorKind,
@@ -321,6 +345,13 @@ pub struct ParseDecimalError {
 
 impl ParseDecimalError {
     /// What was wrong with the text.
+    ///
+    /// ```
+    /// use nclex::number::{Decimal, DecimalErrorKind};
+    ///
+    /// let error = "x".parse::<Decimal>().unwrap_err();
+    /// assert_eq!(error.kind(), DecimalErrorKind::Invalid);
+    /// ```
     #[must_use]
     pub const fn kind(&self) -> DecimalErrorKind {
         self.kind
@@ -328,6 +359,13 @@ impl ParseDecimalError {
 }
 
 /// The kind of a [`ParseDecimalError`].
+///
+/// ```
+/// use nclex::number::{Decimal, DecimalErrorKind};
+///
+/// let error = "1234567890.1234567890".parse::<Decimal>().unwrap_err();
+/// assert_eq!(error.kind(), DecimalErrorKind::OutOfRange);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum DecimalErrorKind {
