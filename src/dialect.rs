@@ -37,7 +37,16 @@ mod file;
 /// other serde format. The fields are those of
 /// [nctab](https://github.com/0ndrec/nctab) machine profiles; only `id` is
 /// required, the others default to [`generic_iso`](Self::generic_iso), and keys
-/// this crate does not use are ignored.
+/// this crate does not use are ignored. A file with the key `format` is
+/// refused: it is a dialect file of format 2, which nclex 0.4 and later read.
+///
+/// Coming in 0.4 ([dialect specification]): files of format 2, which state
+/// every field or name a built-in dialect by revision, and refuse anything
+/// ambiguous. Files of this form, without `format`, keep loading until 1.0,
+/// except that a key this crate does not know is refused, as nctab refuses
+/// it; reading one and writing it back converts it to format 2.
+///
+/// [dialect specification]: https://github.com/0ndrec/nclex/blob/main/docs/spec/dialect.md
 ///
 /// ```toml
 /// id = "shop-mill"

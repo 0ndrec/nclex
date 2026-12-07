@@ -8,6 +8,16 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 
 ## [Unreleased]
 
+Preparation for the dialect files of 0.4 (format 2): files of 0.3 keep loading
+in 0.4, except that a key nclex does not know will be refused, as nctab refuses
+it. See the [dialect specification](docs/spec/dialect.md).
+
+### Changed
+
+- A dialect file with the key `format` is refused with a message that it is a
+  file of format 2, read by nclex 0.4 and later. Before, it failed on a missing
+  `id`, or loaded with the key ignored when it had one.
+
 ## [0.3.0] - 2026-12-06
 
 Modal state and path lengths (milestone 3, feature `sim`): the state of the

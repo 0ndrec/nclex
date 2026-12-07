@@ -32,6 +32,23 @@ fn only_the_id_is_required() {
 }
 
 #[test]
+fn files_of_a_later_format_are_refused() {
+    // State specification M-1.4: format 2 is read from nclex 0.4.
+    for text in [
+        "format = 2
+name = \"shop\"",
+        "format = 2
+id = \"shop\"",
+        "format = \"anything\"
+id = \"shop\"",
+    ] {
+        let error = load(text).unwrap_err();
+        assert!(error.message().contains("`format`"), "{error}");
+        assert!(error.message().contains("0.4"), "{error}");
+    }
+}
+
+#[test]
 fn every_lexical_field_can_be_set() {
     let text = r#"
         id = "shop"

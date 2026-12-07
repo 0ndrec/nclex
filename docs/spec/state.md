@@ -53,6 +53,11 @@ effects of M-1.1 have no file key yet. The arc tolerance (M-1.5) has the key
 (`0.002` or `"0.002"`), at least 0, written back as a string so that it stays
 exact; without the key it is 0.002.
 
+A file with the key `format` is written for a later dialect file form (format
+2, from nclex 0.4) and is refused, whatever else it holds, with a message that
+names the key and the version it needs, rather than read as this form with its
+other keys ignored.
+
 **M-1.5 Arc tolerance.** A dialect has an arc tolerance `t`, a decimal of at
 least 0 in program units: how far the half chord of an arc given by `R` may
 exceed `|R|` (M-4.5), as a control accepts end points that CAM output rounded.
