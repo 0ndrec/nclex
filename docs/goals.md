@@ -38,12 +38,18 @@ No floating point is used to store or compare program values.
 
 Everything the lexer needs to know about a controller comes from a `Dialect`
 value: comment styles, block-number address, block-skip mark, program delimiters,
-axis letters and the code dictionary. Built-in dialects cover at least the five
-profiles nctab ships (`fanuc-mill`, `fanuc-turn`, `haas-mill`, `siemens-iso`,
-`generic-iso`); user dialects load from TOML.
+axis letters and the code dictionary. Built-in dialects cover at least
+`fanuc-mill`, `fanuc-turn`, `haas-mill`, `siemens-iso` and `generic-iso`, with
+data cited per code from documents about the controls; user dialects load
+from files that are either complete or based on a named revision of a built-in
+dialect, and a file that is ambiguous or contradicts itself is refused
+([dialect specification](spec/dialect.md)). nctab's machine profiles load
+through an adapter.
 
-- **Check:** a test per built-in dialect against its corpus programs; a TOML
-  round-trip test for the dialect schema.
+- **Check:** a test per built-in dialect against its corpus programs and its
+  data file; a round-trip test for the dialect file form; a test per refused
+  file case; a test that the codes without a source other than nctab never
+  grow in number.
 
 ## G5 — Agreement with the reference
 

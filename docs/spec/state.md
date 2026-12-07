@@ -31,6 +31,8 @@ integer; `G54.1` and other codes with a fraction have no effect. The effects are
 | Coolant on, off | | 7, 8 on; 9 off |
 
 The five built-in dialects share this table. A dialect can map or unmap any code.
+From 0.4 the effects are part of a dialect's code table ([D-1.3, D-1.4](dialect.md)),
+and a code may have one effect of each group.
 
 **M-1.2 Word addresses.** A dialect names the address of the tool number (`T`),
 radius offset (`D`), length offset (`H`), feed (`F`) and spindle speed (`S`).
@@ -39,7 +41,9 @@ Each is an ASCII letter stored in upper case.
 **M-1.3 Arc centres.** A dialect says whether `I J K` are offsets from the arc's
 start point (the built-in default, Fanuc) or absolute coordinates.
 
-**M-1.4 File form.** With the `serde` feature the file keys are nctab's:
+**M-1.4 File form.** *Replaced in 0.4 by the [dialect specification](dialect.md)
+(D-3, and D-6 for nctab's profiles); until then:* with the `serde` feature the
+file keys are nctab's:
 `planes` (for example `{ G17 = "XY", G18 = "ZX", G19 = "YZ" }`), `absolute` and
 `incremental` (`"G90"`, `"G91"`), `tool_word`, `radius_comp`, `length_comp`,
 `feed`, `spindle` and `arc_center_absolute`. A plane is one of `XY`, `ZX`, `YZ`.
