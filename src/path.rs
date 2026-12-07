@@ -45,6 +45,21 @@ use crate::state::{State, States, states};
 const ZERO: Decimal = Decimal::from_valid_parts(0, 0);
 
 /// What a motion line contributes to the path (M-4.1).
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::path::{Measure, Reason, segments};
+/// use nclex::program::Program;
+///
+/// let program = Program::new("G0 X0 Y0\nG0 X10\nG1 Y10 F200\nM30\n", Dialect::fanuc_mill())?;
+/// let measures: Vec<_> = segments(&program, 3).map(|(_, m)| m).collect();
+/// assert_eq!(measures, [
+///     Measure::Unmeasured(Reason::Position),
+///     Measure::Rapid("10.000".parse()?),
+///     Measure::Linear("10.000".parse()?),
+/// ]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Measure {
     /// A rapid move, and its length.
@@ -59,6 +74,15 @@ pub enum Measure {
 
 impl Measure {
     /// The length, if the line was measured.
+    ///
+    /// ```
+    /// use nclex::path::{Measure, Reason};
+    ///
+    /// let arc = Measure::Arc("15.708".parse()?);
+    /// assert_eq!(arc.length().map(|l| l.to_string()).as_deref(), Some("15.708"));
+    /// assert_eq!(Measure::Unmeasured(Reason::Cycle).length(), None);
+    /// # Ok::<(), nclex::number::ParseDecimalError>(())
+    /// ```
     #[must_use]
     pub const fn length(self) -> Option<Decimal> {
         match self {
@@ -69,6 +93,22 @@ impl Measure {
 }
 
 /// Why a motion line was not measured (M-4.8).
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::path::{Measure, Reason, segments};
+/// use nclex::program::Program;
+///
+/// let program = Program::new("G0 X0 Y0\nG2 X10 Y0\nG81 X5 Z-5 R1\n", Dialect::fanuc_mill())?;
+/// let reasons: Vec<_> = segments(&program, 3)
+///     .filter_map(|(_, m)| match m {
+///         Measure::Unmeasured(reason) => Some(reason),
+///         _ => None,
+///     })
+///     .collect();
+/// assert_eq!(reasons, [Reason::Position, Reason::Centre, Reason::Cycle]);
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Reason {
@@ -89,6 +129,21 @@ pub enum Reason {
 /// The measure of `line`, given its state, or `None` if it is not a motion line
 /// (M-4.1). `dialect` is the program's; `digits` is the number of decimals of
 /// the length, at most 18 (a larger value counts as 18).
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::path::{Measure, measure};
+/// use nclex::program::Program;
+/// use nclex::state::states;
+///
+/// let program = Program::new("G0 X0 Y0\n(comment)\nG1 X3 Y4 F100\n", Dialect::fanuc_mill())?;
+/// let measures: Vec<_> = states(&program)
+///     .map(|(line, state)| measure(line, &state, program.dialect(), 2))
+///     .collect();
+/// assert_eq!(measures[1], None);
+/// assert_eq!(measures[2], Some(Measure::Linear("5.00".parse()?)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[must_use]
 pub fn measure(line: Line<'_>, state: &State, dialect: &Dialect, digits: u8) -> Option<Measure> {
     if !state.moves() {
@@ -106,6 +161,17 @@ pub fn measure(line: Line<'_>, state: &State, dialect: &Dialect, digits: u8) -> 
 }
 
 /// The motion lines of `program` and their measures, in order (M-4.1).
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::path::segments;
+/// use nclex::program::Program;
+///
+/// let program = Program::new("G0 X0 Y0\n(comment)\nG1 X3 Y4 F100\nM30\n", Dialect::fanuc_mill())?;
+/// let motion_lines: Vec<_> = segments(&program, 3).map(|(line, _)| line.index()).collect();
+/// assert_eq!(motion_lines, [0, 2]);
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
 #[must_use]
 pub fn segments(program: &Program, digits: u8) -> Segments<'_> {
     Segments {
@@ -116,6 +182,19 @@ pub fn segments(program: &Program, digits: u8) -> Segments<'_> {
 }
 
 /// The motion lines of a program and their measures; see [`segments`].
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::path::{Measure, segments};
+/// use nclex::program::Program;
+///
+/// let program = Program::new("G0 X0 Y0\nG1 X3 Y4 F100\nG1 X6 Y8\n", Dialect::fanuc_mill())?;
+/// let longest = segments(&program, 3)
+///     .filter_map(|(line, m)| Some((m.length()?, line.index())))
+///     .max();
+/// assert_eq!(longest.map(|(_, index)| index), Some(2));
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
 pub struct Segments<'p> {
     walk: States<'p>,
     dialect: &'p Dialect,
@@ -147,6 +226,21 @@ impl fmt::Debug for Segments<'_> {
 
 /// The path lengths of a program (M-4.9): the sums of its rapid, linear and arc
 /// lengths, and the counts of measured and unmeasured motion lines.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::path::{PathLengths, segments};
+/// use nclex::program::Program;
+///
+/// // The sums of one program region, here the lines from 1 on.
+/// let program = Program::new("G0 X0 Y0\nG0 X10\nG1 Y10 F200\n", Dialect::fanuc_mill())?;
+/// let mut region = PathLengths::new(3);
+/// for (_, measure) in segments(&program, 3).filter(|(line, _)| line.index() >= 1) {
+///     region.add(measure);
+/// }
+/// assert_eq!(region.total().to_string(), "20.000");
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PathLengths {
     rapid: Decimal,
@@ -160,6 +254,14 @@ pub struct PathLengths {
 
 impl PathLengths {
     /// Empty sums, with `digits` decimals (at most 18).
+    ///
+    /// ```
+    /// use nclex::path::PathLengths;
+    ///
+    /// let empty = PathLengths::new(2);
+    /// assert_eq!(empty.total().to_string(), "0.00");
+    /// assert_eq!(empty.measured(), 0);
+    /// ```
     #[must_use]
     pub fn new(digits: u8) -> Self {
         let zero = Decimal::from_valid_parts(0, digits.min(MAX_DIGITS));
@@ -176,6 +278,17 @@ impl PathLengths {
 
     /// Adds the measure of one motion line. A length that would make the total
     /// exceed 18 digits is not added; the line counts as unmeasured.
+    ///
+    /// ```
+    /// use nclex::path::{Measure, PathLengths, Reason};
+    ///
+    /// let mut path = PathLengths::new(3);
+    /// path.add(Measure::Linear("12.5".parse()?));
+    /// path.add(Measure::Unmeasured(Reason::Cycle));
+    /// assert_eq!(path.linear().to_string(), "12.500");
+    /// assert_eq!((path.measured(), path.unmeasured()), (1, 1));
+    /// # Ok::<(), nclex::number::ParseDecimalError>(())
+    /// ```
     pub fn add(&mut self, measure: Measure) {
         let added = measure
             .length()
@@ -206,42 +319,121 @@ impl PathLengths {
     }
 
     /// The length of rapid moves.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::path::path_lengths;
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("G0 X0 Y0\nG0 X10\nG1 Y10 F200\nG3 X0 Y20 R10\nG81 Z-5 R1\n", Dialect::fanuc_mill())?;
+    /// let path = path_lengths(&program, 3);
+    /// assert_eq!(path.rapid().to_string(), "10.000");
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub const fn rapid(&self) -> Decimal {
         self.rapid
     }
 
     /// The length of linear moves.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::path::path_lengths;
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("G0 X0 Y0\nG0 X10\nG1 Y10 F200\nG3 X0 Y20 R10\nG81 Z-5 R1\n", Dialect::fanuc_mill())?;
+    /// let path = path_lengths(&program, 3);
+    /// assert_eq!(path.linear().to_string(), "10.000");
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub const fn linear(&self) -> Decimal {
         self.linear
     }
 
     /// The length of arcs.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::path::path_lengths;
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("G0 X0 Y0\nG0 X10\nG1 Y10 F200\nG3 X0 Y20 R10\nG81 Z-5 R1\n", Dialect::fanuc_mill())?;
+    /// let path = path_lengths(&program, 3);
+    /// // A quarter circle of radius 10.
+    /// assert_eq!(path.arc().to_string(), "15.708");
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub const fn arc(&self) -> Decimal {
         self.arc
     }
 
     /// The cutting length: linear moves and arcs.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::path::path_lengths;
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("G0 X0 Y0\nG0 X10\nG1 Y10 F200\nG3 X0 Y20 R10\nG81 Z-5 R1\n", Dialect::fanuc_mill())?;
+    /// let path = path_lengths(&program, 3);
+    /// assert_eq!(path.cutting().to_string(), "25.708");
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub const fn cutting(&self) -> Decimal {
         self.cutting
     }
 
     /// The length of the whole path.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::path::path_lengths;
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("G0 X0 Y0\nG0 X10\nG1 Y10 F200\nG3 X0 Y20 R10\nG81 Z-5 R1\n", Dialect::fanuc_mill())?;
+    /// let path = path_lengths(&program, 3);
+    /// assert_eq!(path.total().to_string(), "35.708");
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub const fn total(&self) -> Decimal {
         self.total
     }
 
     /// The number of motion lines measured.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::path::path_lengths;
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("G0 X0 Y0\nG0 X10\nG1 Y10 F200\nG3 X0 Y20 R10\nG81 Z-5 R1\n", Dialect::fanuc_mill())?;
+    /// let path = path_lengths(&program, 3);
+    /// assert_eq!(path.measured(), 3);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub const fn measured(&self) -> usize {
         self.measured
     }
 
     /// The number of motion lines not measured.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::path::path_lengths;
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("G0 X0 Y0\nG0 X10\nG1 Y10 F200\nG3 X0 Y20 R10\nG81 Z-5 R1\n", Dialect::fanuc_mill())?;
+    /// let path = path_lengths(&program, 3);
+    /// // The first move, from an unknown position, and the drilling cycle.
+    /// assert_eq!(path.unmeasured(), 2);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub const fn unmeasured(&self) -> usize {
         self.unmeasured
@@ -249,6 +441,18 @@ impl PathLengths {
 }
 
 /// The path lengths of `program`, each rounded to `digits` decimals (M-4.9).
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::path::path_lengths;
+/// use nclex::program::Program;
+///
+/// let program = Program::new("G0 X0 Y0\nG0 X10\nG1 Y10 F200\nG3 X0 Y20 R10\nG81 Z-5 R1\n", Dialect::fanuc_mill())?;
+/// let path = path_lengths(&program, 3);
+/// assert_eq!(path.total().to_string(), "35.708");
+/// assert_eq!(path_lengths(&program, 0).total().to_string(), "36");
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
 #[must_use]
 pub fn path_lengths(program: &Program, digits: u8) -> PathLengths {
     let mut lengths = PathLengths::new(digits);
