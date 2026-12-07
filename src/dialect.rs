@@ -12,8 +12,11 @@ use core::fmt;
 use crate::modal::{Compensation, Distance, Effect, FeedMode, Motion, Plane, Spindle, Units};
 use crate::number::Decimal;
 
+mod codes;
 #[cfg(feature = "serde")]
 mod file;
+
+pub use codes::{Code, Effects, ToolChange};
 
 /// The syntax of one family of NC controls.
 ///
@@ -26,7 +29,7 @@ mod file;
 /// assert!(fanuc.paren_comments());
 /// assert!(!Dialect::siemens_iso().paren_comments());
 ///
-/// let shop = Dialect::new("shop").with_program_delimiters(['%', '$'])?;
+/// let shop = Dialect::new("shop")?.with_program_delimiters(['%', '$'])?;
 /// assert!(shop.is_program_delimiter('$'));
 /// # Ok::<(), nclex::dialect::DialectError>(())
 /// ```
@@ -70,12 +73,24 @@ pub struct Dialect {
     program_delimiters: AsciiSet,
     block_address: u8,
     axes: AsciiSet,
-    /// `(address, code, effect)`, sorted by address and code; addresses are
-    /// `G` and `M`.
-    effects: Cow<'static, [(u8, u16, Effect)]>,
+    /// The known codes, sorted by address and value; addresses are `G` and
+    /// `M`, values are in their shortest form.
+    codes: Cow<'static, [Row]>,
+    /// The addresses whose tables are complete (D-1.3): bit 0 `G`, bit 1 `M`.
+    complete: u8,
+    tool_change: ToolChange,
     addresses: WordAddresses,
     absolute_arc_centres: bool,
     arc_tolerance: Decimal,
+    radius_tolerance: Decimal,
+}
+
+/// One known code.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct Row {
+    address: u8,
+    code: Decimal,
+    entry: Code,
 }
 
 impl Dialect {
@@ -91,18 +106,42 @@ impl Dialect {
     /// A dialect with the given name and the values of
     /// [`generic_iso`](Self::generic_iso), to be changed with the `with_` methods.
     ///
+    /// A name is 1 to 64 characters from `a–z`, `0–9` and `-`, starting with a
+    /// letter, and is not the name of a built-in dialect (dialect
+    /// specification, D-1.2).
+    ///
     /// ```
     /// use nclex::dialect::Dialect;
     ///
-    /// let shop = Dialect::new("shop").with_semicolon_comments(false);
+    /// let shop = Dialect::new("shop")?.with_semicolon_comments(false);
     /// assert_eq!(shop.name(), "shop");
     /// // Everything else as in generic-iso.
     /// assert_eq!(shop.axes().collect::<String>(), "XYZABCUVW");
     /// assert!(shop.paren_comments() && !shop.semicolon_comments());
+    /// # Ok::<(), nclex::dialect::DialectError>(())
     /// ```
-    #[must_use]
-    pub fn new(name: impl Into<Cow<'static, str>>) -> Self {
-        Self::generic_iso().named(name.into())
+    ///
+    /// # Errors
+    ///
+    /// [`InvalidName`](DialectErrorKind::InvalidName) for a name outside the
+    /// rule above, [`ReservedName`](DialectErrorKind::ReservedName) for the
+    /// name of a built-in dialect.
+    pub fn new(name: impl Into<Cow<'static, str>>) -> Result<Self, DialectError> {
+        let name = name.into();
+        if !valid_name(&name) {
+            return Err(DialectError::new(DialectErrorKind::InvalidName));
+        }
+        if Self::BUILT_IN.contains(&&*name) {
+            return Err(DialectError::new(DialectErrorKind::ReservedName));
+        }
+        Ok(Self::generic_iso().named(name))
+    }
+
+    /// The values of [`generic_iso`](Self::generic_iso) under a name that is
+    /// not checked, for the files of 0.3, whose `id` is any text.
+    #[cfg(feature = "serde")]
+    pub(crate) fn unchecked(name: alloc::string::String) -> Self {
+        Self::generic_iso().named(Cow::Owned(name))
     }
 
     fn named(mut self, name: Cow<'static, str>) -> Self {
@@ -156,7 +195,9 @@ impl Dialect {
     /// ```
     #[must_use]
     pub fn fanuc_turn() -> Self {
-        Self::iso(Cow::Borrowed("fanuc-turn"), AsciiSet::letters(b"XYZBCUW"))
+        let mut lathe = Self::iso(Cow::Borrowed("fanuc-turn"), AsciiSet::letters(b"XYZBCUW"));
+        lathe.tool_change = ToolChange::TWord;
+        lathe
     }
 
     /// Haas mills; axes `X Y Z A B C`.
@@ -211,10 +252,13 @@ impl Dialect {
             program_delimiters: AsciiSet::EMPTY.with(b'%'),
             block_address: b'N',
             axes,
-            effects: Cow::Borrowed(ISO_EFFECTS),
+            codes: Cow::Borrowed(ISO_CODES),
+            complete: 0,
+            tool_change: ToolChange::M6,
             addresses: WordAddresses::ISO,
             absolute_arc_centres: false,
             arc_tolerance: Self::ARC_TOLERANCE,
+            radius_tolerance: Self::RADIUS_TOLERANCE,
         }
     }
 
@@ -251,7 +295,8 @@ impl Dialect {
     /// use nclex::dialect::Dialect;
     ///
     /// assert!(Dialect::siemens_iso().semicolon_comments());
-    /// assert!(!Dialect::new("shop").with_semicolon_comments(false).semicolon_comments());
+    /// assert!(!Dialect::new("shop")?.with_semicolon_comments(false).semicolon_comments());
+    /// # Ok::<(), nclex::dialect::DialectError>(())
     /// ```
     #[must_use]
     pub const fn semicolon_comments(&self) -> bool {
@@ -264,7 +309,7 @@ impl Dialect {
     /// use nclex::dialect::Dialect;
     ///
     /// assert_eq!(Dialect::fanuc_mill().skip_mark(), Some('/'));
-    /// assert_eq!(Dialect::new("shop").with_skip_mark(None)?.skip_mark(), None);
+    /// assert_eq!(Dialect::new("shop")?.with_skip_mark(None)?.skip_mark(), None);
     /// # Ok::<(), nclex::dialect::DialectError>(())
     /// ```
     #[must_use]
@@ -277,7 +322,7 @@ impl Dialect {
     /// ```
     /// use nclex::dialect::Dialect;
     ///
-    /// let shop = Dialect::new("shop").with_program_delimiters(['%', '$'])?;
+    /// let shop = Dialect::new("shop")?.with_program_delimiters(['%', '$'])?;
     /// assert_eq!(shop.program_delimiters().collect::<String>(), "$%");
     /// # Ok::<(), nclex::dialect::DialectError>(())
     /// ```
@@ -315,7 +360,7 @@ impl Dialect {
     /// use nclex::dialect::Dialect;
     ///
     /// assert_eq!(Dialect::fanuc_mill().block_address(), 'N');
-    /// assert_eq!(Dialect::new("shop").with_block_address('b')?.block_address(), 'B');
+    /// assert_eq!(Dialect::new("shop")?.with_block_address('q')?.block_address(), 'Q');
     /// # Ok::<(), nclex::dialect::DialectError>(())
     /// ```
     #[must_use]
@@ -329,7 +374,7 @@ impl Dialect {
     /// ```
     /// use nclex::dialect::Dialect;
     ///
-    /// let shop = Dialect::new("shop").with_axes(['E', 'z', 'A', 'x'])?;
+    /// let shop = Dialect::new("shop")?.with_axes(['E', 'z', 'A', 'x'])?;
     /// // Conventional order first, then the others alphabetically.
     /// assert_eq!(shop.axes().collect::<String>(), "XZAE");
     /// # Ok::<(), nclex::dialect::DialectError>(())
@@ -364,10 +409,11 @@ impl Dialect {
     /// use nclex::lex::{tokens, TokenKind};
     ///
     /// let fanuc = Dialect::fanuc_mill();
-    /// let no_parens = Dialect::new("shop").with_paren_comments(false);
+    /// let no_parens = Dialect::new("shop")?.with_paren_comments(false);
     /// let first = |dialect| tokens("(NOTE) G0", dialect).next().map(|t| t.kind());
     /// assert!(matches!(first(&fanuc), Some(TokenKind::Comment)));
     /// assert!(!matches!(first(&no_parens), Some(TokenKind::Comment)));
+    /// # Ok::<(), nclex::dialect::DialectError>(())
     /// ```
     #[must_use]
     pub fn with_paren_comments(mut self, enabled: bool) -> Self {
@@ -381,9 +427,10 @@ impl Dialect {
     /// use nclex::dialect::Dialect;
     /// use nclex::lex::{tokens, TokenKind};
     ///
-    /// let shop = Dialect::new("shop").with_semicolon_comments(false);
+    /// let shop = Dialect::new("shop")?.with_semicolon_comments(false);
     /// let comment = tokens("G0 X1 ;rapid", &shop).any(|t| matches!(t.kind(), TokenKind::Comment));
     /// assert!(!comment);
+    /// # Ok::<(), nclex::dialect::DialectError>(())
     /// ```
     #[must_use]
     pub fn with_semicolon_comments(mut self, enabled: bool) -> Self {
@@ -403,9 +450,9 @@ impl Dialect {
     /// ```
     /// use nclex::dialect::{Dialect, DialectErrorKind};
     ///
-    /// let shop = Dialect::new("shop").with_skip_mark(Some('!'))?;
+    /// let shop = Dialect::new("shop")?.with_skip_mark(Some('!'))?;
     /// assert_eq!(shop.skip_mark(), Some('!'));
-    /// let error = Dialect::new("shop").with_skip_mark(Some('%')).unwrap_err();
+    /// let error = Dialect::new("shop")?.with_skip_mark(Some('%')).unwrap_err();
     /// assert_eq!(error.kind(), DialectErrorKind::ConflictingMark('%'));
     /// # Ok::<(), nclex::dialect::DialectError>(())
     /// ```
@@ -430,14 +477,15 @@ impl Dialect {
     /// [`InvalidMark`](DialectErrorKind::InvalidMark) as for
     /// [`with_skip_mark`](Self::with_skip_mark);
     /// [`ConflictingMark`](DialectErrorKind::ConflictingMark) if one is the
-    /// block-skip character.
+    /// block-skip character; [`RepeatedItem`](DialectErrorKind::RepeatedItem)
+    /// if one is given twice.
     ///
     /// ```
     /// use nclex::dialect::{Dialect, DialectErrorKind};
     ///
-    /// let shop = Dialect::new("shop").with_program_delimiters(['$'])?;
+    /// let shop = Dialect::new("shop")?.with_program_delimiters(['$'])?;
     /// assert!(shop.is_program_delimiter('$') && !shop.is_program_delimiter('%'));
-    /// let error = Dialect::new("shop").with_program_delimiters(['(']).unwrap_err();
+    /// let error = Dialect::new("shop")?.with_program_delimiters(['(']).unwrap_err();
     /// assert_eq!(error.kind(), DialectErrorKind::InvalidMark('('));
     /// # Ok::<(), nclex::dialect::DialectError>(())
     /// ```
@@ -451,6 +499,9 @@ impl Dialect {
             if self.skip_mark == Some(b) {
                 return Err(DialectError::new(DialectErrorKind::ConflictingMark(c)));
             }
+            if set.contains(b) {
+                return Err(DialectError::new(DialectErrorKind::RepeatedItem(c)));
+            }
             set = set.with(b);
         }
         self.program_delimiters = set;
@@ -462,20 +513,23 @@ impl Dialect {
     /// # Errors
     ///
     /// [`InvalidAddress`](DialectErrorKind::InvalidAddress) unless the address is
-    /// an ASCII letter.
+    /// an ASCII letter; [`ConflictingRole`](DialectErrorKind::ConflictingRole)
+    /// if the letter has another role (D-2.1).
     ///
     /// ```
     /// use nclex::dialect::Dialect;
     /// use nclex::program::Program;
     ///
-    /// let shop = Dialect::new("shop").with_block_address('b')?;
-    /// let program = Program::new("B10 G0 X1\nB20 M30", shop)?;
+    /// let shop = Dialect::new("shop")?.with_block_address('q')?;
+    /// let program = Program::new("Q10 G0 X1\nQ20 M30", shop)?;
     /// let blocks: Vec<_> = program.lines().filter_map(|l| l.facts().block_number()).collect();
     /// assert_eq!(blocks, [10, 20]);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn with_block_address(mut self, address: char) -> Result<Self, DialectError> {
-        self.block_address = letter(address)?;
+        let letter = letter(address)?;
+        self.check_role(letter, Role::Block)?;
+        self.block_address = letter;
         Ok(self)
     }
 
@@ -484,79 +538,233 @@ impl Dialect {
     /// # Errors
     ///
     /// [`InvalidAxis`](DialectErrorKind::InvalidAxis) unless every address is
-    /// an ASCII letter.
+    /// an ASCII letter; [`RepeatedItem`](DialectErrorKind::RepeatedItem) if
+    /// one is given twice, in either case;
+    /// [`ConflictingRole`](DialectErrorKind::ConflictingRole) if its letter has
+    /// another role (D-2.1).
     ///
     /// ```
     /// use nclex::dialect::{Dialect, DialectErrorKind};
     ///
-    /// let router = Dialect::new("router").with_axes("XYZ".chars())?;
+    /// let router = Dialect::new("router")?.with_axes("XYZ".chars())?;
     /// assert!(!router.is_axis('A'));
-    /// let error = Dialect::new("shop").with_axes(['X', '1']).unwrap_err();
+    /// let error = Dialect::new("shop")?.with_axes(['X', '1']).unwrap_err();
     /// assert_eq!(error.kind(), DialectErrorKind::InvalidAxis('1'));
     /// # Ok::<(), nclex::dialect::DialectError>(())
     /// ```
     pub fn with_axes(mut self, axes: impl IntoIterator<Item = char>) -> Result<Self, DialectError> {
         let mut set = AsciiSet::EMPTY;
         for address in axes {
-            match u8::try_from(address) {
-                Ok(b) if b.is_ascii_alphabetic() => set = set.with(b.to_ascii_uppercase()),
+            let b = match u8::try_from(address) {
+                Ok(b) if b.is_ascii_alphabetic() => b.to_ascii_uppercase(),
                 _ => return Err(DialectError::new(DialectErrorKind::InvalidAxis(address))),
+            };
+            if set.contains(b) {
+                return Err(DialectError::new(DialectErrorKind::RepeatedItem(
+                    char::from(b),
+                )));
             }
+            self.check_role(b, Role::Axis)?;
+            set = set.with(b);
         }
         self.axes = set;
         Ok(self)
     }
 
-    /// The effect of the G or M code `address``code` (state specification,
-    /// M-1.1), with the address in either case.
+    /// The entry of the code `address``code`, if the dialect knows it (D-1.3),
+    /// with the address in either case. `G1`, `G01` and `G1.0` are one code;
+    /// `G54.1` is another than `G54`.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    ///
+    /// let fanuc = Dialect::fanuc_mill();
+    /// assert!(fanuc.code('g', "01".parse()?).is_some());
+    /// assert!(fanuc.code('G', "54.1".parse()?).is_none());
+    /// # Ok::<(), nclex::number::ParseDecimalError>(())
+    /// ```
+    #[must_use]
+    pub fn code(&self, address: char, code: Decimal) -> Option<&Code> {
+        let address = code_address(address)?;
+        let i = self.find(address, code).ok()?;
+        self.codes.get(i).map(|row| &row.entry)
+    }
+
+    /// The effects of the G or M code `address``code` (state specification,
+    /// M-1.1), with the address in either case; none for a code the dialect
+    /// does not know. Only integer codes up to 65535 have effects.
     ///
     /// ```
     /// use nclex::dialect::Dialect;
     /// use nclex::modal::{Effect, Spindle};
     ///
     /// let fanuc = Dialect::fanuc_mill();
-    /// assert_eq!(fanuc.effect('m', 3), Some(Effect::Spindle(Spindle::Clockwise)));
-    /// assert_eq!(fanuc.effect('M', 6), None);
+    /// assert!(fanuc.effects('m', 3).contains(Effect::Spindle(Spindle::Clockwise)));
+    /// assert!(fanuc.effects('M', 6).is_empty());
     /// ```
     #[must_use]
-    pub fn effect(&self, address: char, code: u16) -> Option<Effect> {
-        let address = code_address(address)?;
-        let i = self.find_effect(address, code).ok()?;
-        self.effects.get(i).map(|&(_, _, effect)| effect)
+    pub fn effects(&self, address: char, code: u16) -> Effects {
+        let Some(address) = code_address(address) else {
+            return Effects::NONE;
+        };
+        let code = Decimal::from_valid_parts(i64::from(code), 0);
+        match self.find(address, code) {
+            Ok(i) => self
+                .codes
+                .get(i)
+                .map_or(Effects::NONE, |row| row.entry.effects()),
+            Err(_) => Effects::NONE,
+        }
     }
 
-    /// Every code that has an effect, as `(address, code, effect)`, ordered by
-    /// address and then code.
+    /// Every known code, as `(address, code, entry)`, ordered by address and
+    /// then value; each code in its shortest form (`G1`, `G54.1`).
     ///
     /// ```
     /// use nclex::dialect::Dialect;
     /// use nclex::modal::Effect;
     ///
     /// let units: Vec<_> = Dialect::fanuc_mill()
-    ///     .effects()
-    ///     .filter(|(_, _, effect)| matches!(effect, Effect::Units(_)))
+    ///     .codes()
+    ///     .filter(|(_, _, entry)| entry.effects().iter().any(|e| matches!(e, Effect::Units(_))))
     ///     .map(|(address, code, _)| format!("{address}{code}"))
     ///     .collect();
     /// assert_eq!(units, ["G20", "G21"]);
     /// ```
-    pub fn effects(&self) -> impl Iterator<Item = (char, u16, Effect)> + '_ {
-        self.effects
+    pub fn codes(&self) -> impl Iterator<Item = (char, Decimal, &Code)> + '_ {
+        self.codes
             .iter()
-            .map(|&(address, code, effect)| (char::from(address), code, effect))
+            .map(|row| (char::from(row.address), row.code, &row.entry))
     }
 
-    /// Gives the G or M code `address``code` an effect, or with `None` takes its
-    /// effect away.
+    /// Makes `address``code` a known code with this entry, replacing the whole
+    /// entry of a code the dialect knows.
+    ///
+    /// ```
+    /// use nclex::dialect::{Code, Dialect};
+    /// use nclex::modal::{Effect, Motion};
+    ///
+    /// let cycle = Code::new().with_effect(Effect::Motion(Motion::Cycle(181)))?;
+    /// let shop = Dialect::new("shop")?
+    ///     .with_code('G', "181".parse()?, cycle)?
+    ///     .with_code('G', "54.1".parse()?, Code::new().with_description("Extra offsets")?)?;
+    /// assert!(shop.effects('G', 181).contains(Effect::Motion(Motion::Cycle(181))));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`InvalidCodeAddress`](DialectErrorKind::InvalidCodeAddress) unless the
+    /// address is `G` or `M`, in either case;
+    /// [`InvalidCode`](DialectErrorKind::InvalidCode) for a negative code;
+    /// [`EffectOnCode`](DialectErrorKind::EffectOnCode) for effects on a code
+    /// with a fraction or above 65535.
+    pub fn with_code(
+        mut self,
+        address: char,
+        code: Decimal,
+        entry: Code,
+    ) -> Result<Self, DialectError> {
+        let letter = code_address(address).ok_or(DialectError::new(
+            DialectErrorKind::InvalidCodeAddress(address),
+        ))?;
+        let code = shortest(code);
+        if code.mantissa() < 0 {
+            return Err(DialectError::new(DialectErrorKind::InvalidCode(
+                char::from(letter),
+                code,
+            )));
+        }
+        let effect_code = code.to_i64().is_some_and(|c| c <= i64::from(u16::MAX));
+        if !entry.effects().is_empty() && !effect_code {
+            return Err(DialectError::new(DialectErrorKind::EffectOnCode(
+                char::from(letter),
+                code,
+            )));
+        }
+        match self.find(letter, code) {
+            Ok(i) => {
+                if self.codes.get(i).map(|row| &row.entry) != Some(&entry) {
+                    if let Some(row) = self.codes.to_mut().get_mut(i) {
+                        row.entry = entry;
+                    }
+                }
+            }
+            Err(i) => self.codes.to_mut().insert(
+                i,
+                Row {
+                    address: letter,
+                    code,
+                    entry,
+                },
+            ),
+        }
+        Ok(self)
+    }
+
+    /// Takes the code `address``code` out of the dialect's tables.
     ///
     /// ```
     /// use nclex::dialect::Dialect;
-    /// use nclex::modal::{Effect, Motion};
     ///
-    /// let shop = Dialect::new("shop")
-    ///     .with_effect('G', 181, Some(Effect::Motion(Motion::Cycle(181))))?
-    ///     .with_effect('G', 53, None)?;
-    /// assert_eq!(shop.effect('G', 181), Some(Effect::Motion(Motion::Cycle(181))));
-    /// assert_eq!(shop.effect('G', 53), None);
+    /// let shop = Dialect::new("shop")?.without_code('G', "53".parse()?)?;
+    /// assert!(shop.code('G', "53".parse()?).is_none());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`InvalidCodeAddress`](DialectErrorKind::InvalidCodeAddress) unless the
+    /// address is `G` or `M`; [`UnknownCode`](DialectErrorKind::UnknownCode)
+    /// if the dialect does not know the code;
+    /// [`ToolChangeWithoutM6`](DialectErrorKind::ToolChangeWithoutM6) for `M6`
+    /// while tools change by `M6` (D-2.2).
+    pub fn without_code(mut self, address: char, code: Decimal) -> Result<Self, DialectError> {
+        let letter = code_address(address).ok_or(DialectError::new(
+            DialectErrorKind::InvalidCodeAddress(address),
+        ))?;
+        let code = shortest(code);
+        let Ok(i) = self.find(letter, code) else {
+            return Err(DialectError::new(DialectErrorKind::UnknownCode(
+                char::from(letter),
+                code,
+            )));
+        };
+        if self.tool_change == ToolChange::M6 && letter == b'M' && code == M6 {
+            return Err(DialectError::new(DialectErrorKind::ToolChangeWithoutM6));
+        }
+        self.codes.to_mut().remove(i);
+        Ok(self)
+    }
+
+    fn find(&self, address: u8, code: Decimal) -> Result<usize, usize> {
+        self.codes
+            .binary_search_by(|row| (row.address, row.code).cmp(&(address, code)))
+    }
+
+    /// Whether the table of `address` lists every code the control knows
+    /// (D-1.3), so that a code it does not list is unknown to the control; a
+    /// table that is not complete lists only the codes the dialect needs.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    ///
+    /// let shop = Dialect::new("shop")?.with_complete_table('M', true)?;
+    /// assert!(shop.has_complete_table('m') && !shop.has_complete_table('G'));
+    /// # Ok::<(), nclex::dialect::DialectError>(())
+    /// ```
+    #[must_use]
+    pub fn has_complete_table(&self, address: char) -> bool {
+        code_address(address).is_some_and(|letter| self.complete & table_bit(letter) != 0)
+    }
+
+    /// Sets whether the table of `address` is complete.
+    ///
+    /// ```
+    /// use nclex::dialect::{Dialect, DialectErrorKind};
+    ///
+    /// let error = Dialect::new("shop")?.with_complete_table('T', true).unwrap_err();
+    /// assert_eq!(error.kind(), DialectErrorKind::InvalidCodeAddress('T'));
     /// # Ok::<(), nclex::dialect::DialectError>(())
     /// ```
     ///
@@ -564,46 +772,54 @@ impl Dialect {
     ///
     /// [`InvalidCodeAddress`](DialectErrorKind::InvalidCodeAddress) unless the
     /// address is `G` or `M`, in either case.
-    pub fn with_effect(
+    pub fn with_complete_table(
         mut self,
         address: char,
-        code: u16,
-        effect: Option<Effect>,
+        complete: bool,
     ) -> Result<Self, DialectError> {
-        let Some(letter) = code_address(address) else {
-            return Err(DialectError::new(DialectErrorKind::InvalidCodeAddress(
-                address,
-            )));
-        };
-        match (self.find_effect(letter, code), effect) {
-            (Ok(i), Some(effect)) => {
-                if self.effects.get(i).map(|e| e.2) != Some(effect) {
-                    if let Some(entry) = self.effects.to_mut().get_mut(i) {
-                        entry.2 = effect;
-                    }
-                }
-            }
-            (Ok(i), None) => {
-                self.effects.to_mut().remove(i);
-            }
-            (Err(i), Some(effect)) => self.effects.to_mut().insert(i, (letter, code, effect)),
-            (Err(_), None) => {}
+        let letter = code_address(address).ok_or(DialectError::new(
+            DialectErrorKind::InvalidCodeAddress(address),
+        ))?;
+        if complete {
+            self.complete |= table_bit(letter);
+        } else {
+            self.complete &= !table_bit(letter);
         }
         Ok(self)
     }
 
-    /// Takes away every effect for which `remove` is true.
-    #[cfg(feature = "serde")]
-    pub(crate) fn without_effects(mut self, remove: impl Fn(Effect) -> bool) -> Self {
-        if self.effects.iter().any(|e| remove(e.2)) {
-            self.effects.to_mut().retain(|e| !remove(e.2));
-        }
-        self
+    /// How the control changes tools (D-1.1).
+    ///
+    /// ```
+    /// use nclex::dialect::{Dialect, ToolChange};
+    ///
+    /// assert_eq!(Dialect::haas_mill().tool_change(), ToolChange::M6);
+    /// ```
+    #[must_use]
+    pub const fn tool_change(&self) -> ToolChange {
+        self.tool_change
     }
 
-    fn find_effect(&self, address: u8, code: u16) -> Result<usize, usize> {
-        self.effects
-            .binary_search_by_key(&(address, code), |&(a, c, _)| (a, c))
+    /// Sets how the control changes tools.
+    ///
+    /// ```
+    /// use nclex::dialect::{Dialect, ToolChange};
+    ///
+    /// let turret = Dialect::new("turret")?.with_tool_change(ToolChange::TWord)?;
+    /// assert_eq!(turret.tool_change(), ToolChange::TWord);
+    /// # Ok::<(), nclex::dialect::DialectError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`ToolChangeWithoutM6`](DialectErrorKind::ToolChangeWithoutM6) for a
+    /// tool change by `M6` in a dialect that does not know `M6` (D-2.2).
+    pub fn with_tool_change(mut self, tool_change: ToolChange) -> Result<Self, DialectError> {
+        if tool_change == ToolChange::M6 && self.find(b'M', M6).is_err() {
+            return Err(DialectError::new(DialectErrorKind::ToolChangeWithoutM6));
+        }
+        self.tool_change = tool_change;
+        Ok(self)
     }
 
     /// The address of the words that play `role`, in upper case.
@@ -624,20 +840,40 @@ impl Dialect {
     /// # Errors
     ///
     /// [`InvalidAddress`](DialectErrorKind::InvalidAddress) unless the address is
-    /// an ASCII letter.
+    /// an ASCII letter; [`ConflictingRole`](DialectErrorKind::ConflictingRole)
+    /// if the letter has another role (D-2.1), so that two roles change letters
+    /// through a letter without a role.
     ///
     /// ```
     /// use nclex::dialect::{Dialect, DialectErrorKind, WordRole};
     ///
-    /// let shop = Dialect::new("shop").with_address(WordRole::Tool, 'q')?;
+    /// let shop = Dialect::new("shop")?.with_address(WordRole::Tool, 'q')?;
     /// assert_eq!(shop.address(WordRole::Tool), 'Q');
-    /// let error = Dialect::new("shop").with_address(WordRole::Feed, '#').unwrap_err();
+    /// let error = Dialect::new("shop")?.with_address(WordRole::Feed, '#').unwrap_err();
     /// assert_eq!(error.kind(), DialectErrorKind::InvalidAddress('#'));
     /// # Ok::<(), nclex::dialect::DialectError>(())
     /// ```
     pub fn with_address(mut self, role: WordRole, address: char) -> Result<Self, DialectError> {
-        *self.addresses.get_mut(role) = letter(address)?;
+        let letter = letter(address)?;
+        self.check_role(letter, Role::Word(role))?;
+        *self.addresses.get_mut(role) = letter;
         Ok(self)
+    }
+
+    /// Checks that `letter` has no role but `role` (D-2.1).
+    fn check_role(&self, letter: u8, role: Role) -> Result<(), DialectError> {
+        let taken = FIXED_ADDRESSES.contains(&letter)
+            || (role != Role::Block && self.block_address == letter)
+            || (role != Role::Axis && self.axes.contains(letter))
+            || WordRole::ALL
+                .into_iter()
+                .any(|other| role != Role::Word(other) && *self.addresses.get(other) == letter);
+        if taken {
+            return Err(DialectError::new(DialectErrorKind::ConflictingRole(
+                char::from(letter),
+            )));
+        }
+        Ok(())
     }
 
     /// Whether arc centres `I J K` are absolute coordinates rather than offsets
@@ -647,7 +883,8 @@ impl Dialect {
     /// use nclex::dialect::Dialect;
     ///
     /// assert!(!Dialect::fanuc_mill().absolute_arc_centres());
-    /// assert!(Dialect::new("shop").with_absolute_arc_centres(true).absolute_arc_centres());
+    /// assert!(Dialect::new("shop")?.with_absolute_arc_centres(true).absolute_arc_centres());
+    /// # Ok::<(), nclex::dialect::DialectError>(())
     /// ```
     #[must_use]
     pub const fn absolute_arc_centres(&self) -> bool {
@@ -667,13 +904,13 @@ impl Dialect {
     /// // I0 J5 as an offset from X10 Y0 puts the centre at X10 Y5, a half circle
     /// // of radius 5; as coordinates, at X0 Y5, a shorter arc of radius 11.18.
     /// let source = "G0 X10 Y0\nG3 X10 Y10 I0 J5 F100\n";
-    /// let absolute = Dialect::new("shop").with_absolute_arc_centres(true);
-    /// let offsets = Program::new(source, Dialect::new("shop"))?;
+    /// let absolute = Dialect::new("shop")?.with_absolute_arc_centres(true);
+    /// let offsets = Program::new(source, Dialect::new("shop")?)?;
     /// let centres = Program::new(source, absolute)?;
     /// assert_eq!(path_lengths(&offsets, 3).arc().to_string(), "15.708");
     /// assert_eq!(path_lengths(&centres, 3).arc().to_string(), "10.367");
     /// # }
-    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[must_use]
     pub fn with_absolute_arc_centres(mut self, absolute: bool) -> Self {
@@ -712,9 +949,9 @@ impl Dialect {
     /// ```
     /// use nclex::dialect::{Dialect, DialectErrorKind};
     ///
-    /// let loose = Dialect::new("shop").with_arc_tolerance("0.01".parse()?)?;
+    /// let loose = Dialect::new("shop")?.with_arc_tolerance("0.01".parse()?)?;
     /// assert_eq!(loose.arc_tolerance().to_string(), "0.01");
-    /// let error = Dialect::new("shop").with_arc_tolerance("-1".parse()?).unwrap_err();
+    /// let error = Dialect::new("shop")?.with_arc_tolerance("-1".parse()?).unwrap_err();
     /// assert!(matches!(error.kind(), DialectErrorKind::InvalidArcTolerance(_)));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
@@ -727,6 +964,85 @@ impl Dialect {
         self.arc_tolerance = tolerance;
         Ok(self)
     }
+
+    /// The radius tolerance of the built-in dialects: 0.001.
+    pub const RADIUS_TOLERANCE: Decimal = Decimal::from_valid_parts(1, 3);
+
+    /// How far the radius of an `I J K` arc at its end may differ from its
+    /// radius at the start, in program units (lint specification, N-1.4).
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    ///
+    /// assert_eq!(Dialect::fanuc_mill().radius_tolerance().to_string(), "0.001");
+    /// ```
+    #[must_use]
+    pub const fn radius_tolerance(&self) -> Decimal {
+        self.radius_tolerance
+    }
+
+    /// Sets the radius tolerance (N-1.4).
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    ///
+    /// let loose = Dialect::new("shop")?.with_radius_tolerance("0.01".parse()?)?;
+    /// assert_eq!(loose.radius_tolerance().to_string(), "0.01");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`InvalidRadiusTolerance`](DialectErrorKind::InvalidRadiusTolerance) if
+    /// it is negative.
+    pub fn with_radius_tolerance(mut self, tolerance: Decimal) -> Result<Self, DialectError> {
+        if tolerance.mantissa() < 0 {
+            return Err(DialectError::new(DialectErrorKind::InvalidRadiusTolerance(
+                tolerance,
+            )));
+        }
+        self.radius_tolerance = tolerance;
+        Ok(self)
+    }
+}
+
+/// What a letter is used for, for the consistency check of D-2.1.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Role {
+    Block,
+    Axis,
+    Word(WordRole),
+}
+
+/// The addresses whose meaning the specifications fix (D-2.1).
+const FIXED_ADDRESSES: [u8; 7] = *b"GMOIJKR";
+
+/// The code `M6`.
+const M6: Decimal = Decimal::from_valid_parts(6, 0);
+
+/// The bit of `G` or `M` in [`Dialect::complete`].
+const fn table_bit(letter: u8) -> u8 {
+    if letter == b'G' { 1 } else { 2 }
+}
+
+/// A code in its shortest form: no trailing zero in the fraction.
+fn shortest(code: Decimal) -> Decimal {
+    let (mut mantissa, mut scale) = (code.mantissa(), code.scale());
+    while scale > 0 && mantissa % 10 == 0 {
+        mantissa /= 10;
+        scale -= 1;
+    }
+    Decimal::from_valid_parts(mantissa, scale)
+}
+
+/// Whether `name` is a dialect name (D-1.2).
+fn valid_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    (1..=64).contains(&bytes.len())
+        && bytes.first().is_some_and(u8::is_ascii_lowercase)
+        && bytes
+            .iter()
+            .all(|&b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
 impl Default for Dialect {
@@ -811,52 +1127,64 @@ impl WordAddresses {
     }
 }
 
-/// The code effects of the built-in dialects (state specification, M-1.1),
-/// sorted by address and code.
-const ISO_EFFECTS: &[(u8, u16, Effect)] = {
+/// The codes of the built-in dialects: those with an effect of the state
+/// specification (M-1.1) and `M6`, sorted by address and code.
+const ISO_CODES: &[Row] = {
     use Effect as E;
+    const fn row(address: u8, code: i64, effect: Effect) -> Row {
+        Row {
+            address,
+            code: Decimal::from_valid_parts(code, 0),
+            entry: Code::of(Effects::one(effect)),
+        }
+    }
     &[
-        (b'G', 0, E::Motion(Motion::Rapid)),
-        (b'G', 1, E::Motion(Motion::Linear)),
-        (b'G', 2, E::Motion(Motion::ArcClockwise)),
-        (b'G', 3, E::Motion(Motion::ArcCounterClockwise)),
-        (b'G', 17, E::Plane(Plane::XY)),
-        (b'G', 18, E::Plane(Plane::ZX)),
-        (b'G', 19, E::Plane(Plane::YZ)),
-        (b'G', 20, E::Units(Units::Inch)),
-        (b'G', 21, E::Units(Units::Millimetre)),
-        (b'G', 28, E::ReferenceReturn),
-        (b'G', 30, E::ReferenceReturn),
-        (b'G', 40, E::Compensation(Compensation::Off)),
-        (b'G', 41, E::Compensation(Compensation::Left)),
-        (b'G', 42, E::Compensation(Compensation::Right)),
-        (b'G', 53, E::ReferenceReturn),
-        (b'G', 73, E::Motion(Motion::Cycle(73))),
-        (b'G', 74, E::Motion(Motion::Cycle(74))),
-        (b'G', 76, E::Motion(Motion::Cycle(76))),
-        (b'G', 80, E::CancelCycle),
-        (b'G', 81, E::Motion(Motion::Cycle(81))),
-        (b'G', 82, E::Motion(Motion::Cycle(82))),
-        (b'G', 83, E::Motion(Motion::Cycle(83))),
-        (b'G', 84, E::Motion(Motion::Cycle(84))),
-        (b'G', 85, E::Motion(Motion::Cycle(85))),
-        (b'G', 86, E::Motion(Motion::Cycle(86))),
-        (b'G', 87, E::Motion(Motion::Cycle(87))),
-        (b'G', 88, E::Motion(Motion::Cycle(88))),
-        (b'G', 89, E::Motion(Motion::Cycle(89))),
-        (b'G', 90, E::Distance(Distance::Absolute)),
-        (b'G', 91, E::Distance(Distance::Incremental)),
-        (b'G', 94, E::FeedMode(FeedMode::PerMinute)),
-        (b'G', 95, E::FeedMode(FeedMode::PerRevolution)),
-        (b'M', 2, E::Spindle(Spindle::Stopped)),
-        (b'M', 3, E::Spindle(Spindle::Clockwise)),
-        (b'M', 4, E::Spindle(Spindle::CounterClockwise)),
-        (b'M', 5, E::Spindle(Spindle::Stopped)),
-        (b'M', 7, E::Coolant(true)),
-        (b'M', 8, E::Coolant(true)),
-        (b'M', 9, E::Coolant(false)),
-        (b'M', 19, E::Spindle(Spindle::Stopped)),
-        (b'M', 30, E::Spindle(Spindle::Stopped)),
+        row(b'G', 0, E::Motion(Motion::Rapid)),
+        row(b'G', 1, E::Motion(Motion::Linear)),
+        row(b'G', 2, E::Motion(Motion::ArcClockwise)),
+        row(b'G', 3, E::Motion(Motion::ArcCounterClockwise)),
+        row(b'G', 17, E::Plane(Plane::XY)),
+        row(b'G', 18, E::Plane(Plane::ZX)),
+        row(b'G', 19, E::Plane(Plane::YZ)),
+        row(b'G', 20, E::Units(Units::Inch)),
+        row(b'G', 21, E::Units(Units::Millimetre)),
+        row(b'G', 28, E::ReferenceReturn),
+        row(b'G', 30, E::ReferenceReturn),
+        row(b'G', 40, E::Compensation(Compensation::Off)),
+        row(b'G', 41, E::Compensation(Compensation::Left)),
+        row(b'G', 42, E::Compensation(Compensation::Right)),
+        row(b'G', 53, E::ReferenceReturn),
+        row(b'G', 73, E::Motion(Motion::Cycle(73))),
+        row(b'G', 74, E::Motion(Motion::Cycle(74))),
+        row(b'G', 76, E::Motion(Motion::Cycle(76))),
+        row(b'G', 80, E::CancelCycle),
+        row(b'G', 81, E::Motion(Motion::Cycle(81))),
+        row(b'G', 82, E::Motion(Motion::Cycle(82))),
+        row(b'G', 83, E::Motion(Motion::Cycle(83))),
+        row(b'G', 84, E::Motion(Motion::Cycle(84))),
+        row(b'G', 85, E::Motion(Motion::Cycle(85))),
+        row(b'G', 86, E::Motion(Motion::Cycle(86))),
+        row(b'G', 87, E::Motion(Motion::Cycle(87))),
+        row(b'G', 88, E::Motion(Motion::Cycle(88))),
+        row(b'G', 89, E::Motion(Motion::Cycle(89))),
+        row(b'G', 90, E::Distance(Distance::Absolute)),
+        row(b'G', 91, E::Distance(Distance::Incremental)),
+        row(b'G', 94, E::FeedMode(FeedMode::PerMinute)),
+        row(b'G', 95, E::FeedMode(FeedMode::PerRevolution)),
+        row(b'M', 2, E::Spindle(Spindle::Stopped)),
+        row(b'M', 3, E::Spindle(Spindle::Clockwise)),
+        row(b'M', 4, E::Spindle(Spindle::CounterClockwise)),
+        row(b'M', 5, E::Spindle(Spindle::Stopped)),
+        Row {
+            address: b'M',
+            code: M6,
+            entry: Code::new(),
+        },
+        row(b'M', 7, E::Coolant(true)),
+        row(b'M', 8, E::Coolant(true)),
+        row(b'M', 9, E::Coolant(false)),
+        row(b'M', 19, E::Spindle(Spindle::Stopped)),
+        row(b'M', 30, E::Spindle(Spindle::Stopped)),
     ]
 };
 
@@ -930,8 +1258,9 @@ impl AsciiSet {
 /// ```
 /// use nclex::dialect::Dialect;
 ///
-/// let error = Dialect::new("shop").with_block_address('1').unwrap_err();
+/// let error = Dialect::new("shop")?.with_block_address('1').unwrap_err();
 /// assert_eq!(error.to_string(), "'1' cannot be an address; addresses are ASCII letters");
+/// # Ok::<(), nclex::dialect::DialectError>(())
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DialectError {
@@ -946,10 +1275,13 @@ impl DialectError {
     /// What was wrong.
     ///
     /// ```
-    /// use nclex::dialect::{Dialect, DialectErrorKind};
+    /// use nclex::dialect::{Code, Dialect, DialectErrorKind};
     ///
-    /// let error = Dialect::new("shop").with_effect('T', 1, None).unwrap_err();
+    /// let error = Dialect::new("shop")?
+    ///     .with_code('T', "1".parse()?, Code::new())
+    ///     .unwrap_err();
     /// assert_eq!(error.kind(), DialectErrorKind::InvalidCodeAddress('T'));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[must_use]
     pub const fn kind(&self) -> DialectErrorKind {
@@ -962,9 +1294,10 @@ impl DialectError {
 /// ```
 /// use nclex::dialect::{Dialect, DialectErrorKind};
 ///
-/// let error = Dialect::new("shop").with_skip_mark(Some('#')).unwrap_err();
+/// let error = Dialect::new("shop")?.with_skip_mark(Some('#')).unwrap_err();
 /// // `#` starts a macro variable.
 /// assert_eq!(error.kind(), DialectErrorKind::InvalidMark('#'));
+/// # Ok::<(), nclex::dialect::DialectError>(())
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -981,6 +1314,32 @@ pub enum DialectErrorKind {
     InvalidCodeAddress(char),
     /// An arc tolerance is at least 0.
     InvalidArcTolerance(Decimal),
+    /// A dialect name is 1 to 64 characters from `a–z`, `0–9` and `-`,
+    /// starting with a letter.
+    InvalidName,
+    /// The name is that of a built-in dialect.
+    ReservedName,
+    /// The letter already has another role in the dialect (D-2.1).
+    ConflictingRole(char),
+    /// The character is given twice in one list.
+    RepeatedItem(char),
+    /// A code is not negative.
+    InvalidCode(char, Decimal),
+    /// The dialect does not know the code.
+    UnknownCode(char, Decimal),
+    /// Only an integer code from 0 to 65535 has effects.
+    EffectOnCode(char, Decimal),
+    /// A code has at most one effect of each group: these two are of one.
+    ConflictingEffects(Effect, Effect),
+    /// The code has this effect already.
+    RepeatedEffect(Effect),
+    /// A description is one line of 1 to 80 characters without control
+    /// characters.
+    InvalidDescription,
+    /// Tools change by `M6`, so the dialect knows `M6` (D-2.2).
+    ToolChangeWithoutM6,
+    /// A radius tolerance is at least 0.
+    InvalidRadiusTolerance(Decimal),
 }
 
 impl fmt::Display for DialectError {
@@ -1001,6 +1360,37 @@ impl fmt::Display for DialectError {
             }
             DialectErrorKind::InvalidArcTolerance(t) => {
                 write!(f, "{t} cannot be an arc tolerance; it must be at least 0")
+            }
+            DialectErrorKind::InvalidName => f.write_str(
+                "a dialect name is 1 to 64 characters from a-z, 0-9 and '-', starting with a letter",
+            ),
+            DialectErrorKind::ReservedName => {
+                f.write_str("the name is that of a built-in dialect; choose another")
+            }
+            DialectErrorKind::ConflictingRole(c) => write!(
+                f,
+                "{c:?} already has another role in the dialect; move that role to a free letter first"
+            ),
+            DialectErrorKind::RepeatedItem(c) => write!(f, "{c:?} is given twice"),
+            DialectErrorKind::InvalidCode(a, c) => write!(f, "{a}{c} cannot be a code: codes are not negative"),
+            DialectErrorKind::UnknownCode(a, c) => write!(f, "the dialect does not know {a}{c}"),
+            DialectErrorKind::EffectOnCode(a, c) => write!(
+                f,
+                "{a}{c} cannot have effects: only integer codes from 0 to 65535 do"
+            ),
+            DialectErrorKind::ConflictingEffects(a, b) => write!(
+                f,
+                "{a:?} and {b:?} are effects of one group; a code has at most one of each"
+            ),
+            DialectErrorKind::RepeatedEffect(e) => write!(f, "{e:?} is given twice"),
+            DialectErrorKind::InvalidDescription => f.write_str(
+                "a description is one line of 1 to 80 characters without control characters",
+            ),
+            DialectErrorKind::ToolChangeWithoutM6 => {
+                f.write_str("tools change by M6, so the dialect must know the code M6")
+            }
+            DialectErrorKind::InvalidRadiusTolerance(t) => {
+                write!(f, "{t} cannot be a radius tolerance; it must be at least 0")
             }
         }
     }

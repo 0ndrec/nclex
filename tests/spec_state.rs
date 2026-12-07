@@ -54,11 +54,19 @@ fn m_2_2_the_initial_state() {
 
 #[test]
 fn m_2_2_the_initial_plane_is_that_of_g17() {
+    let g17 = "17".parse().unwrap();
+    let zx = nclex::dialect::Code::new()
+        .with_effect(nclex::modal::Effect::Plane(Plane::ZX))
+        .unwrap();
     let dialect = Dialect::new("odd")
-        .with_effect('G', 17, Some(nclex::modal::Effect::Plane(Plane::ZX)))
+        .unwrap()
+        .with_code('G', g17, zx)
         .unwrap();
     assert_eq!(State::initial(&dialect).plane(), Plane::ZX);
-    let none = Dialect::new("none").with_effect('G', 17, None).unwrap();
+    let none = Dialect::new("none")
+        .unwrap()
+        .without_code('G', g17)
+        .unwrap();
     assert_eq!(State::initial(&none).plane(), Plane::XY);
 }
 
@@ -169,6 +177,7 @@ fn m_2_5_feed_and_speed_are_numbers() {
 fn m_2_5_the_dialect_names_the_word_addresses() {
     use nclex::dialect::WordRole;
     let dialect = Dialect::new("shop")
+        .unwrap()
         .with_address(WordRole::Tool, 'Q')
         .unwrap();
     let program = Program::new("T5 Q7", dialect).unwrap();

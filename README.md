@@ -193,7 +193,7 @@ assert_eq!(fanuc.block_number(), Some(30));
 assert_eq!(fanuc.skip().and_then(BlockSkip::level), Some(2));
 
 // A control of your own, in code…
-let lathe = Dialect::new("my-lathe").with_axes(['X', 'Z', 'C'])?;
+let lathe = Dialect::new("my-lathe")?.with_axes(['X', 'Z', 'C'])?;
 assert!(lathe.is_axis('C') && !lathe.is_axis('Y'));
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```

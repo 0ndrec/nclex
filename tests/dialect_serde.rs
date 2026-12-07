@@ -1,8 +1,19 @@
 //! Dialects in files (feature `serde`), compatible with nctab profiles.
 #![cfg(feature = "serde")]
 
-use nclex::dialect::{Dialect, WordRole};
+use nclex::dialect::{Code, Dialect, WordRole};
 use nclex::modal::{Distance, Effect, Plane};
+use nclex::number::Decimal;
+
+/// The code `code` as a decimal.
+fn n(code: u16) -> Decimal {
+    Decimal::new(i64::from(code), 0).unwrap()
+}
+
+/// A code with one effect.
+fn one(effect: Effect) -> Code {
+    Code::new().with_effect(effect).unwrap()
+}
 
 fn load(text: &str) -> Result<Dialect, toml::de::Error> {
     toml::from_str(text)
@@ -26,7 +37,10 @@ fn nctab_profiles_load_as_the_built_in_dialects() {
 
 #[test]
 fn only_the_id_is_required() {
-    assert_eq!(load(r#"id = "shop""#).unwrap(), Dialect::new("shop"));
+    assert_eq!(
+        load(r#"id = "shop""#).unwrap(),
+        Dialect::new("shop").unwrap()
+    );
     let error = load(r#"comment = [";"]"#).unwrap_err();
     assert!(error.message().contains("id"), "{error}");
 }
@@ -60,6 +74,7 @@ fn every_lexical_field_can_be_set() {
         arc_r = true        # unknown keys are left to other tools
     "#;
     let expected = Dialect::new("shop")
+        .unwrap()
         .with_paren_comments(false)
         .with_skip_mark(None)
         .unwrap()
@@ -81,28 +96,49 @@ fn every_modal_field_can_be_set() {
         radius_comp = "E"
         length_comp = "L"
         feed = "f"
-        spindle = "R"
+        spindle = "P"
         absolute = "G900"
         incremental = "g901"
         arc_center_absolute = true
         planes = { G17 = "XY", G170 = "YZ" }
     "#;
     let expected = Dialect::new("shop")
+        .unwrap()
         .with_address(WordRole::Tool, 'Q')
         .and_then(|d| d.with_address(WordRole::RadiusOffset, 'E'))
         .and_then(|d| d.with_address(WordRole::LengthOffset, 'L'))
         .and_then(|d| d.with_address(WordRole::Feed, 'F'))
-        .and_then(|d| d.with_address(WordRole::Speed, 'R'))
-        .and_then(|d| d.with_effect('G', 18, None))
-        .and_then(|d| d.with_effect('G', 19, None))
-        .and_then(|d| d.with_effect('G', 170, Some(Effect::Plane(Plane::YZ))))
-        .and_then(|d| d.with_effect('G', 90, None))
-        .and_then(|d| d.with_effect('G', 91, None))
-        .and_then(|d| d.with_effect('G', 900, Some(Effect::Distance(Distance::Absolute))))
-        .and_then(|d| d.with_effect('G', 901, Some(Effect::Distance(Distance::Incremental))))
+        .and_then(|d| d.with_address(WordRole::Speed, 'P'))
+        .and_then(|d| d.without_code('G', n(18)))
+        .and_then(|d| d.without_code('G', n(19)))
+        .and_then(|d| d.with_code('G', n(170), one(Effect::Plane(Plane::YZ))))
+        .and_then(|d| d.without_code('G', n(90)))
+        .and_then(|d| d.without_code('G', n(91)))
+        .and_then(|d| d.with_code('G', n(900), one(Effect::Distance(Distance::Absolute))))
+        .and_then(|d| d.with_code('G', n(901), one(Effect::Distance(Distance::Incremental))))
         .unwrap()
         .with_absolute_arc_centres(true);
     assert_eq!(load(text).unwrap(), expected);
+}
+
+#[test]
+fn the_tool_change_comes_from_the_nctab_patterns() {
+    use nclex::dialect::ToolChange;
+    let tool_change = |patterns: &str| {
+        load(&format!(
+            "id = \"shop\"
+toolchange_patterns = {patterns}"
+        ))
+        .unwrap()
+        .tool_change()
+    };
+    assert_eq!(
+        load(r#"id = "shop""#).unwrap().tool_change(),
+        ToolChange::M6
+    );
+    assert_eq!(tool_change(r#"["T{num}"]"#), ToolChange::TWord);
+    assert_eq!(tool_change(r#"["t{num}", "m06"]"#), ToolChange::M6);
+    assert_eq!(tool_change("[]"), ToolChange::TWord);
 }
 
 #[test]
@@ -112,10 +148,11 @@ fn a_distance_mode_can_be_left_without_a_code() {
         incremental = """#,
     )
     .unwrap();
-    assert_eq!(dialect.effect('G', 91), None);
-    assert_eq!(
-        dialect.effect('G', 90),
-        Some(Effect::Distance(Distance::Absolute))
+    assert!(dialect.code('G', n(91)).is_none());
+    assert!(
+        dialect
+            .effects('G', 90)
+            .contains(Effect::Distance(Distance::Absolute))
     );
 }
 
@@ -238,6 +275,7 @@ fn the_arc_tolerance_is_a_number_or_a_string_of_a_decimal() {
 #[test]
 fn dialects_round_trip_through_toml() {
     let custom = Dialect::new("shop")
+        .unwrap()
         .with_semicolon_comments(false)
         .with_program_delimiters(['$'])
         .unwrap()
@@ -247,11 +285,11 @@ fn dialects_round_trip_through_toml() {
         .unwrap()
         .with_address(WordRole::Tool, 'E')
         .unwrap()
-        .with_effect('G', 18, None)
+        .without_code('G', n(18))
         .unwrap()
-        .with_effect('G', 91, None)
+        .without_code('G', n(91))
         .unwrap()
-        .with_effect('G', 191, Some(Effect::Distance(Distance::Incremental)))
+        .with_code('G', n(191), one(Effect::Distance(Distance::Incremental)))
         .unwrap()
         .with_absolute_arc_centres(true)
         .with_arc_tolerance("0.0125".parse().unwrap())
@@ -279,6 +317,7 @@ fn files_use_the_nctab_field_names() {
             "block_number = \"N\"\n",
             "axes = [\"X\", \"Y\", \"Z\", \"A\", \"B\", \"C\"]\n",
             "tool_word = \"T\"\n",
+            "toolchange_patterns = [\"T{num}\", \"M06\"]\n",
             "length_comp = \"H\"\n",
             "radius_comp = \"D\"\n",
             "feed = \"F\"\n",

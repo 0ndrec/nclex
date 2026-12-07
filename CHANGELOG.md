@@ -8,6 +8,44 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 
 ## [Unreleased]
 
+### Added
+
+- Dialects hold codes as in the [dialect specification](docs/spec/dialect.md)
+  (D-1): a known code has any number of effects, at most one of each group,
+  and an optional description. `Dialect::code`, `Dialect::codes`,
+  `Dialect::with_code` and `Dialect::without_code` read and change them;
+  `Code` and `Effects` are the new types. Codes with a fraction (`G54.1`) can
+  be known, without effects.
+- A code applies all its effects to the state: `M30` can stop the spindle and
+  the coolant at once.
+- Complete code tables (`has_complete_table`, `with_complete_table`), the way
+  tools change (`ToolChange`: by `M6` or by the `T` word; `fanuc-turn` uses the
+  `T` word) and the radius tolerance (`RADIUS_TOLERANCE`, 0.001), for lint.
+- Dialect files without `format` read and write nctab's `toolchange_patterns`.
+
+### Changed
+
+- **Breaking:** `Dialect::new` checks the name (D-1.2: 1 to 64 characters,
+  lower-case letters, digits and `-`, starting with a letter; not the name of
+  a built-in dialect) and returns a `Result`.
+- **Breaking:** `Dialect::effects(address, code)` returns the `Effects` of one
+  code. `Dialect::effect`, the old `Dialect::effects()` iterator,
+  `with_effect` and `without_effects` are removed: use `effects`, `codes`,
+  `with_code` and `without_code`.
+- **Breaking:** the builders refuse an inconsistent dialect (D-2):
+  `ConflictingRole` when a letter is used twice among the block address, the
+  axes, the word addresses and the fixed addresses `G M O I J K R`;
+  `RepeatedItem` for a repeated axis or program delimiter;
+  `ToolChangeWithoutM6` when tools change by `M6` and `M6` is not known. A
+  builder takes the dialect by value, so on an error the caller keeps no
+  dialect, and no inconsistent one is ever made.
+- New `DialectErrorKind` variants for the rules above and for codes
+  (`InvalidName`, `ReservedName`, `InvalidCode`, `UnknownCode`,
+  `EffectOnCode`, `ConflictingEffects`, `RepeatedEffect`,
+  `InvalidDescription`, `InvalidRadiusTolerance`).
+- The built-in dialects know `M6`, without effects. Their code tables are
+  otherwise those of 0.3; the revised tables follow.
+
 ## [0.3.1] - 2026-12-07
 
 Preparation for the dialect files of 0.4 (format 2): files of 0.3 keep loading

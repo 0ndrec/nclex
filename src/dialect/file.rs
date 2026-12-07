@@ -13,7 +13,7 @@ use alloc::vec::Vec;
 
 use serde::{Deserialize, Serialize};
 
-use super::{Dialect, WordRole};
+use super::{Code, Dialect, ToolChange, WordRole};
 use crate::modal::{Distance, Effect, Plane};
 use crate::number::Decimal;
 
@@ -25,6 +25,8 @@ const FORMAT_REFUSED: &str = concat!(
     "which nclex 0.4 and later read; this version reads files without `format`"
 );
 const PARENTHESES: &str = "()";
+/// nctab's pattern of a tool change by the `T` word.
+const T_PATTERN: &str = "T{num}";
 
 /// A dialect as stored in a file.
 #[derive(Serialize, Deserialize)]
@@ -48,6 +50,10 @@ pub(super) struct DialectFile {
     axes: Vec<String>,
     #[serde(default = "default_tool_word")]
     tool_word: String,
+    /// nctab's patterns of a tool change: the tool changes by `M6` if one of
+    /// them contains `M06`, else by the `T` word (D-1.1, D-6.2).
+    #[serde(default = "default_toolchange_patterns")]
+    toolchange_patterns: Vec<String>,
     #[serde(default = "default_length_comp")]
     length_comp: String,
     #[serde(default = "default_radius_comp")]
@@ -91,6 +97,25 @@ fn default_axes() -> Vec<String> {
 
 fn default_tool_word() -> String {
     "T".to_owned()
+}
+
+fn default_toolchange_patterns() -> Vec<String> {
+    toolchange_patterns(ToolChange::M6)
+}
+
+/// The patterns nctab writes for a way of changing tools.
+fn toolchange_patterns(tool_change: ToolChange) -> Vec<String> {
+    let mut patterns = vec![T_PATTERN.to_owned()];
+    if tool_change == ToolChange::M6 {
+        patterns.push("M06".to_owned());
+    }
+    patterns
+}
+
+/// Whether a pattern names a tool change by `M6`: it contains `M06` in any
+/// case, as nctab judges (D-6.2).
+fn is_m6(pattern: &str) -> bool {
+    pattern.to_ascii_uppercase().contains("M06")
 }
 
 fn default_length_comp() -> String {
@@ -172,12 +197,26 @@ fn g_text(code: u16) -> String {
     format!("G{code:02}")
 }
 
+/// The G codes with effects, as `(code, effect)`: the codes the file form
+/// can hold.
+fn g_effects(dialect: &Dialect) -> impl Iterator<Item = (u16, Effect)> + '_ {
+    dialect.codes().flat_map(|(address, code, entry)| {
+        let code = code
+            .to_i64()
+            .and_then(|code| u16::try_from(code).ok())
+            .filter(|_| address == 'G');
+        entry
+            .effects()
+            .iter()
+            .filter_map(move |effect| code.map(|code| (code, effect)))
+    })
+}
+
 /// The plane codes of a dialect, as file entries.
 fn planes(dialect: &Dialect) -> BTreeMap<String, String> {
-    dialect
-        .effects()
-        .filter_map(|(address, code, effect)| match effect {
-            Effect::Plane(plane) if address == 'G' => {
+    g_effects(dialect)
+        .filter_map(|(code, effect)| match effect {
+            Effect::Plane(plane) => {
                 let [first, second, _] = plane.axes();
                 Some((g_text(code), [first, second].iter().collect()))
             }
@@ -188,11 +227,54 @@ fn planes(dialect: &Dialect) -> BTreeMap<String, String> {
 
 /// The lowest G code with this effect, or `""`.
 fn code_of(dialect: &Dialect, wanted: Effect) -> String {
-    dialect
-        .effects()
-        .find(|&(address, _, effect)| address == 'G' && effect == wanted)
-        .map(|(_, code, _)| g_text(code))
+    g_effects(dialect)
+        .find(|&(_, effect)| effect == wanted)
+        .map(|(code, _)| g_text(code))
         .unwrap_or_default()
+}
+
+/// Takes the effects that match out of every code: a code left with neither
+/// effects nor description is no longer known, as in the 0.3 tables, which
+/// held only codes with an effect.
+fn without_effects(
+    mut dialect: Dialect,
+    matches: impl Fn(Effect) -> bool,
+) -> Result<Dialect, String> {
+    let changed: Vec<_> = dialect
+        .codes()
+        .filter(|(_, _, entry)| entry.effects().iter().any(&matches))
+        .map(|(address, code, entry)| (address, code, entry.clone()))
+        .collect();
+    for (address, code, entry) in changed {
+        let mut kept = Code::new();
+        if let Some(description) = entry.description() {
+            kept = kept
+                .with_description(description.to_owned())
+                .map_err(|error| error.to_string())?;
+        }
+        for effect in entry.effects().iter().filter(|&effect| !matches(effect)) {
+            kept = kept
+                .with_effect(effect)
+                .map_err(|error| error.to_string())?;
+        }
+        dialect = if kept == Code::new() {
+            dialect.without_code(address, code)
+        } else {
+            dialect.with_code(address, code, kept)
+        }
+        .map_err(|error| error.to_string())?;
+    }
+    Ok(dialect)
+}
+
+/// Makes the G code `code` a code with this one effect.
+fn with_g_effect(dialect: Dialect, code: u16, effect: Effect) -> Result<Dialect, String> {
+    let entry = Code::new()
+        .with_effect(effect)
+        .map_err(|error| error.to_string())?;
+    dialect
+        .with_code('G', Decimal::from_valid_parts(i64::from(code), 0), entry)
+        .map_err(|error| error.to_string())
 }
 
 /// Replaces every code with the effect by the code written in `text`, if any.
@@ -203,13 +285,11 @@ fn distance_code(
     distance: Distance,
 ) -> Result<Dialect, String> {
     let effect = Effect::Distance(distance);
-    let dialect = dialect.without_effects(|e| e == effect);
+    let dialect = without_effects(dialect, |e| e == effect)?;
     if text.is_empty() {
         return Ok(dialect);
     }
-    dialect
-        .with_effect('G', g_code(field, text)?, Some(effect))
-        .map_err(|error| error.to_string())
+    with_g_effect(dialect, g_code(field, text)?, effect)
 }
 
 /// The single character of a field that holds one.
@@ -261,7 +341,7 @@ impl TryFrom<DialectFile> for Dialect {
             .collect::<Result<Vec<_>, _>>()?;
         // Delimiters first, with no skip mark yet, so that the conflict check
         // compares with the file's skip mark rather than the default one.
-        let mut dialect = Self::new(id)
+        let mut dialect = Self::unchecked(id)
             .with_paren_comments(paren_comments)
             .with_semicolon_comments(semicolon_comments)
             .with_skip_mark(None)
@@ -282,6 +362,14 @@ impl TryFrom<DialectFile> for Dialect {
                 .with_address(role, one_char(field, text)?)
                 .map_err(|error| format!("{field}: {error}"))?;
         }
+        let tool_change = if file.toolchange_patterns.iter().any(|p| is_m6(p)) {
+            ToolChange::M6
+        } else {
+            ToolChange::TWord
+        };
+        dialect = dialect
+            .with_tool_change(tool_change)
+            .map_err(|error| format!("toolchange_patterns: {error}"))?;
         dialect = distance_code(dialect, "absolute", &file.absolute, Distance::Absolute)?;
         dialect = distance_code(
             dialect,
@@ -289,7 +377,7 @@ impl TryFrom<DialectFile> for Dialect {
             &file.incremental,
             Distance::Incremental,
         )?;
-        dialect = dialect.without_effects(|e| matches!(e, Effect::Plane(_)));
+        dialect = without_effects(dialect, |e| matches!(e, Effect::Plane(_)))?;
         for (code, axes) in &file.planes {
             let code = g_code("planes", code)?;
             let mut letters = axes.chars().map(|c| c.to_ascii_uppercase());
@@ -300,9 +388,7 @@ impl TryFrom<DialectFile> for Dialect {
             .ok_or_else(|| {
                 format!("planes: {axes:?} is not a plane; expected \"XY\", \"ZX\" or \"YZ\"")
             })?;
-            dialect = dialect
-                .with_effect('G', code, Some(Effect::Plane(plane)))
-                .map_err(|error| error.to_string())?;
+            dialect = with_g_effect(dialect, code, Effect::Plane(plane))?;
         }
         let tolerance = file.arc_tolerance.value("arc_tolerance")?;
         dialect
@@ -325,6 +411,7 @@ impl From<Dialect> for DialectFile {
         let address = |role| String::from(dialect.address(role));
         Self {
             tool_word: address(WordRole::Tool),
+            toolchange_patterns: toolchange_patterns(dialect.tool_change()),
             length_comp: address(WordRole::LengthOffset),
             radius_comp: address(WordRole::RadiusOffset),
             feed: address(WordRole::Feed),

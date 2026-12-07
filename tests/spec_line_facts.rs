@@ -132,7 +132,7 @@ fn f17_to_f23_motion_prep_mcode_and_other() {
 #[test]
 fn f24_axes_come_from_the_dialect() {
     check_in(&Dialect::fanuc_turn(), "U1", "motion", None, NO_SKIP);
-    let rotary = Dialect::new("rotary").with_axes(['Q']).unwrap();
+    let rotary = Dialect::new("rotary").unwrap().with_axes(['Q']).unwrap();
     check_in(&rotary, "Q90", "motion", None, NO_SKIP);
     check_in(&rotary, "X1", "other", None, NO_SKIP);
 }
@@ -152,9 +152,12 @@ fn f27_without_paren_comments_a_parenthesis_is_other() {
 
 #[test]
 fn l6_1_the_block_address_comes_from_the_dialect() {
-    let dialect = Dialect::new("blocks").with_block_address('B').unwrap();
-    check_in(&dialect, "B7 N10 X1", "motion", Some(7), NO_SKIP);
-    check_in(&dialect, "B7", "other", Some(7), NO_SKIP);
+    let dialect = Dialect::new("blocks")
+        .unwrap()
+        .with_block_address('Q')
+        .unwrap();
+    check_in(&dialect, "Q7 N10 X1", "motion", Some(7), NO_SKIP);
+    check_in(&dialect, "Q7", "other", Some(7), NO_SKIP);
 }
 
 #[test]
@@ -170,7 +173,10 @@ fn l6_1_numbers_out_of_range_give_no_block_number() {
 
 #[test]
 fn l6_2_the_skip_mark_comes_from_the_dialect() {
-    let backslash = Dialect::new("b").with_skip_mark(Some('\\')).unwrap();
+    let backslash = Dialect::new("b")
+        .unwrap()
+        .with_skip_mark(Some('\\'))
+        .unwrap();
     check_in(&backslash, "\\2 X1", "motion", None, Level(2));
     check_in(&backslash, "/2 X1", "motion", None, NO_SKIP);
 }

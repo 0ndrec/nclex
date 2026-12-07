@@ -88,10 +88,14 @@ impl State {
     /// ```
     #[must_use]
     pub fn initial(dialect: &Dialect) -> Self {
-        let plane = match dialect.effect('G', 17) {
-            Some(Effect::Plane(plane)) => plane,
-            _ => Plane::XY,
-        };
+        let plane = dialect
+            .effects('G', 17)
+            .iter()
+            .find_map(|effect| match effect {
+                Effect::Plane(plane) => Some(plane),
+                _ => None,
+            })
+            .unwrap_or(Plane::XY);
         Self {
             motion: None,
             plane,
@@ -415,11 +419,11 @@ impl State {
             if words.is_axis(address) {
                 has_axis_word = true;
             } else if address == b'G' || address == b'M' {
-                if let Some(effect) =
-                    code(value).and_then(|code| words.dialect.effect(char::from(address), code))
-                {
-                    reference_return |= effect == Effect::ReferenceReturn;
-                    self.take(effect);
+                if let Some(code) = code(value) {
+                    for effect in words.dialect.effects(char::from(address), code) {
+                        reference_return |= effect == Effect::ReferenceReturn;
+                        self.take(effect);
+                    }
                 }
             } else if address == words.block {
                 // The block number has no effect.
@@ -1062,11 +1066,11 @@ mod tests {
             if words.dialect.is_axis(char::from(address)) {
                 has_axis_word = true;
             } else if address == b'G' || address == b'M' {
-                if let Some(effect) =
-                    code(value).and_then(|code| words.dialect.effect(char::from(address), code))
-                {
-                    reference_return |= effect == Effect::ReferenceReturn;
-                    state.take(effect);
+                if let Some(code) = code(value) {
+                    for effect in words.dialect.effects(char::from(address), code) {
+                        reference_return |= effect == Effect::ReferenceReturn;
+                        state.take(effect);
+                    }
                 }
             } else if address == words.block {
                 // The block number has no effect.
@@ -1188,7 +1192,7 @@ mod tests {
             Dialect::fanuc_mill()
                 .with_address(WordRole::Feed, 'E')
                 .unwrap()
-                .with_axes("XYZIO".chars())
+                .with_axes("XYZUV".chars())
                 .unwrap(),
         ])
     }
