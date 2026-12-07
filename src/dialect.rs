@@ -81,6 +81,16 @@ impl Dialect {
 
     /// A dialect with the given name and the values of
     /// [`generic_iso`](Self::generic_iso), to be changed with the `with_` methods.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    ///
+    /// let shop = Dialect::new("shop").with_semicolon_comments(false);
+    /// assert_eq!(shop.name(), "shop");
+    /// // Everything else as in generic-iso.
+    /// assert_eq!(shop.axes().collect::<String>(), "XYZABCUVW");
+    /// assert!(shop.paren_comments() && !shop.semicolon_comments());
+    /// ```
     #[must_use]
     pub fn new(name: impl Into<Cow<'static, str>>) -> Self {
         Self::generic_iso().named(name.into())
@@ -112,24 +122,57 @@ impl Dialect {
     }
 
     /// Fanuc milling controls (0i, 30i and compatibles); axes `X Y Z A B C`.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    ///
+    /// let fanuc = Dialect::fanuc_mill();
+    /// assert_eq!(fanuc.axes().collect::<String>(), "XYZABC");
+    /// assert_eq!(fanuc.skip_mark(), Some('/'));
+    /// ```
     #[must_use]
     pub fn fanuc_mill() -> Self {
         Self::iso(Cow::Borrowed("fanuc-mill"), MILL_AXES)
     }
 
     /// Fanuc turning controls; axes `X Y Z B C U W`.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    ///
+    /// let lathe = Dialect::fanuc_turn();
+    /// assert_eq!(lathe.axes().collect::<String>(), "XYZBCUW");
+    /// // U and W are the incremental X and Z of a lathe.
+    /// assert!(lathe.is_axis('U') && !lathe.is_axis('A'));
+    /// ```
     #[must_use]
     pub fn fanuc_turn() -> Self {
         Self::iso(Cow::Borrowed("fanuc-turn"), AsciiSet::letters(b"XYZBCUW"))
     }
 
     /// Haas mills; axes `X Y Z A B C`.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    ///
+    /// let haas = Dialect::haas_mill();
+    /// assert_eq!(haas.name(), "haas-mill");
+    /// assert_eq!(haas.axes().collect::<String>(), "XYZABC");
+    /// ```
     #[must_use]
     pub fn haas_mill() -> Self {
         Self::iso(Cow::Borrowed("haas-mill"), MILL_AXES)
     }
 
     /// Siemens Sinumerik in ISO mode: `;` comments only; axes `X Y Z A B C`.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    ///
+    /// let siemens = Dialect::siemens_iso();
+    /// assert!(siemens.semicolon_comments());
+    /// assert!(!siemens.paren_comments());
+    /// ```
     #[must_use]
     pub fn siemens_iso() -> Self {
         Self::iso(Cow::Borrowed("siemens-iso"), MILL_AXES).with_paren_comments(false)
@@ -137,6 +180,14 @@ impl Dialect {
 
     /// Plain ISO 6983 with the common extensions: `( )` and `;` comments, `/`
     /// block skip, `%` delimiters, `N` block numbers, axes `X Y Z A B C U V W`.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    ///
+    /// let iso = Dialect::generic_iso();
+    /// assert_eq!(iso, Dialect::default());
+    /// assert_eq!(iso.axes().collect::<String>(), "XYZABCUVW");
+    /// ```
     #[must_use]
     pub fn generic_iso() -> Self {
         Self::iso(Cow::Borrowed("generic-iso"), AsciiSet::letters(AXIS_ORDER))
@@ -159,35 +210,81 @@ impl Dialect {
     }
 
     /// The dialect's name.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    ///
+    /// for name in Dialect::BUILT_IN {
+    ///     assert_eq!(Dialect::built_in(name).map(|d| d.name().to_owned()).as_deref(), Some(name));
+    /// }
+    /// ```
     #[must_use]
     pub fn name(&self) -> &str {
         &self.name
     }
 
     /// Whether `( … )` is a comment.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    ///
+    /// assert!(Dialect::fanuc_mill().paren_comments());
+    /// assert!(!Dialect::siemens_iso().paren_comments());
+    /// ```
     #[must_use]
     pub const fn paren_comments(&self) -> bool {
         self.paren_comments
     }
 
     /// Whether `;` starts a comment that runs to the end of the line.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    ///
+    /// assert!(Dialect::siemens_iso().semicolon_comments());
+    /// assert!(!Dialect::new("shop").with_semicolon_comments(false).semicolon_comments());
+    /// ```
     #[must_use]
     pub const fn semicolon_comments(&self) -> bool {
         self.semicolon_comments
     }
 
     /// The block-skip character, if the dialect has block skip.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    ///
+    /// assert_eq!(Dialect::fanuc_mill().skip_mark(), Some('/'));
+    /// assert_eq!(Dialect::new("shop").with_skip_mark(None)?.skip_mark(), None);
+    /// # Ok::<(), nclex::dialect::DialectError>(())
+    /// ```
     #[must_use]
     pub fn skip_mark(&self) -> Option<char> {
         self.skip_mark.map(char::from)
     }
 
     /// The characters that delimit a program, in ascending order.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    ///
+    /// let shop = Dialect::new("shop").with_program_delimiters(['%', '$'])?;
+    /// assert_eq!(shop.program_delimiters().collect::<String>(), "$%");
+    /// # Ok::<(), nclex::dialect::DialectError>(())
+    /// ```
     pub fn program_delimiters(&self) -> impl Iterator<Item = char> + '_ {
         self.program_delimiters.chars()
     }
 
     /// Whether `c` delimits a program.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    ///
+    /// let fanuc = Dialect::fanuc_mill();
+    /// assert!(fanuc.is_program_delimiter('%'));
+    /// assert!(!fanuc.is_program_delimiter('$'));
+    /// ```
     #[must_use]
     pub fn is_program_delimiter(&self, c: char) -> bool {
         u8::try_from(c).is_ok_and(|b| self.program_delimiters.contains(b))
@@ -204,6 +301,14 @@ impl Dialect {
     }
 
     /// The address letter of block numbers, in upper case.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    ///
+    /// assert_eq!(Dialect::fanuc_mill().block_address(), 'N');
+    /// assert_eq!(Dialect::new("shop").with_block_address('b')?.block_address(), 'B');
+    /// # Ok::<(), nclex::dialect::DialectError>(())
+    /// ```
     #[must_use]
     pub fn block_address(&self) -> char {
         char::from(self.block_address)
@@ -211,6 +316,15 @@ impl Dialect {
 
     /// The addresses of axis words, in the conventional order `X Y Z A B C U V
     /// W` and then alphabetically.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    ///
+    /// let shop = Dialect::new("shop").with_axes(['E', 'z', 'A', 'x'])?;
+    /// // Conventional order first, then the others alphabetically.
+    /// assert_eq!(shop.axes().collect::<String>(), "XZAE");
+    /// # Ok::<(), nclex::dialect::DialectError>(())
+    /// ```
     pub fn axes(&self) -> impl Iterator<Item = char> + '_ {
         AXIS_ORDER
             .iter()
@@ -221,12 +335,31 @@ impl Dialect {
     }
 
     /// Whether `address` (in either case) is an axis address.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    ///
+    /// let fanuc = Dialect::fanuc_mill();
+    /// assert!(fanuc.is_axis('x') && fanuc.is_axis('C'));
+    /// assert!(!fanuc.is_axis('F'));
+    /// ```
     #[must_use]
     pub fn is_axis(&self, address: char) -> bool {
         u8::try_from(address).is_ok_and(|b| self.axes.contains(b.to_ascii_uppercase()))
     }
 
     /// Sets whether `( … )` is a comment.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::lex::{tokens, TokenKind};
+    ///
+    /// let fanuc = Dialect::fanuc_mill();
+    /// let no_parens = Dialect::new("shop").with_paren_comments(false);
+    /// let first = |dialect| tokens("(NOTE) G0", dialect).next().map(|t| t.kind());
+    /// assert!(matches!(first(&fanuc), Some(TokenKind::Comment)));
+    /// assert!(!matches!(first(&no_parens), Some(TokenKind::Comment)));
+    /// ```
     #[must_use]
     pub fn with_paren_comments(mut self, enabled: bool) -> Self {
         self.paren_comments = enabled;
@@ -234,6 +367,15 @@ impl Dialect {
     }
 
     /// Sets whether `;` starts a comment.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::lex::{tokens, TokenKind};
+    ///
+    /// let shop = Dialect::new("shop").with_semicolon_comments(false);
+    /// let comment = tokens("G0 X1 ;rapid", &shop).any(|t| matches!(t.kind(), TokenKind::Comment));
+    /// assert!(!comment);
+    /// ```
     #[must_use]
     pub fn with_semicolon_comments(mut self, enabled: bool) -> Self {
         self.semicolon_comments = enabled;
@@ -248,6 +390,16 @@ impl Dialect {
     /// punctuation other than `#`, `[`, `]`, `+`, `-`, `.`, `(`, `)` and `;`;
     /// [`ConflictingMark`](DialectErrorKind::ConflictingMark) if it is a program
     /// delimiter.
+    ///
+    /// ```
+    /// use nclex::dialect::{Dialect, DialectErrorKind};
+    ///
+    /// let shop = Dialect::new("shop").with_skip_mark(Some('!'))?;
+    /// assert_eq!(shop.skip_mark(), Some('!'));
+    /// let error = Dialect::new("shop").with_skip_mark(Some('%')).unwrap_err();
+    /// assert_eq!(error.kind(), DialectErrorKind::ConflictingMark('%'));
+    /// # Ok::<(), nclex::dialect::DialectError>(())
+    /// ```
     pub fn with_skip_mark(mut self, mark: Option<char>) -> Result<Self, DialectError> {
         self.skip_mark = match mark {
             None => None,
@@ -270,6 +422,16 @@ impl Dialect {
     /// [`with_skip_mark`](Self::with_skip_mark);
     /// [`ConflictingMark`](DialectErrorKind::ConflictingMark) if one is the
     /// block-skip character.
+    ///
+    /// ```
+    /// use nclex::dialect::{Dialect, DialectErrorKind};
+    ///
+    /// let shop = Dialect::new("shop").with_program_delimiters(['$'])?;
+    /// assert!(shop.is_program_delimiter('$') && !shop.is_program_delimiter('%'));
+    /// let error = Dialect::new("shop").with_program_delimiters(['(']).unwrap_err();
+    /// assert_eq!(error.kind(), DialectErrorKind::InvalidMark('('));
+    /// # Ok::<(), nclex::dialect::DialectError>(())
+    /// ```
     pub fn with_program_delimiters(
         mut self,
         delimiters: impl IntoIterator<Item = char>,
@@ -292,6 +454,17 @@ impl Dialect {
     ///
     /// [`InvalidAddress`](DialectErrorKind::InvalidAddress) unless the address is
     /// an ASCII letter.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    ///
+    /// let shop = Dialect::new("shop").with_block_address('b')?;
+    /// let program = Program::new("B10 G0 X1\nB20 M30", shop)?;
+    /// let blocks: Vec<_> = program.lines().filter_map(|l| l.facts().block_number()).collect();
+    /// assert_eq!(blocks, [10, 20]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn with_block_address(mut self, address: char) -> Result<Self, DialectError> {
         self.block_address = letter(address)?;
         Ok(self)
@@ -303,6 +476,16 @@ impl Dialect {
     ///
     /// [`InvalidAxis`](DialectErrorKind::InvalidAxis) unless every address is
     /// an ASCII letter.
+    ///
+    /// ```
+    /// use nclex::dialect::{Dialect, DialectErrorKind};
+    ///
+    /// let router = Dialect::new("router").with_axes("XYZ".chars())?;
+    /// assert!(!router.is_axis('A'));
+    /// let error = Dialect::new("shop").with_axes(['X', '1']).unwrap_err();
+    /// assert_eq!(error.kind(), DialectErrorKind::InvalidAxis('1'));
+    /// # Ok::<(), nclex::dialect::DialectError>(())
+    /// ```
     pub fn with_axes(mut self, axes: impl IntoIterator<Item = char>) -> Result<Self, DialectError> {
         let mut set = AsciiSet::EMPTY;
         for address in axes {
@@ -335,6 +518,18 @@ impl Dialect {
 
     /// Every code that has an effect, as `(address, code, effect)`, ordered by
     /// address and then code.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::modal::Effect;
+    ///
+    /// let units: Vec<_> = Dialect::fanuc_mill()
+    ///     .effects()
+    ///     .filter(|(_, _, effect)| matches!(effect, Effect::Units(_)))
+    ///     .map(|(address, code, _)| format!("{address}{code}"))
+    ///     .collect();
+    /// assert_eq!(units, ["G20", "G21"]);
+    /// ```
     pub fn effects(&self) -> impl Iterator<Item = (char, u16, Effect)> + '_ {
         self.effects
             .iter()
@@ -421,6 +616,16 @@ impl Dialect {
     ///
     /// [`InvalidAddress`](DialectErrorKind::InvalidAddress) unless the address is
     /// an ASCII letter.
+    ///
+    /// ```
+    /// use nclex::dialect::{Dialect, DialectErrorKind, WordRole};
+    ///
+    /// let shop = Dialect::new("shop").with_address(WordRole::Tool, 'q')?;
+    /// assert_eq!(shop.address(WordRole::Tool), 'Q');
+    /// let error = Dialect::new("shop").with_address(WordRole::Feed, '#').unwrap_err();
+    /// assert_eq!(error.kind(), DialectErrorKind::InvalidAddress('#'));
+    /// # Ok::<(), nclex::dialect::DialectError>(())
+    /// ```
     pub fn with_address(mut self, role: WordRole, address: char) -> Result<Self, DialectError> {
         *self.addresses.get_mut(role) = letter(address)?;
         Ok(self)
@@ -428,12 +633,35 @@ impl Dialect {
 
     /// Whether arc centres `I J K` are absolute coordinates rather than offsets
     /// from the arc's start point (state specification, M-1.3).
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    ///
+    /// assert!(!Dialect::fanuc_mill().absolute_arc_centres());
+    /// assert!(Dialect::new("shop").with_absolute_arc_centres(true).absolute_arc_centres());
+    /// ```
     #[must_use]
     pub const fn absolute_arc_centres(&self) -> bool {
         self.absolute_arc_centres
     }
 
     /// Sets whether arc centres `I J K` are absolute coordinates.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::path::path_lengths;
+    /// use nclex::program::Program;
+    ///
+    /// // I0 J5 as an offset from X10 Y0 puts the centre at X10 Y5, a half circle
+    /// // of radius 5; as coordinates, at X0 Y5, a shorter arc of radius 11.18.
+    /// let source = "G0 X10 Y0\nG3 X10 Y10 I0 J5 F100\n";
+    /// let absolute = Dialect::new("shop").with_absolute_arc_centres(true);
+    /// let offsets = Program::new(source, Dialect::new("shop"))?;
+    /// let centres = Program::new(source, absolute)?;
+    /// assert_eq!(path_lengths(&offsets, 3).arc().to_string(), "15.708");
+    /// assert_eq!(path_lengths(&centres, 3).arc().to_string(), "10.367");
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub fn with_absolute_arc_centres(mut self, absolute: bool) -> Self {
         self.absolute_arc_centres = absolute;
@@ -467,6 +695,16 @@ impl Dialect {
     ///
     /// [`InvalidArcTolerance`](DialectErrorKind::InvalidArcTolerance) if it is
     /// negative.
+    ///
+    /// ```
+    /// use nclex::dialect::{Dialect, DialectErrorKind};
+    ///
+    /// let loose = Dialect::new("shop").with_arc_tolerance("0.01".parse()?)?;
+    /// assert_eq!(loose.arc_tolerance().to_string(), "0.01");
+    /// let error = Dialect::new("shop").with_arc_tolerance("-1".parse()?).unwrap_err();
+    /// assert!(matches!(error.kind(), DialectErrorKind::InvalidArcTolerance(_)));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn with_arc_tolerance(mut self, tolerance: Decimal) -> Result<Self, DialectError> {
         if tolerance.mantissa() < 0 {
             return Err(DialectError::new(DialectErrorKind::InvalidArcTolerance(
@@ -487,6 +725,13 @@ impl Default for Dialect {
 
 /// The role of a word whose address a dialect names (state specification,
 /// M-1.2).
+///
+/// ```
+/// use nclex::dialect::{Dialect, WordRole};
+///
+/// let fanuc = Dialect::fanuc_mill();
+/// assert_eq!(WordRole::ALL.map(|role| fanuc.address(role)), ['T', 'D', 'H', 'F', 'S']);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum WordRole {
@@ -668,6 +913,13 @@ impl AsciiSet {
 }
 
 /// Why a dialect value was rejected.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+///
+/// let error = Dialect::new("shop").with_block_address('1').unwrap_err();
+/// assert_eq!(error.to_string(), "'1' cannot be an address; addresses are ASCII letters");
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DialectError {
     kind: DialectErrorKind,
@@ -679,6 +931,13 @@ impl DialectError {
     }
 
     /// What was wrong.
+    ///
+    /// ```
+    /// use nclex::dialect::{Dialect, DialectErrorKind};
+    ///
+    /// let error = Dialect::new("shop").with_effect('T', 1, None).unwrap_err();
+    /// assert_eq!(error.kind(), DialectErrorKind::InvalidCodeAddress('T'));
+    /// ```
     #[must_use]
     pub const fn kind(&self) -> DialectErrorKind {
         self.kind
@@ -686,6 +945,14 @@ impl DialectError {
 }
 
 /// The kind of a [`DialectError`].
+///
+/// ```
+/// use nclex::dialect::{Dialect, DialectErrorKind};
+///
+/// let error = Dialect::new("shop").with_skip_mark(Some('#')).unwrap_err();
+/// // `#` starts a macro variable.
+/// assert_eq!(error.kind(), DialectErrorKind::InvalidMark('#'));
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum DialectErrorKind {
