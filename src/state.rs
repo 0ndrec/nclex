@@ -40,6 +40,21 @@ use crate::program::{Change, Line, LineTokens, Lines, Program};
 /// the position of each axis at its start and end.
 ///
 /// A state is a fixed-size value; walking a program allocates nothing.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::modal::{Motion, Spindle, Units};
+/// use nclex::program::Program;
+/// use nclex::state::states;
+///
+/// let program = Program::new("G21 G90 G0 X10 Y5\nT1 M6\nS1200 M3\nG1 Z-2 F150", Dialect::fanuc_mill())?;
+/// let (_, state) = states(&program).last().unwrap();
+/// assert_eq!(state.motion(), Some(Motion::Linear));
+/// assert_eq!(state.units(), Some(Units::Millimetre));
+/// assert_eq!((state.tool(), state.spindle()), (Some(1), Spindle::Clockwise));
+/// assert_eq!(state.feed().map(|f| f.to_string()).as_deref(), Some("150"));
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
 #[derive(Clone)]
 pub struct State {
     motion: Option<Motion>,
@@ -97,78 +112,227 @@ impl State {
     }
 
     /// The motion mode, if one is active.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::state::states;
+    ///
+    /// let program = Program::new("G0 X1\nG81 Z-5 R1\nG80", Dialect::fanuc_mill())?;
+    /// let (_, state) = states(&program).last().unwrap();
+    /// assert_eq!(state.motion(), None);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub const fn motion(&self) -> Option<Motion> {
         self.motion
     }
 
     /// The plane of arcs.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::modal::Plane;
+    /// use nclex::program::Program;
+    /// use nclex::state::states;
+    ///
+    /// let program = Program::new("G18\nG2 X10 Z-5 R5", Dialect::fanuc_mill())?;
+    /// let (_, state) = states(&program).last().unwrap();
+    /// assert_eq!(state.plane(), Plane::ZX);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub const fn plane(&self) -> Plane {
         self.plane
     }
 
     /// The distance mode.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::modal::Distance;
+    /// use nclex::program::Program;
+    /// use nclex::state::states;
+    ///
+    /// let program = Program::new("G91\nG0 X5", Dialect::fanuc_mill())?;
+    /// let (_, state) = states(&program).last().unwrap();
+    /// assert_eq!(state.distance(), Distance::Incremental);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub const fn distance(&self) -> Distance {
         self.distance
     }
 
     /// Cutter radius compensation.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::modal::Compensation;
+    /// use nclex::program::Program;
+    /// use nclex::state::states;
+    ///
+    /// let program = Program::new("G41 D1 G1 X10 F100", Dialect::fanuc_mill())?;
+    /// let (_, state) = states(&program).last().unwrap();
+    /// assert_eq!(state.compensation(), Compensation::Left);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub const fn compensation(&self) -> Compensation {
         self.compensation
     }
 
     /// The units, once the program has set them.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::modal::Units;
+    /// use nclex::program::Program;
+    /// use nclex::state::states;
+    ///
+    /// let program = Program::new("G0 X1\nG20\n", Dialect::fanuc_mill())?;
+    /// let units: Vec<_> = states(&program).map(|(_, state)| state.units()).collect();
+    /// assert_eq!(units, [None, Some(Units::Inch)]);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub const fn units(&self) -> Option<Units> {
         self.units
     }
 
     /// The feed mode.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::modal::FeedMode;
+    /// use nclex::program::Program;
+    /// use nclex::state::states;
+    ///
+    /// let program = Program::new("G95 G1 X10 F0.2", Dialect::fanuc_mill())?;
+    /// let (_, state) = states(&program).last().unwrap();
+    /// assert_eq!(state.feed_mode(), FeedMode::PerRevolution);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub const fn feed_mode(&self) -> FeedMode {
         self.feed_mode
     }
 
     /// The tool number, if known.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::state::states;
+    ///
+    /// let program = Program::new("T12 M6\nG0 X0", Dialect::fanuc_mill())?;
+    /// let (_, state) = states(&program).last().unwrap();
+    /// assert_eq!(state.tool(), Some(12));
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub const fn tool(&self) -> Option<i64> {
         self.tool
     }
 
     /// The cutter radius offset number, if known.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::state::states;
+    ///
+    /// let program = Program::new("G41 D7 G1 X10 F100", Dialect::fanuc_mill())?;
+    /// let (_, state) = states(&program).last().unwrap();
+    /// assert_eq!(state.radius_offset(), Some(7));
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub const fn radius_offset(&self) -> Option<i64> {
         self.radius_offset
     }
 
     /// The tool length offset number, if known.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::state::states;
+    ///
+    /// let program = Program::new("G43 H3 Z50", Dialect::fanuc_mill())?;
+    /// let (_, state) = states(&program).last().unwrap();
+    /// assert_eq!(state.length_offset(), Some(3));
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub const fn length_offset(&self) -> Option<i64> {
         self.length_offset
     }
 
     /// The feed rate, if known.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::state::states;
+    ///
+    /// let program = Program::new("G1 X10 F250.5\nX20", Dialect::fanuc_mill())?;
+    /// let (_, state) = states(&program).last().unwrap();
+    /// assert_eq!(state.feed().map(|f| f.to_string()).as_deref(), Some("250.5"));
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub const fn feed(&self) -> Option<Decimal> {
         self.feed
     }
 
     /// The spindle speed, if known.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::state::states;
+    ///
+    /// let program = Program::new("S8000 M3", Dialect::fanuc_mill())?;
+    /// let (_, state) = states(&program).last().unwrap();
+    /// assert_eq!(state.speed().map(|s| s.to_string()).as_deref(), Some("8000"));
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub const fn speed(&self) -> Option<Decimal> {
         self.speed
     }
 
     /// The spindle.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::modal::Spindle;
+    /// use nclex::program::Program;
+    /// use nclex::state::states;
+    ///
+    /// let program = Program::new("S8000 M3\nM5", Dialect::fanuc_mill())?;
+    /// let (_, state) = states(&program).last().unwrap();
+    /// assert_eq!(state.spindle(), Spindle::Stopped);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub const fn spindle(&self) -> Spindle {
         self.spindle
     }
 
     /// Whether coolant is on.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::state::states;
+    ///
+    /// let program = Program::new("M8\nG0 X1", Dialect::fanuc_mill())?;
+    /// let (_, state) = states(&program).last().unwrap();
+    /// assert!(state.coolant());
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub const fn coolant(&self) -> bool {
         self.coolant
@@ -176,18 +340,54 @@ impl State {
 
     /// Whether the line is a motion line (M-2.7): a line of kind motion with a
     /// motion mode active.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::state::states;
+    ///
+    /// let program = Program::new("G0 X1\nM8\nY2\n", Dialect::fanuc_mill())?;
+    /// let moves: Vec<_> = states(&program).map(|(_, state)| state.moves()).collect();
+    /// assert_eq!(moves, [true, false, true]);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub const fn moves(&self) -> bool {
         self.moves
     }
 
     /// The position of `axis` (either case) at the end of the line, if known.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::state::states;
+    ///
+    /// let program = Program::new("G0 X10 Y5\nG28 Z0", Dialect::fanuc_mill())?;
+    /// let (_, state) = states(&program).last().unwrap();
+    /// assert_eq!(state.position('x').map(|x| x.to_string()).as_deref(), Some("10"));
+    /// // G28 returns Z to a reference position the program does not state.
+    /// assert_eq!(state.position('Z'), None);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub fn position(&self, axis: char) -> Option<Decimal> {
         self.axes.end(slot(axis)?)
     }
 
     /// The position of `axis` (either case) at the start of the line, if known.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::state::states;
+    ///
+    /// let program = Program::new("G0 X10\nG1 X25 F100", Dialect::fanuc_mill())?;
+    /// let (_, state) = states(&program).last().unwrap();
+    /// assert_eq!(state.start('X').map(|x| x.to_string()).as_deref(), Some("10"));
+    /// assert_eq!(state.position('X').map(|x| x.to_string()).as_deref(), Some("25"));
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub fn start(&self, axis: char) -> Option<Decimal> {
         self.axes.start(slot(axis)?)
@@ -526,6 +726,24 @@ pub struct States<'p> {
 impl<'p> States<'p> {
     /// Moves to the next line and returns it; its state is then
     /// [`state`](Self::state).
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::state::states;
+    ///
+    /// // Walking without cloning a state per line.
+    /// let program = Program::new("T1 M6\nG0 X1\nT2 M6\nG0 X2\n", Dialect::fanuc_mill())?;
+    /// let mut walk = states(&program);
+    /// let mut tools = Vec::new();
+    /// while let Some(line) = walk.advance() {
+    ///     if walk.state().moves() {
+    ///         tools.push((line.index(), walk.state().tool()));
+    ///     }
+    /// }
+    /// assert_eq!(tools, [(1, Some(1)), (3, Some(2))]);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     pub fn advance(&mut self) -> Option<Line<'p>> {
         let line = self.lines.next()?;
         self.state.apply(line, &self.words);
@@ -534,6 +752,20 @@ impl<'p> States<'p> {
 
     /// The state of the line [`advance`](Self::advance) last returned; before
     /// the first call, the state before the first line of the walk.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::modal::Distance;
+    /// use nclex::program::Program;
+    /// use nclex::state::states;
+    ///
+    /// let program = Program::new("G91\n", Dialect::fanuc_mill())?;
+    /// let mut walk = states(&program);
+    /// assert_eq!(walk.state().distance(), Distance::Absolute);
+    /// walk.advance();
+    /// assert_eq!(walk.state().distance(), Distance::Incremental);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub const fn state(&self) -> &State {
         &self.state
@@ -564,6 +796,19 @@ impl fmt::Debug for States<'_> {
 }
 
 /// The states of every line of `program` (M-3.1).
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::program::Program;
+/// use nclex::state::states;
+///
+/// let program = Program::new("G0 X1\nS500 M3\nG1 X2 F100\n", Dialect::fanuc_mill())?;
+/// let cutting_without_spindle = states(&program).any(|(_, state)| {
+///     state.moves() && state.feed().is_some() && state.speed().is_none()
+/// });
+/// assert!(!cutting_without_spindle);
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
 #[must_use]
 pub fn states(program: &Program) -> States<'_> {
     let dialect = program.dialect();
@@ -640,6 +885,12 @@ impl StateIndex {
     };
 
     /// An index with a snapshot every 256 lines.
+    ///
+    /// ```
+    /// use nclex::state::StateIndex;
+    ///
+    /// assert_eq!(StateIndex::new().stride().get(), 256);
+    /// ```
     #[must_use]
     pub const fn new() -> Self {
         Self::with_stride(Self::DEFAULT_STRIDE)
@@ -648,6 +899,14 @@ impl StateIndex {
     /// An index with a snapshot every `stride` lines. A smaller stride makes
     /// [`state_at`](Self::state_at) faster and costs one state of memory per
     /// snapshot.
+    ///
+    /// ```
+    /// use std::num::NonZeroUsize;
+    /// use nclex::state::StateIndex;
+    ///
+    /// let index = StateIndex::with_stride(NonZeroUsize::new(64).unwrap());
+    /// assert_eq!(index.stride().get(), 64);
+    /// ```
     #[must_use]
     pub const fn with_stride(stride: NonZeroUsize) -> Self {
         Self {
@@ -657,6 +916,12 @@ impl StateIndex {
     }
 
     /// The number of lines between snapshots.
+    ///
+    /// ```
+    /// use nclex::state::StateIndex;
+    ///
+    /// assert_eq!(StateIndex::default().stride(), StateIndex::DEFAULT_STRIDE);
+    /// ```
     #[must_use]
     pub const fn stride(&self) -> NonZeroUsize {
         self.stride
@@ -664,12 +929,39 @@ impl StateIndex {
 
     /// The number of snapshots the index holds; at least 1 (the state before
     /// line 0).
+    ///
+    /// ```
+    /// use std::num::NonZeroUsize;
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::state::StateIndex;
+    ///
+    /// let program = Program::new(&"G1 X1\n".repeat(10), Dialect::fanuc_mill())?;
+    /// let mut index = StateIndex::with_stride(NonZeroUsize::new(4).unwrap());
+    /// assert_eq!(index.snapshot_count(), 1);
+    /// index.state_at(&program, 9);
+    /// // Snapshots before lines 0, 4 and 8.
+    /// assert_eq!(index.snapshot_count(), 3);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub fn snapshot_count(&self) -> usize {
         self.snapshots.len().max(1)
     }
 
     /// The state of `line` of `program`, or `None` past its last line.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::state::StateIndex;
+    ///
+    /// let program = Program::new("T1 M6\nG0 X1\n", Dialect::fanuc_mill())?;
+    /// let mut index = StateIndex::new();
+    /// assert_eq!(index.state_at(&program, 1).and_then(|s| s.tool()), Some(1));
+    /// assert!(index.state_at(&program, 2).is_none());
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     pub fn state_at(&mut self, program: &Program, line: usize) -> Option<State> {
         if line >= program.line_count() {
             return None;
@@ -694,12 +986,41 @@ impl StateIndex {
     }
 
     /// Forgets what an edit of the program changed (M-3.3).
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::state::StateIndex;
+    ///
+    /// let mut program = Program::new("T1 M6\nG0 X1\n", Dialect::fanuc_mill())?;
+    /// let mut index = StateIndex::new();
+    /// index.state_at(&program, 1);
+    /// let change = program.replace_lines(0..1, "T7 M6\n")?;
+    /// index.update(&change);
+    /// assert_eq!(index.state_at(&program, 1).and_then(|s| s.tool()), Some(7));
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     pub fn update(&mut self, change: &Change) {
         self.invalidate(change.old_lines().start);
     }
 
     /// Forgets the snapshots that depend on `line` or a later line: those after
     /// `line`.
+    ///
+    /// ```
+    /// use std::num::NonZeroUsize;
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::state::StateIndex;
+    ///
+    /// let program = Program::new(&"G1 X1\n".repeat(10), Dialect::fanuc_mill())?;
+    /// let mut index = StateIndex::with_stride(NonZeroUsize::new(4).unwrap());
+    /// index.state_at(&program, 9);
+    /// // Line 5 changed elsewhere: the snapshot before line 8 depends on it.
+    /// index.invalidate(5);
+    /// assert_eq!(index.snapshot_count(), 2);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     pub fn invalidate(&mut self, line: usize) {
         self.snapshots.truncate(line / self.stride + 1);
     }
