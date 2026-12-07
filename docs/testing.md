@@ -26,7 +26,7 @@ reproduces the bug.
 |---|---|---|
 | Unit | `#[cfg(test)] mod tests` next to the code | Internal pieces behave as intended |
 | Specification | `tests/spec_*.rs` | Each `L-…` rule and `V…` vector of the specification, one test per rule, named after it (`l_4_3_unclosed_comment`) |
-| Doc | `///` examples on public items | The documented API works as shown |
+| Doc | `///` examples on every public item, required by rustdoc's `missing-doc-code-examples` lint in the docs job | The documented API works as shown |
 | Property | `tests/prop_*.rs` (proptest) | Invariants over generated input: losslessness (G1), totality (G2), value round-trip (G3) |
 | Snapshot | `tests/corpus.rs` + `tests/snapshots/*.tokens` | Token dumps of every corpus program stay as reviewed |
 | Differential | `tests/differential/` + CI job | Same tokens, diagnostics, line facts, decodings, query results, modal states and path lengths as the nctab reference (G5); differences in [compatibility](compatibility.md) |
