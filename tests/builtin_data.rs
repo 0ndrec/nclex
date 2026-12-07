@@ -1,0 +1,476 @@
+//! The data of the built-in dialects (dialect specification, section 5).
+//!
+//! Each built-in dialect is defined by `data/dialects/<name>.toml`. The
+//! tables in `src/dialect/builtin.rs` are generated from those files by
+//! `generated_tables_are_current`; run it with `NCLEX_BLESS=1` to rewrite them.
+#![cfg(feature = "serde")]
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::path::PathBuf;
+
+use nclex::dialect::{Dialect, ToolChange, WordRole};
+use nclex::modal::{Compensation, Distance, Effect, FeedMode, Motion, Plane, Spindle, Units};
+use nclex::number::Decimal;
+use serde::Deserialize;
+
+/// The codes with the source `nctab` (D-5.2): a debt that only goes down.
+/// Lower it when research replaces a source; never raise it.
+const NCTAB_DEBT: usize = 397;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DataFile {
+    format: u32,
+    revision: u32,
+    name: String,
+    comment: Vec<String>,
+    program_delimiters: Vec<String>,
+    block_skip: String,
+    block_number: String,
+    axes: Vec<String>,
+    arc_centres: String,
+    arc_tolerance: String,
+    radius_tolerance: String,
+    tool_change: String,
+    complete_codes: Vec<String>,
+    words: Words,
+    codes: Codes,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Words {
+    tool: String,
+    radius_offset: String,
+    length_offset: String,
+    feed: String,
+    speed: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Codes {
+    #[serde(rename = "G")]
+    g: BTreeMap<String, Entry>,
+    #[serde(rename = "M")]
+    m: BTreeMap<String, Entry>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Entry {
+    #[serde(default)]
+    effects: Vec<String>,
+    description: Option<String>,
+    source: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Source {
+    title: String,
+    edition: String,
+    access: String,
+}
+
+fn root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+fn data_file(name: &str) -> DataFile {
+    let path = root().join("data/dialects").join(format!("{name}.toml"));
+    let text = std::fs::read_to_string(&path).unwrap();
+    toml::from_str(&text).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+}
+
+fn sources() -> BTreeMap<String, Source> {
+    let text = std::fs::read_to_string(root().join("data/sources.toml")).unwrap();
+    toml::from_str(&text).unwrap()
+}
+
+/// A code with its address, its effects and its description.
+type Row = (char, Decimal, Vec<Effect>, Option<String>);
+
+/// The codes of a data file, ordered by address and value.
+fn rows(file: &DataFile) -> Vec<Row> {
+    let mut rows: Vec<Row> = [('G', &file.codes.g), ('M', &file.codes.m)]
+        .into_iter()
+        .flat_map(|(address, table)| {
+            table.iter().map(move |(key, entry)| {
+                let code: Decimal = key.parse().unwrap();
+                let effects = entry.effects.iter().map(|e| effect(e, code)).collect();
+                (address, code, effects, entry.description.clone())
+            })
+        })
+        .collect();
+    rows.sort_by_key(|row| (row.0, row.1));
+    rows
+}
+
+/// The effect named `name` in D-1.4, for the code `code`.
+fn effect(name: &str, code: Decimal) -> Effect {
+    match name {
+        "rapid" => Effect::Motion(Motion::Rapid),
+        "linear" => Effect::Motion(Motion::Linear),
+        "arc-cw" => Effect::Motion(Motion::ArcClockwise),
+        "arc-ccw" => Effect::Motion(Motion::ArcCounterClockwise),
+        "cycle" => Effect::Motion(Motion::Cycle(
+            u16::try_from(code.to_i64().unwrap()).unwrap(),
+        )),
+        "cancel-cycle" => Effect::CancelCycle,
+        "plane-xy" => Effect::Plane(Plane::XY),
+        "plane-zx" => Effect::Plane(Plane::ZX),
+        "plane-yz" => Effect::Plane(Plane::YZ),
+        "absolute" => Effect::Distance(Distance::Absolute),
+        "incremental" => Effect::Distance(Distance::Incremental),
+        "comp-off" => Effect::Compensation(Compensation::Off),
+        "comp-left" => Effect::Compensation(Compensation::Left),
+        "comp-right" => Effect::Compensation(Compensation::Right),
+        "inch" => Effect::Units(Units::Inch),
+        "mm" => Effect::Units(Units::Millimetre),
+        "feed-per-minute" => Effect::FeedMode(FeedMode::PerMinute),
+        "feed-per-revolution" => Effect::FeedMode(FeedMode::PerRevolution),
+        "reference-return" => Effect::ReferenceReturn,
+        "spindle-cw" => Effect::Spindle(Spindle::Clockwise),
+        "spindle-ccw" => Effect::Spindle(Spindle::CounterClockwise),
+        "spindle-stop" => Effect::Spindle(Spindle::Stopped),
+        "coolant-on" => Effect::Coolant(true),
+        "coolant-off" => Effect::Coolant(false),
+        other => panic!("unknown effect {other:?}"),
+    }
+}
+
+/// The single character of a field.
+fn one(text: &str) -> char {
+    let mut chars = text.chars();
+    let c = chars.next().unwrap();
+    assert_eq!(chars.next(), None, "{text:?} is one character");
+    c
+}
+
+// D-5.1: each built-in dialect equals its data file.
+
+#[test]
+fn every_built_in_dialect_equals_its_data_file() {
+    for name in Dialect::BUILT_IN {
+        let file = data_file(name);
+        let dialect = Dialect::built_in(name).unwrap();
+        assert_eq!(file.format, 2, "{name}");
+        assert_eq!(file.name, *name);
+        assert_eq!(dialect.name(), file.name);
+
+        let comment: Vec<_> = [
+            (dialect.semicolon_comments(), ";"),
+            (dialect.paren_comments(), "()"),
+        ]
+        .into_iter()
+        .filter_map(|(on, form)| on.then_some(form))
+        .collect();
+        assert_eq!(file.comment, comment, "{name}: comment");
+        let delimiters: Vec<String> = dialect.program_delimiters().map(String::from).collect();
+        assert_eq!(file.program_delimiters, delimiters, "{name}: delimiters");
+        let skip = dialect.skip_mark().map(String::from).unwrap_or_default();
+        assert_eq!(file.block_skip, skip, "{name}: block skip");
+        assert_eq!(one(&file.block_number), dialect.block_address(), "{name}");
+        let axes: Vec<String> = dialect.axes().map(String::from).collect();
+        assert_eq!(file.axes, axes, "{name}: axes");
+        let centres = if dialect.absolute_arc_centres() {
+            "absolute"
+        } else {
+            "incremental"
+        };
+        assert_eq!(file.arc_centres, centres, "{name}: arc centres");
+        assert_eq!(
+            file.arc_tolerance.parse::<Decimal>().unwrap(),
+            dialect.arc_tolerance()
+        );
+        assert_eq!(
+            file.radius_tolerance.parse::<Decimal>().unwrap(),
+            dialect.radius_tolerance()
+        );
+        let tool_change = match file.tool_change.as_str() {
+            "m6" => ToolChange::M6,
+            "t-word" => ToolChange::TWord,
+            other => panic!("{name}: tool change {other:?}"),
+        };
+        assert_eq!(dialect.tool_change(), tool_change, "{name}");
+        for address in ['G', 'M'] {
+            assert_eq!(
+                dialect.has_complete_table(address),
+                file.complete_codes.contains(&address.to_string()),
+                "{name}: complete table {address}"
+            );
+        }
+        let words = [
+            (WordRole::Tool, &file.words.tool),
+            (WordRole::RadiusOffset, &file.words.radius_offset),
+            (WordRole::LengthOffset, &file.words.length_offset),
+            (WordRole::Feed, &file.words.feed),
+            (WordRole::Speed, &file.words.speed),
+        ];
+        for (role, text) in words {
+            assert_eq!(dialect.address(role), one(text), "{name}: {role:?}");
+        }
+
+        let codes: Vec<Row> = dialect
+            .codes()
+            .map(|(address, code, entry)| {
+                let effects = entry.effects().iter().collect();
+                (
+                    address,
+                    code,
+                    effects,
+                    entry.description().map(String::from),
+                )
+            })
+            .collect();
+        assert_eq!(codes, rows(&file), "{name}: codes");
+    }
+}
+
+#[test]
+fn code_keys_are_in_shortest_form() {
+    for name in Dialect::BUILT_IN {
+        let file = data_file(name);
+        for key in file.codes.g.keys().chain(file.codes.m.keys()) {
+            let code: Decimal = key.parse().unwrap();
+            assert_eq!(*key, code.to_string(), "{name}: code key {key:?}");
+            assert!(code.mantissa() >= 0, "{name}: {key}");
+        }
+    }
+}
+
+// D-5.2: sources.
+
+#[test]
+fn every_source_is_listed_and_described() {
+    let sources = sources();
+    assert!(sources.contains_key("nctab"));
+    for (id, source) in &sources {
+        assert!(!source.title.is_empty(), "{id}: title");
+        assert!(!source.edition.is_empty(), "{id}: edition or year");
+        assert!(!source.access.is_empty(), "{id}: where to obtain it");
+    }
+    for name in Dialect::BUILT_IN {
+        let file = data_file(name);
+        for (key, entry) in file.codes.g.iter().chain(&file.codes.m) {
+            assert!(
+                sources.contains_key(&entry.source),
+                "{name}: code {key} has the unknown source {:?}",
+                entry.source
+            );
+        }
+    }
+}
+
+#[test]
+fn the_nctab_debt_does_not_grow() {
+    let debt: usize = Dialect::BUILT_IN
+        .iter()
+        .map(|name| {
+            let file = data_file(name);
+            file.codes
+                .g
+                .values()
+                .chain(file.codes.m.values())
+                .filter(|entry| entry.source == "nctab")
+                .count()
+        })
+        .sum();
+    assert!(
+        debt <= NCTAB_DEBT,
+        "{debt} codes have the source `nctab`, more than the {NCTAB_DEBT} recorded"
+    );
+}
+
+// D-5.3: revisions.
+
+#[test]
+fn revisions_are_those_of_the_data_files() {
+    for name in Dialect::BUILT_IN {
+        let file = data_file(name);
+        assert!(file.revision >= 1, "{name}");
+        assert_eq!(
+            Dialect::built_in_revision(name),
+            Some(file.revision),
+            "{name}"
+        );
+    }
+    assert_eq!(Dialect::built_in_revision("shop"), None);
+}
+
+/// The codes of the state specification's table (M-1.1), with their effects.
+fn m_1_1() -> Vec<(char, u16, &'static str)> {
+    let mut codes = vec![
+        ('G', 0, "rapid"),
+        ('G', 1, "linear"),
+        ('G', 2, "arc-cw"),
+        ('G', 3, "arc-ccw"),
+        ('G', 17, "plane-xy"),
+        ('G', 18, "plane-zx"),
+        ('G', 19, "plane-yz"),
+        ('G', 20, "inch"),
+        ('G', 21, "mm"),
+        ('G', 28, "reference-return"),
+        ('G', 30, "reference-return"),
+        ('G', 40, "comp-off"),
+        ('G', 41, "comp-left"),
+        ('G', 42, "comp-right"),
+        ('G', 53, "reference-return"),
+        ('G', 80, "cancel-cycle"),
+        ('G', 90, "absolute"),
+        ('G', 91, "incremental"),
+        ('G', 94, "feed-per-minute"),
+        ('G', 95, "feed-per-revolution"),
+        ('M', 2, "spindle-stop"),
+        ('M', 3, "spindle-cw"),
+        ('M', 4, "spindle-ccw"),
+        ('M', 5, "spindle-stop"),
+        ('M', 7, "coolant-on"),
+        ('M', 8, "coolant-on"),
+        ('M', 9, "coolant-off"),
+        ('M', 19, "spindle-stop"),
+        ('M', 30, "spindle-stop"),
+    ];
+    codes.extend([73, 74, 76, 81, 82, 83, 84, 85, 86, 87, 88, 89].map(|code| ('G', code, "cycle")));
+    codes
+}
+
+/// Revision 1 keeps the behaviour of 0.3 and adds the dictionary of nctab's
+/// profile of the same name: its codes and those of M-1.1, the effects of
+/// M-1.1, both tables complete, source `nctab` throughout (D-5.1).
+#[test]
+fn revision_1_is_the_nctab_dictionary_with_the_effects_of_0_3() {
+    for name in Dialect::BUILT_IN {
+        let file = data_file(name);
+        if file.revision != 1 {
+            continue;
+        }
+        let path = root()
+            .join("tests/data/nctab-profiles")
+            .join(format!("{name}.toml"));
+        let profile: toml::Table = toml::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let mut expected: BTreeMap<(char, Decimal), Vec<String>> = BTreeMap::new();
+        for (table, address) in [("gcodes", 'G'), ("mcodes", 'M')] {
+            for key in profile[table].as_table().unwrap().keys() {
+                let code = key.strip_prefix(address).unwrap().parse().unwrap();
+                expected.insert((address, code), Vec::new());
+            }
+        }
+        for (address, code, effect) in m_1_1() {
+            let code = Decimal::new(i64::from(code), 0).unwrap();
+            expected.insert((address, code), vec![effect.to_owned()]);
+        }
+        if file.tool_change == "m6" {
+            expected
+                .entry(('M', Decimal::new(6, 0).unwrap()))
+                .or_default();
+        }
+        let actual: BTreeMap<(char, Decimal), Vec<String>> =
+            [('G', &file.codes.g), ('M', &file.codes.m)]
+                .into_iter()
+                .flat_map(|(address, table)| {
+                    table.iter().map(move |(key, entry)| {
+                        ((address, key.parse().unwrap()), entry.effects.clone())
+                    })
+                })
+                .collect();
+        assert_eq!(actual, expected, "{name}");
+        assert_eq!(file.complete_codes, ["G", "M"], "{name}");
+        for (key, entry) in file.codes.g.iter().chain(&file.codes.m) {
+            assert_eq!(entry.source, "nctab", "{name}: {key}");
+            assert_eq!(entry.description, None, "{name}: {key}");
+        }
+    }
+}
+
+// The generated tables.
+
+/// The Rust expression of an effect, as the generated tables write it.
+fn effect_expression(effect: Effect) -> String {
+    match effect {
+        Effect::Motion(Motion::Cycle(code)) => format!("E::Motion(Motion::Cycle({code}))"),
+        Effect::Motion(motion) => format!("E::Motion(Motion::{motion:?})"),
+        Effect::CancelCycle => "E::CancelCycle".to_owned(),
+        Effect::Plane(plane) => format!("E::Plane(Plane::{plane:?})"),
+        Effect::Distance(distance) => format!("E::Distance(Distance::{distance:?})"),
+        Effect::Compensation(c) => format!("E::Compensation(Compensation::{c:?})"),
+        Effect::Units(units) => format!("E::Units(Units::{units:?})"),
+        Effect::FeedMode(mode) => format!("E::FeedMode(FeedMode::{mode:?})"),
+        Effect::ReferenceReturn => "E::ReferenceReturn".to_owned(),
+        Effect::Spindle(spindle) => format!("E::Spindle(Spindle::{spindle:?})"),
+        Effect::Coolant(on) => format!("E::Coolant({on})"),
+        other => panic!("no expression for {other:?}"),
+    }
+}
+
+/// The Rust source of the built-in tables, from the data files.
+fn generated_tables() -> String {
+    let mut out = [
+        "//! The code tables of the built-in dialects, generated from",
+        "//! `data/dialects/*.toml` by `tests/builtin_data.rs`; do not edit by",
+        "//! hand: change the data file, raise its revision and run that test",
+        "//! with `NCLEX_BLESS=1`.",
+        "",
+        "use super::{Builtin, row};",
+        "use crate::modal::{Compensation, Distance, Effect as E, FeedMode, Motion, Plane, Spindle, Units};",
+        "",
+    ]
+    .join("\n");
+    for name in Dialect::BUILT_IN {
+        let file = data_file(name);
+        let constant = name.to_uppercase().replace('-', "_");
+        let complete: u8 = file
+            .complete_codes
+            .iter()
+            .map(|address| match address.as_str() {
+                "G" => 1,
+                "M" => 2,
+                other => panic!("{name}: complete table {other:?}"),
+            })
+            .sum();
+        writeln!(out).unwrap();
+        writeln!(out, "/// `{name}`, revision {}.", file.revision).unwrap();
+        writeln!(out, "pub(super) const {constant}: Builtin = Builtin {{").unwrap();
+        writeln!(out, "    revision: {},", file.revision).unwrap();
+        writeln!(out, "    complete: {complete},").unwrap();
+        writeln!(out, "    codes: &[").unwrap();
+        for (address, code, effects, description) in rows(&file) {
+            let effects: Vec<String> = effects.into_iter().map(effect_expression).collect();
+            let description = match description {
+                Some(text) => format!("Some({text:?})"),
+                None => "None".to_owned(),
+            };
+            writeln!(
+                out,
+                "        row(b'{address}', {}, {}, &[{}], {description}),",
+                code.mantissa(),
+                code.scale(),
+                effects.join(", ")
+            )
+            .unwrap();
+        }
+        writeln!(out, "    ],").unwrap();
+        writeln!(out, "}};").unwrap();
+    }
+    out
+}
+
+#[test]
+fn generated_tables_are_current() {
+    let path = root().join("src/dialect/builtin.rs");
+    let expected = generated_tables();
+    if std::env::var_os("NCLEX_BLESS").is_some() {
+        std::fs::write(&path, &expected).unwrap();
+        return;
+    }
+    let actual = std::fs::read_to_string(&path)
+        .unwrap_or_default()
+        .replace("\r\n", "\n");
+    assert!(
+        actual == expected,
+        "src/dialect/builtin.rs is not generated from the data files; \
+         run this test with NCLEX_BLESS=1"
+    );
+}
