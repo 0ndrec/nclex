@@ -18,6 +18,18 @@ use crate::number::Decimal;
 use crate::program::{Line, LineTokens, Lines};
 
 /// What to look for: text, a word or a G/M code.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::program::Program;
+/// use nclex::query::Query;
+///
+/// let program = Program::new("N10 G0 X0\nN20 G1 X10 F300\nN30 G1 X20 F300.0", Dialect::fanuc_mill())?;
+/// let query = Query::word('F').value("300".parse()?);
+/// let blocks: Vec<_> = query.find(program.lines()).map(|m| m.block_number()).collect();
+/// assert_eq!(blocks, [Some(20), Some(30)]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Query {
     pattern: Pattern,
@@ -38,6 +50,20 @@ enum Pattern {
 
 impl Query {
     /// Occurrences of `literal` in line contents (S-2.1).
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::query::Query;
+    ///
+    /// let program = Program::new("G0 X1 (DRILL)\nM98 P1000 (call drill)", Dialect::fanuc_mill())?;
+    /// let lines: Vec<_> = Query::text("drill").find(program.lines()).map(|m| m.line().index()).collect();
+    /// // Occurrences inside comments are skipped by default.
+    /// assert!(lines.is_empty());
+    /// let found = Query::text("drill").in_comments(true).find(program.lines()).count();
+    /// assert_eq!(found, 2);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn text(literal: impl Into<String>) -> Self {
         Self {
             pattern: Pattern::Text(literal.into().into_boxed_str()),
@@ -47,6 +73,17 @@ impl Query {
     }
 
     /// Words with `address`, in either case (S-2.4).
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::query::Query;
+    ///
+    /// let program = Program::new("T1 M6\nG0 X1\nT2 M6", Dialect::fanuc_mill())?;
+    /// let tools: Vec<_> = Query::word('t').find(program.lines()).map(|m| m.text()).collect();
+    /// assert_eq!(tools, ["T1", "T2"]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn word(address: char) -> Self {
         Self {
@@ -67,6 +104,17 @@ impl Query {
     ///
     /// [`BadCode`](QueryErrorKind::BadCode) unless `code` is `G` or `M` and a
     /// number.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::query::Query;
+    ///
+    /// let program = Program::new("G1 X1\nG01 X2\nG1.0 X3\nG10 L2", Dialect::fanuc_mill())?;
+    /// assert_eq!(Query::code("G01")?.find(program.lines()).count(), 3);
+    /// assert!(Query::code("X1").is_err());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn code(code: &str) -> Result<Self, QueryError> {
         let bad = QueryError {
             kind: QueryErrorKind::BadCode,
@@ -86,6 +134,17 @@ impl Query {
     }
 
     /// Whether text matches letters in their case only (S-2.2).
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::query::Query;
+    ///
+    /// let program = Program::new("(Roughing)\n(ROUGHING)", Dialect::fanuc_mill())?;
+    /// let exact = Query::text("ROUGH").in_comments(true).case_sensitive(true);
+    /// assert_eq!(exact.find(program.lines()).count(), 1);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub const fn case_sensitive(mut self, yes: bool) -> Self {
         self.case_sensitive = yes;
@@ -93,6 +152,17 @@ impl Query {
     }
 
     /// Whether text inside comments counts (S-2.3).
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::query::Query;
+    ///
+    /// let program = Program::new("G0 X1 (TOOL 5)\nT5 M6", Dialect::fanuc_mill())?;
+    /// assert_eq!(Query::text("5").find(program.lines()).count(), 1);
+    /// assert_eq!(Query::text("5").in_comments(true).find(program.lines()).count(), 2);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub const fn in_comments(mut self, yes: bool) -> Self {
         self.in_comments = yes;
@@ -100,6 +170,17 @@ impl Query {
     }
 
     /// Also matches words of this value (S-2.4); text queries ignore it.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::query::Query;
+    ///
+    /// let program = Program::new("M3\nM8\nM9\nM5", Dialect::fanuc_mill())?;
+    /// let coolant = Query::word('M').value("8".parse()?).value("9".parse()?);
+    /// assert_eq!(coolant.find(program.lines()).count(), 2);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn value(mut self, value: Decimal) -> Self {
         if let Pattern::Word { values, .. } = &mut self.pattern {
@@ -109,6 +190,18 @@ impl Query {
     }
 
     /// Matches words of at least this value (S-2.4); text queries ignore it.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::query::Query;
+    ///
+    /// let program = Program::new("S500 M3\nS12000 M3", Dialect::fanuc_mill())?;
+    /// let fast = Query::word('S').min("10000".parse()?);
+    /// let lines: Vec<_> = fast.find(program.lines()).map(|m| m.line().index()).collect();
+    /// assert_eq!(lines, [1]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn min(mut self, value: Decimal) -> Self {
         if let Pattern::Word { min, .. } = &mut self.pattern {
@@ -118,6 +211,17 @@ impl Query {
     }
 
     /// Matches words of at most this value (S-2.4); text queries ignore it.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::query::Query;
+    ///
+    /// let program = Program::new("G1 Z-1 F100\nG1 Z-30 F100", Dialect::fanuc_mill())?;
+    /// let deep = Query::word('Z').max("-10".parse()?);
+    /// assert_eq!(deep.find(program.lines()).count(), 1);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn max(mut self, value: Decimal) -> Self {
         if let Pattern::Word { max, .. } = &mut self.pattern {
@@ -127,6 +231,19 @@ impl Query {
     }
 
     /// The matches in `lines`, in order (S-2.6).
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::query::Query;
+    ///
+    /// let program = Program::new("G0 X1\nG1 X2\nG0 X3\nG1 X4", Dialect::fanuc_mill())?;
+    /// // Only lines 2 and 3.
+    /// let rapid = Query::code("G0")?;
+    /// let lines: Vec<_> = rapid.find(program.lines_in(2..4)).map(|m| m.line().index()).collect();
+    /// assert_eq!(lines, [2]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn find<'p, 'q>(&'q self, mut lines: Lines<'p>) -> Matches<'p, 'q> {
         if matches!(&self.pattern, Pattern::Text(literal) if literal.is_empty()) {
@@ -381,6 +498,21 @@ fn first_word(line: Line<'_>, address: u8) -> Option<Value<'_>> {
 /// An iterator over the matches of a [`Query`].
 ///
 /// Created by [`Query::find`].
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::program::Program;
+/// use nclex::query::Query;
+///
+/// let program = Program::new("X1 X2\nX3", Dialect::fanuc_mill())?;
+/// let query = Query::word('X');
+/// let mut matches = query.find(program.lines());
+/// assert_eq!(matches.next().map(|m| m.text()), Some("X1"));
+/// assert_eq!(matches.next().map(|m| m.text()), Some("X2"));
+/// assert_eq!(matches.next().map(|m| m.line().index()), Some(1));
+/// assert!(matches.next().is_none());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Debug, Clone)]
 pub struct Matches<'p, 'q> {
     query: &'q Query,
@@ -414,6 +546,17 @@ impl<'p> Iterator for Matches<'p, '_> {
 impl FusedIterator for Matches<'_, '_> {}
 
 /// One match of a [`Query`].
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::program::Program;
+/// use nclex::query::Query;
+///
+/// let program = Program::new("N40 G1 X5 F200", Dialect::fanuc_mill())?;
+/// let m = Query::word('F').find(program.lines()).next().unwrap();
+/// assert_eq!((m.text(), m.span(), m.block_number()), ("F200", 10..14, Some(40)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Debug, Clone)]
 pub struct Match<'p> {
     line: Line<'p>,
@@ -423,24 +566,69 @@ pub struct Match<'p> {
 
 impl<'p> Match<'p> {
     /// The line of the match.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::query::Query;
+    ///
+    /// let program = Program::new("G0 X1\nG1 X2 F100", Dialect::fanuc_mill())?;
+    /// let m = Query::word('F').find(program.lines()).next().unwrap();
+    /// assert_eq!((m.line().index(), m.line().content()), (1, "G1 X2 F100"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub const fn line(&self) -> Line<'p> {
         self.line
     }
 
     /// Where the match is in the line's content, in bytes.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::query::Query;
+    ///
+    /// let program = Program::new("G1 X2 F100", Dialect::fanuc_mill())?;
+    /// let m = Query::text("x2").find(program.lines()).next().unwrap();
+    /// assert_eq!(&m.line().content()[m.span()], "X2");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn span(&self) -> Range<usize> {
         self.span.clone()
     }
 
     /// The matched text.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::query::Query;
+    ///
+    /// let program = Program::new("G1 X2 F100", Dialect::fanuc_mill())?;
+    /// // The text as written, whatever the case of the query.
+    /// let m = Query::text("x2").find(program.lines()).next().unwrap();
+    /// assert_eq!(m.text(), "X2");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub const fn text(&self) -> &'p str {
         self.text
     }
 
     /// The block number of the match's line (L-6.1).
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::query::Query;
+    ///
+    /// let program = Program::new("N10 G0 X1\nG1 X2 F100", Dialect::fanuc_mill())?;
+    /// let blocks: Vec<_> = Query::word('X').find(program.lines()).map(|m| m.block_number()).collect();
+    /// assert_eq!(blocks, [Some(10), None]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn block_number(&self) -> Option<i64> {
         self.line.facts().block_number()
@@ -448,6 +636,17 @@ impl<'p> Match<'p> {
 }
 
 /// A line that changes the tool, and the tool it selects.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::program::Program;
+/// use nclex::query::tool_changes;
+///
+/// let program = Program::new("T1 M6\nG0 X1\nT2 M6", Dialect::fanuc_mill())?;
+/// let change = tool_changes(program.lines(), 'T').nth(1).unwrap();
+/// assert_eq!((change.line().index(), change.tool()), (2, Some(2)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Debug, Clone, Copy)]
 pub struct ToolChange<'p> {
     line: Line<'p>,
@@ -456,12 +655,34 @@ pub struct ToolChange<'p> {
 
 impl<'p> ToolChange<'p> {
     /// The line.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::query::tool_changes;
+    ///
+    /// let program = Program::new("G0 X1\nT5 M6", Dialect::fanuc_mill())?;
+    /// let change = tool_changes(program.lines(), 'T').next().unwrap();
+    /// assert_eq!(change.line().content(), "T5 M6");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub const fn line(&self) -> Line<'p> {
         self.line
     }
 
     /// The tool, or `None` when the word's value is not an integer.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::query::tool_changes;
+    ///
+    /// let program = Program::new("T5 M6\nT#1 M6", Dialect::fanuc_mill())?;
+    /// let tools: Vec<_> = tool_changes(program.lines(), 'T').map(|c| c.tool()).collect();
+    /// assert_eq!(tools, [Some(5), None]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub const fn tool(&self) -> Option<i64> {
         self.tool
@@ -470,6 +691,18 @@ impl<'p> ToolChange<'p> {
 
 /// The lines in `lines` that change the tool, the tool being the first word
 /// with `address` on a line (S-3.1).
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::program::Program;
+/// use nclex::query::tool_changes;
+///
+/// let program = Program::new("T1 M6\nT1\nT2 M6\nT2", Dialect::fanuc_mill())?;
+/// // A line that selects the tool already selected is not a change.
+/// let lines: Vec<_> = tool_changes(program.lines(), 'T').map(|c| c.line().index()).collect();
+/// assert_eq!(lines, [0, 2]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[must_use]
 pub fn tool_changes(lines: Lines<'_>, address: char) -> ToolChanges<'_> {
     ToolChanges {
@@ -482,6 +715,16 @@ pub fn tool_changes(lines: Lines<'_>, address: char) -> ToolChanges<'_> {
 /// An iterator over tool changes.
 ///
 /// Created by [`tool_changes`].
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::program::Program;
+/// use nclex::query::tool_changes;
+///
+/// let program = Program::new("T1 M6\nT2 M6\nT3 M6", Dialect::fanuc_mill())?;
+/// assert_eq!(tool_changes(program.lines(), 'T').count(), 3);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Debug, Clone)]
 pub struct ToolChanges<'p> {
     lines: Lines<'p>,
@@ -515,6 +758,17 @@ impl<'p> Iterator for ToolChanges<'p> {
 impl FusedIterator for ToolChanges<'_> {}
 
 /// The lines in `lines` with a `G0`, `G1`, `G2` or `G3` word (S-3.2).
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::program::Program;
+/// use nclex::query::motion_mode_lines;
+///
+/// let program = Program::new("G0 X1\nX2\nG01 X3 F100\nG81 Z-5 R1", Dialect::fanuc_mill())?;
+/// let lines: Vec<_> = motion_mode_lines(program.lines()).map(|l| l.index()).collect();
+/// assert_eq!(lines, [0, 2]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[must_use]
 pub fn motion_mode_lines(lines: Lines<'_>) -> MotionModeLines<'_> {
     MotionModeLines { lines }
@@ -523,6 +777,17 @@ pub fn motion_mode_lines(lines: Lines<'_>) -> MotionModeLines<'_> {
 /// An iterator over the lines that set a motion mode.
 ///
 /// Created by [`motion_mode_lines`].
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::program::Program;
+/// use nclex::query::motion_mode_lines;
+///
+/// let program = Program::new("G0 X1\nG2 X2 R1", Dialect::fanuc_mill())?;
+/// let last = motion_mode_lines(program.lines()).last().unwrap();
+/// assert_eq!(last.content(), "G2 X2 R1");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Debug, Clone)]
 pub struct MotionModeLines<'p> {
     lines: Lines<'p>,
@@ -549,12 +814,30 @@ impl<'p> Iterator for MotionModeLines<'p> {
 impl FusedIterator for MotionModeLines<'_> {}
 
 /// The first line in `lines` with block number `number` (S-3.3).
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::program::Program;
+/// use nclex::query::block;
+///
+/// let program = Program::new("N10 G0 X1\nN20 G1 X2 F100\nN20 M30", Dialect::fanuc_mill())?;
+/// assert_eq!(block(program.lines(), 20).map(|l| l.index()), Some(1));
+/// assert!(block(program.lines(), 30).is_none());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[must_use]
 pub fn block(mut lines: Lines<'_>, number: i64) -> Option<Line<'_>> {
     lines.find(|line| line.facts().block_number() == Some(number))
 }
 
 /// Why a query could not be made.
+///
+/// ```
+/// use nclex::query::Query;
+///
+/// let error = Query::code("T1").unwrap_err();
+/// assert!(error.to_string().starts_with("bad-code: expected G or M and a number"));
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QueryError {
     kind: QueryErrorKind,
@@ -562,6 +845,12 @@ pub struct QueryError {
 
 impl QueryError {
     /// What was wrong.
+    ///
+    /// ```
+    /// use nclex::query::{Query, QueryErrorKind};
+    ///
+    /// assert_eq!(Query::code("G").unwrap_err().kind(), QueryErrorKind::BadCode);
+    /// ```
     #[must_use]
     pub const fn kind(&self) -> QueryErrorKind {
         self.kind
@@ -569,6 +858,14 @@ impl QueryError {
 }
 
 /// The kind of a [`QueryError`].
+///
+/// ```
+/// use nclex::query::{Query, QueryErrorKind};
+///
+/// // More digits than a decimal holds.
+/// let error = Query::code("G1234567890123456789").unwrap_err();
+/// assert_eq!(error.kind(), QueryErrorKind::BadCode);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum QueryErrorKind {
