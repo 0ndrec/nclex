@@ -1,0 +1,440 @@
+//! The dialect value (dialect specification, sections 1 and 2): names, the
+//! code tables with their effects and descriptions, complete tables, tool
+//! change, radius tolerance, and the consistency rules every builder keeps.
+
+use nclex::dialect::{Code, Dialect, DialectErrorKind, ToolChange, WordRole};
+use nclex::modal::{Effect, Motion, Plane, Spindle};
+use nclex::number::Decimal;
+
+fn dec(text: &str) -> Decimal {
+    text.parse().unwrap()
+}
+
+fn shop() -> Dialect {
+    Dialect::new("shop").unwrap()
+}
+
+fn kind<T: std::fmt::Debug>(result: Result<T, nclex::dialect::DialectError>) -> DialectErrorKind {
+    result.unwrap_err().kind()
+}
+
+fn built_in() -> impl Iterator<Item = Dialect> {
+    Dialect::BUILT_IN
+        .iter()
+        .filter_map(|name| Dialect::built_in(name))
+}
+
+// D-1.2 Name.
+
+#[test]
+fn a_name_is_lower_case_letters_digits_and_hyphens_starting_with_a_letter() {
+    for name in ["shop", "a", "shop-vmc-2", &"x".repeat(64)] {
+        assert_eq!(Dialect::new(name.to_owned()).unwrap().name(), name);
+    }
+    for name in ["", "Shop", "1shop", "-shop", "shop_mill", "shop vmc", "shöp", &"x".repeat(65)] {
+        assert_eq!(
+            kind(Dialect::new(name.to_owned())),
+            DialectErrorKind::InvalidName,
+            "{name:?}"
+        );
+    }
+}
+
+#[test]
+fn a_built_in_name_is_not_a_user_dialect_name() {
+    for name in Dialect::BUILT_IN {
+        assert_eq!(kind(Dialect::new(name)), DialectErrorKind::ReservedName);
+    }
+}
+
+// D-1.3 Codes.
+
+#[test]
+fn a_code_is_a_decimal_value() {
+    let fanuc = Dialect::fanuc_mill();
+    for written in ["1", "01", "1.0", "001.000"] {
+        let effects = fanuc.code('G', dec(written)).map(Code::effects);
+        assert_eq!(
+            effects.map(|e| e.iter().collect::<Vec<_>>()),
+            Some(vec![Effect::Motion(Motion::Linear)]),
+            "{written}"
+        );
+    }
+    // The address in either case.
+    assert!(fanuc.code('g', dec("1")).is_some());
+    assert!(fanuc.code('M', dec("3")).is_some());
+    // G54.1 is another code than G54.
+    let shop = shop().with_code('G', dec("54.1"), Code::new()).unwrap();
+    assert!(shop.code('G', dec("54.1")).is_some());
+    assert!(shop.code('G', dec("54.10")).is_some());
+    assert!(shop.code('G', dec("54.2")).is_none());
+}
+
+#[test]
+fn a_code_has_effects_and_an_optional_description() {
+    let end = Code::new()
+        .with_effect(Effect::Spindle(Spindle::Stopped))
+        .unwrap()
+        .with_effect(Effect::Coolant(false))
+        .unwrap()
+        .with_description("End of program")
+        .unwrap();
+    let shop = shop().with_code('M', dec("30"), end.clone()).unwrap();
+    let code = shop.code('M', dec("30")).unwrap();
+    assert_eq!(code, &end);
+    assert_eq!(code.description(), Some("End of program"));
+    assert_eq!(
+        code.effects().iter().collect::<Vec<_>>(),
+        [Effect::Spindle(Spindle::Stopped), Effect::Coolant(false)]
+    );
+    assert_eq!(Code::new().description(), None);
+    assert!(Code::new().effects().is_empty());
+}
+
+#[test]
+fn effects_of_a_code_by_integer_value() {
+    let fanuc = Dialect::fanuc_mill();
+    assert_eq!(
+        fanuc.effects('m', 3).iter().collect::<Vec<_>>(),
+        [Effect::Spindle(Spindle::Clockwise)]
+    );
+    // An unknown code, and a code of another address, have none.
+    assert!(fanuc.effects('G', 999).is_empty());
+    assert!(fanuc.effects('T', 1).is_empty());
+}
+
+#[test]
+fn a_known_code_without_effects_changes_no_state() {
+    let shop = shop()
+        .with_code('G', dec("4"), Code::new().with_description("Dwell").unwrap())
+        .unwrap();
+    assert!(shop.code('G', dec("4")).is_some());
+    assert!(shop.effects('G', 4).is_empty());
+}
+
+#[test]
+fn with_code_replaces_the_whole_entry() {
+    let rapid = Code::new().with_effect(Effect::Motion(Motion::Rapid)).unwrap();
+    let shop = shop()
+        .with_code('G', dec("0"), Code::new().with_description("Rapid").unwrap())
+        .unwrap()
+        .with_code('G', dec("00"), rapid.clone())
+        .unwrap();
+    assert_eq!(shop.code('G', dec("0")), Some(&rapid));
+}
+
+#[test]
+fn without_code_removes_a_known_code() {
+    let shop = shop().without_code('G', dec("1")).unwrap();
+    assert!(shop.code('G', dec("1")).is_none());
+    assert!(shop.effects('G', 1).is_empty());
+    assert_eq!(
+        kind(shop.without_code('G', dec("1"))),
+        DialectErrorKind::UnknownCode('G', dec("1"))
+    );
+}
+
+#[test]
+fn codes_are_listed_by_address_then_value_in_shortest_form() {
+    let shop = shop()
+        .with_code('G', dec("54.10"), Code::new())
+        .unwrap()
+        .with_code('G', dec("054"), Code::new())
+        .unwrap();
+    let listed: Vec<_> = shop
+        .codes()
+        .map(|(address, code, _)| format!("{address}{code}"))
+        .collect();
+    let at = |code: &str| listed.iter().position(|c| c == code).unwrap();
+    assert!(at("G53") < at("G54") && at("G54") < at("G54.1") && at("G54.1") < at("G80"));
+    assert!(listed.iter().take_while(|c| c.starts_with('G')).count() < listed.len());
+    assert!(listed.iter().skip_while(|c| c.starts_with('G')).all(|c| c.starts_with('M')));
+    assert!(listed.contains(&"G54.1".to_owned()));
+}
+
+#[test]
+fn only_g_and_m_have_code_tables() {
+    for address in ['T', 'x', '1'] {
+        assert_eq!(
+            kind(shop().with_code(address, dec("1"), Code::new())),
+            DialectErrorKind::InvalidCodeAddress(address)
+        );
+        assert_eq!(
+            kind(shop().with_complete_table(address, true)),
+            DialectErrorKind::InvalidCodeAddress(address)
+        );
+    }
+}
+
+#[test]
+fn a_code_is_not_negative() {
+    assert_eq!(
+        kind(shop().with_code('G', dec("-1"), Code::new())),
+        DialectErrorKind::InvalidCode('G', dec("-1"))
+    );
+}
+
+#[test]
+fn only_an_integer_code_up_to_65535_has_effects() {
+    let rapid = Code::new().with_effect(Effect::Motion(Motion::Rapid)).unwrap();
+    for code in ["54.1", "65536"] {
+        assert_eq!(
+            kind(shop().with_code('G', dec(code), rapid.clone())),
+            DialectErrorKind::EffectOnCode('G', dec(code)),
+            "{code}"
+        );
+        // Without effects the code is known.
+        assert!(shop().with_code('G', dec(code), Code::new()).is_ok());
+    }
+    assert!(shop().with_code('G', dec("65535"), rapid).is_ok());
+}
+
+#[test]
+fn a_description_is_one_line_of_1_to_80_characters() {
+    assert!(Code::new().with_description("Ø".repeat(80)).is_ok());
+    for text in [String::new(), "x".repeat(81), "tab\there".into(), "two\nlines".into()] {
+        assert_eq!(
+            kind(Code::new().with_description(text.clone())),
+            DialectErrorKind::InvalidDescription,
+            "{text:?}"
+        );
+    }
+}
+
+#[test]
+fn complete_tables_are_chosen_per_address() {
+    let shop = shop().with_complete_table('g', true).unwrap();
+    assert!(shop.has_complete_table('G'));
+    assert!(!shop.has_complete_table('M'));
+    assert!(!shop.has_complete_table('T'));
+    let shop = shop.with_complete_table('G', false).unwrap();
+    assert!(!shop.has_complete_table('G'));
+}
+
+// D-1.4 Effects.
+
+#[test]
+fn a_code_has_at_most_one_effect_of_each_group() {
+    let stop = Code::new().with_effect(Effect::Spindle(Spindle::Stopped)).unwrap();
+    assert_eq!(
+        kind(stop.clone().with_effect(Effect::Spindle(Spindle::Clockwise))),
+        DialectErrorKind::ConflictingEffects(
+            Effect::Spindle(Spindle::Stopped),
+            Effect::Spindle(Spindle::Clockwise)
+        )
+    );
+    assert_eq!(
+        kind(stop.with_effect(Effect::Spindle(Spindle::Stopped))),
+        DialectErrorKind::RepeatedEffect(Effect::Spindle(Spindle::Stopped))
+    );
+    // A cycle and its cancellation are one group, motion.
+    let cycle = Code::new().with_effect(Effect::Motion(Motion::Cycle(81))).unwrap();
+    assert!(matches!(
+        kind(cycle.with_effect(Effect::CancelCycle)),
+        DialectErrorKind::ConflictingEffects(..)
+    ));
+}
+
+#[test]
+fn effects_come_in_the_order_of_the_groups() {
+    let code = Code::new()
+        .with_effect(Effect::Coolant(false))
+        .unwrap()
+        .with_effect(Effect::Plane(Plane::XY))
+        .unwrap()
+        .with_effect(Effect::Motion(Motion::Linear))
+        .unwrap();
+    assert_eq!(
+        code.effects().iter().collect::<Vec<_>>(),
+        [Effect::Motion(Motion::Linear), Effect::Plane(Plane::XY), Effect::Coolant(false)]
+    );
+    assert_eq!(code.effects().len(), 3);
+    assert!(code.effects().contains(Effect::Plane(Plane::XY)));
+    assert!(!code.effects().contains(Effect::Plane(Plane::ZX)));
+}
+
+// D-1.1 Tool change and radius tolerance.
+
+#[test]
+fn tool_change_is_by_m6_or_by_the_t_word() {
+    assert_eq!(Dialect::fanuc_mill().tool_change(), ToolChange::M6);
+    assert_eq!(Dialect::fanuc_turn().tool_change(), ToolChange::TWord);
+    let shop = shop().with_tool_change(ToolChange::TWord).unwrap();
+    assert_eq!(shop.tool_change(), ToolChange::TWord);
+}
+
+#[test]
+fn radius_tolerance_is_a_decimal_of_at_least_0() {
+    assert_eq!(Dialect::RADIUS_TOLERANCE, dec("0.001"));
+    for dialect in built_in() {
+        assert_eq!(dialect.radius_tolerance(), Dialect::RADIUS_TOLERANCE);
+    }
+    let shop = shop().with_radius_tolerance(dec("0")).unwrap();
+    assert_eq!(shop.radius_tolerance(), dec("0"));
+    assert_eq!(
+        kind(shop.with_radius_tolerance(dec("-0.001"))),
+        DialectErrorKind::InvalidRadiusTolerance(dec("-0.001"))
+    );
+}
+
+// D-2.1 One role per character.
+
+#[test]
+fn an_axis_takes_no_letter_with_another_role() {
+    // Fixed meanings, the block address and the word addresses.
+    for letter in ['G', 'M', 'O', 'I', 'J', 'K', 'R', 'N', 'T', 'D', 'H', 'F', 'S'] {
+        assert_eq!(
+            kind(shop().with_axes(['X', letter])),
+            DialectErrorKind::ConflictingRole(letter),
+            "{letter}"
+        );
+    }
+    assert_eq!(
+        kind(shop().with_axes(['x', 'n'])),
+        DialectErrorKind::ConflictingRole('N')
+    );
+}
+
+#[test]
+fn a_word_address_takes_no_letter_with_another_role() {
+    // Another word's address, an axis, the block address, a fixed meaning.
+    for letter in ['D', 'X', 'N', 'G', 'R'] {
+        assert_eq!(
+            kind(shop().with_address(WordRole::Tool, letter)),
+            DialectErrorKind::ConflictingRole(letter),
+            "{letter}"
+        );
+    }
+    // Its own address again is no conflict.
+    assert!(shop().with_address(WordRole::Tool, 't').is_ok());
+}
+
+#[test]
+fn the_block_address_takes_no_letter_with_another_role() {
+    for letter in ['X', 'T', 'G', 'O'] {
+        assert_eq!(
+            kind(shop().with_block_address(letter)),
+            DialectErrorKind::ConflictingRole(letter),
+            "{letter}"
+        );
+    }
+    assert!(shop().with_block_address('n').is_ok());
+}
+
+#[test]
+fn a_role_moves_through_a_free_letter() {
+    // Swapping T and D takes three steps through a letter without a role.
+    let swapped = shop()
+        .with_address(WordRole::Tool, 'Q')
+        .and_then(|d| d.with_address(WordRole::RadiusOffset, 'T'))
+        .and_then(|d| d.with_address(WordRole::Tool, 'D'))
+        .unwrap();
+    assert_eq!(swapped.address(WordRole::Tool), 'D');
+    assert_eq!(swapped.address(WordRole::RadiusOffset), 'T');
+}
+
+#[test]
+fn a_list_has_no_repeated_item() {
+    assert_eq!(
+        kind(shop().with_axes(['X', 'Y', 'x'])),
+        DialectErrorKind::RepeatedItem('X')
+    );
+    assert_eq!(
+        kind(shop().with_program_delimiters(['%', '$', '%'])),
+        DialectErrorKind::RepeatedItem('%')
+    );
+}
+
+// D-2.2 Tool change by M6.
+
+#[test]
+fn a_tool_change_by_m6_needs_the_code_m6() {
+    let without = shop()
+        .with_tool_change(ToolChange::TWord)
+        .and_then(|d| d.without_code('M', dec("6")))
+        .unwrap();
+    assert_eq!(
+        kind(without.clone().with_tool_change(ToolChange::M6)),
+        DialectErrorKind::ToolChangeWithoutM6
+    );
+    let with = without
+        .with_code('M', dec("6"), Code::new())
+        .and_then(|d| d.with_tool_change(ToolChange::M6))
+        .unwrap();
+    assert_eq!(
+        kind(with.without_code('M', dec("06"))),
+        DialectErrorKind::ToolChangeWithoutM6
+    );
+}
+
+#[test]
+fn built_in_dialects_keep_the_consistency_rules() {
+    for dialect in built_in() {
+        let name = dialect.name().to_owned();
+        if dialect.tool_change() == ToolChange::M6 {
+            assert!(dialect.code('M', dec("6")).is_some(), "{name}");
+        }
+        let mut letters: Vec<char> = "GMOIJKR".chars().collect();
+        letters.push(dialect.block_address());
+        letters.extend(WordRole::ALL.map(|role| dialect.address(role)));
+        letters.extend(dialect.axes());
+        let count = letters.len();
+        letters.sort_unstable();
+        letters.dedup();
+        assert_eq!(letters.len(), count, "{name}");
+    }
+}
+
+// D-2.4 Every builder.
+
+#[test]
+fn a_dialect_built_from_its_parts_equals_the_original() {
+    for dialect in built_in() {
+        let mut rebuilt = shop()
+            .with_paren_comments(dialect.paren_comments())
+            .with_semicolon_comments(dialect.semicolon_comments())
+            .with_skip_mark(dialect.skip_mark())
+            .and_then(|d| d.with_program_delimiters(dialect.program_delimiters()))
+            .and_then(|d| d.with_axes(dialect.axes()))
+            .and_then(|d| d.with_tool_change(ToolChange::TWord))
+            .unwrap()
+            .with_absolute_arc_centres(dialect.absolute_arc_centres());
+        for (address, code, _) in shop().codes().collect::<Vec<_>>() {
+            rebuilt = rebuilt.without_code(address, code).unwrap();
+        }
+        for (address, code, entry) in dialect.codes() {
+            rebuilt = rebuilt.with_code(address, code, entry.clone()).unwrap();
+        }
+        for address in ['G', 'M'] {
+            rebuilt = rebuilt
+                .with_complete_table(address, dialect.has_complete_table(address))
+                .unwrap();
+        }
+        let rebuilt = rebuilt
+            .with_tool_change(dialect.tool_change())
+            .and_then(|d| d.with_arc_tolerance(dialect.arc_tolerance()))
+            .and_then(|d| d.with_radius_tolerance(dialect.radius_tolerance()))
+            .unwrap();
+        assert!(rebuilt.codes().eq(dialect.codes()), "{}", dialect.name());
+        assert_eq!(rebuilt.tool_change(), dialect.tool_change());
+    }
+}
+
+// M-1.1 with several effects: every effect of a code applies.
+
+#[cfg(feature = "sim")]
+#[test]
+fn every_effect_of_a_code_applies() {
+    use nclex::program::Program;
+    use nclex::state::states;
+
+    let end = Code::new()
+        .with_effect(Effect::Spindle(Spindle::Stopped))
+        .and_then(|c| c.with_effect(Effect::Coolant(false)))
+        .unwrap();
+    let shop = shop().with_code('M', dec("30"), end).unwrap();
+    let program = Program::new("M8\nS100 M3\nM30\n", shop).unwrap();
+    let (_, last) = states(&program).last().unwrap();
+    assert_eq!(last.spindle(), Spindle::Stopped);
+    assert!(!last.coolant());
+}
