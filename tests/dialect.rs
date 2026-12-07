@@ -47,7 +47,7 @@ fn built_in_dialects_are_found_by_name() {
 
 #[test]
 fn custom_dialects_start_from_generic_iso() {
-    let custom = Dialect::new("shop");
+    let custom = Dialect::new("shop").unwrap();
     assert_eq!(custom.name(), "shop");
     assert_eq!(lexical(&custom), lexical(&Dialect::generic_iso()));
 }
@@ -55,6 +55,7 @@ fn custom_dialects_start_from_generic_iso() {
 #[test]
 fn custom_dialects_change_each_input() {
     let custom = Dialect::new("shop")
+        .unwrap()
         .with_paren_comments(false)
         .with_semicolon_comments(false)
         .with_skip_mark(None)
@@ -73,9 +74,13 @@ fn marks_must_be_free_ascii_punctuation() {
     for mark in [
         'a', 'Z', '7', ' ', '#', '[', ']', '+', '-', '.', '(', ')', ';', '\u{00a7}',
     ] {
-        let skip = Dialect::new("x").with_skip_mark(Some(mark)).unwrap_err();
+        let skip = Dialect::new("x")
+            .unwrap()
+            .with_skip_mark(Some(mark))
+            .unwrap_err();
         assert_eq!(skip.kind(), DialectErrorKind::InvalidMark(mark), "{mark:?}");
         let delimiter = Dialect::new("x")
+            .unwrap()
             .with_program_delimiters([mark])
             .unwrap_err();
         assert_eq!(
@@ -84,23 +89,35 @@ fn marks_must_be_free_ascii_punctuation() {
             "{mark:?}"
         );
     }
-    assert!(Dialect::new("x").with_skip_mark(Some('\\')).is_ok());
+    assert!(
+        Dialect::new("x")
+            .unwrap()
+            .with_skip_mark(Some('\\'))
+            .is_ok()
+    );
 }
 
 #[test]
 fn the_skip_mark_is_not_a_delimiter() {
     let error = Dialect::new("x")
+        .unwrap()
         .with_program_delimiters(['/'])
         .unwrap_err();
     assert_eq!(error.kind(), DialectErrorKind::ConflictingMark('/'));
-    let error = Dialect::new("x").with_skip_mark(Some('%')).unwrap_err();
+    let error = Dialect::new("x")
+        .unwrap()
+        .with_skip_mark(Some('%'))
+        .unwrap_err();
     assert_eq!(error.kind(), DialectErrorKind::ConflictingMark('%'));
 }
 
 #[test]
 fn the_block_address_is_a_letter() {
     for address in ['1', '/', ' ', '\u{00e9}'] {
-        let error = Dialect::new("x").with_block_address(address).unwrap_err();
+        let error = Dialect::new("x")
+            .unwrap()
+            .with_block_address(address)
+            .unwrap_err();
         assert_eq!(error.kind(), DialectErrorKind::InvalidAddress(address));
     }
 }
@@ -123,20 +140,24 @@ fn built_in_dialects_have_the_specified_axes() {
 #[test]
 fn axes_are_letters_kept_in_upper_case_and_conventional_order() {
     let dialect = Dialect::new("x")
-        .with_axes(['q', 'X', 'x', 'E', 'a'])
+        .unwrap()
+        .with_axes(['q', 'X', 'E', 'a'])
         .unwrap();
     assert_eq!(axes(&dialect), "XAEQ");
     assert!(dialect.is_axis('x'));
     assert!(dialect.is_axis('Q'));
     assert!(!dialect.is_axis('Y'));
     assert!(!dialect.is_axis('\u{00e9}'));
-    assert_eq!(axes(&Dialect::new("x").with_axes([]).unwrap()), "");
+    assert_eq!(axes(&Dialect::new("x").unwrap().with_axes([]).unwrap()), "");
 }
 
 #[test]
 fn an_axis_is_a_letter() {
     for address in ['1', '/', ' ', '\u{00e9}'] {
-        let error = Dialect::new("x").with_axes(['X', address]).unwrap_err();
+        let error = Dialect::new("x")
+            .unwrap()
+            .with_axes(['X', address])
+            .unwrap_err();
         assert_eq!(error.kind(), DialectErrorKind::InvalidAxis(address));
         assert!(error.to_string().contains("axis"), "{error}");
     }

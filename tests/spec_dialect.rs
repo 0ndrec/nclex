@@ -31,7 +31,16 @@ fn a_name_is_lower_case_letters_digits_and_hyphens_starting_with_a_letter() {
     for name in ["shop", "a", "shop-vmc-2", &"x".repeat(64)] {
         assert_eq!(Dialect::new(name.to_owned()).unwrap().name(), name);
     }
-    for name in ["", "Shop", "1shop", "-shop", "shop_mill", "shop vmc", "shöp", &"x".repeat(65)] {
+    for name in [
+        "",
+        "Shop",
+        "1shop",
+        "-shop",
+        "shop_mill",
+        "shop vmc",
+        "shöp",
+        &"x".repeat(65),
+    ] {
         assert_eq!(
             kind(Dialect::new(name.to_owned())),
             DialectErrorKind::InvalidName,
@@ -106,7 +115,11 @@ fn effects_of_a_code_by_integer_value() {
 #[test]
 fn a_known_code_without_effects_changes_no_state() {
     let shop = shop()
-        .with_code('G', dec("4"), Code::new().with_description("Dwell").unwrap())
+        .with_code(
+            'G',
+            dec("4"),
+            Code::new().with_description("Dwell").unwrap(),
+        )
         .unwrap();
     assert!(shop.code('G', dec("4")).is_some());
     assert!(shop.effects('G', 4).is_empty());
@@ -114,9 +127,15 @@ fn a_known_code_without_effects_changes_no_state() {
 
 #[test]
 fn with_code_replaces_the_whole_entry() {
-    let rapid = Code::new().with_effect(Effect::Motion(Motion::Rapid)).unwrap();
+    let rapid = Code::new()
+        .with_effect(Effect::Motion(Motion::Rapid))
+        .unwrap();
     let shop = shop()
-        .with_code('G', dec("0"), Code::new().with_description("Rapid").unwrap())
+        .with_code(
+            'G',
+            dec("0"),
+            Code::new().with_description("Rapid").unwrap(),
+        )
         .unwrap()
         .with_code('G', dec("00"), rapid.clone())
         .unwrap();
@@ -148,7 +167,12 @@ fn codes_are_listed_by_address_then_value_in_shortest_form() {
     let at = |code: &str| listed.iter().position(|c| c == code).unwrap();
     assert!(at("G53") < at("G54") && at("G54") < at("G54.1") && at("G54.1") < at("G80"));
     assert!(listed.iter().take_while(|c| c.starts_with('G')).count() < listed.len());
-    assert!(listed.iter().skip_while(|c| c.starts_with('G')).all(|c| c.starts_with('M')));
+    assert!(
+        listed
+            .iter()
+            .skip_while(|c| c.starts_with('G'))
+            .all(|c| c.starts_with('M'))
+    );
     assert!(listed.contains(&"G54.1".to_owned()));
 }
 
@@ -176,7 +200,9 @@ fn a_code_is_not_negative() {
 
 #[test]
 fn only_an_integer_code_up_to_65535_has_effects() {
-    let rapid = Code::new().with_effect(Effect::Motion(Motion::Rapid)).unwrap();
+    let rapid = Code::new()
+        .with_effect(Effect::Motion(Motion::Rapid))
+        .unwrap();
     for code in ["54.1", "65536"] {
         assert_eq!(
             kind(shop().with_code('G', dec(code), rapid.clone())),
@@ -192,7 +218,12 @@ fn only_an_integer_code_up_to_65535_has_effects() {
 #[test]
 fn a_description_is_one_line_of_1_to_80_characters() {
     assert!(Code::new().with_description("Ø".repeat(80)).is_ok());
-    for text in [String::new(), "x".repeat(81), "tab\there".into(), "two\nlines".into()] {
+    for text in [
+        String::new(),
+        "x".repeat(81),
+        "tab\there".into(),
+        "two\nlines".into(),
+    ] {
         assert_eq!(
             kind(Code::new().with_description(text.clone())),
             DialectErrorKind::InvalidDescription,
@@ -215,9 +246,14 @@ fn complete_tables_are_chosen_per_address() {
 
 #[test]
 fn a_code_has_at_most_one_effect_of_each_group() {
-    let stop = Code::new().with_effect(Effect::Spindle(Spindle::Stopped)).unwrap();
+    let stop = Code::new()
+        .with_effect(Effect::Spindle(Spindle::Stopped))
+        .unwrap();
     assert_eq!(
-        kind(stop.clone().with_effect(Effect::Spindle(Spindle::Clockwise))),
+        kind(
+            stop.clone()
+                .with_effect(Effect::Spindle(Spindle::Clockwise))
+        ),
         DialectErrorKind::ConflictingEffects(
             Effect::Spindle(Spindle::Stopped),
             Effect::Spindle(Spindle::Clockwise)
@@ -228,7 +264,9 @@ fn a_code_has_at_most_one_effect_of_each_group() {
         DialectErrorKind::RepeatedEffect(Effect::Spindle(Spindle::Stopped))
     );
     // A cycle and its cancellation are one group, motion.
-    let cycle = Code::new().with_effect(Effect::Motion(Motion::Cycle(81))).unwrap();
+    let cycle = Code::new()
+        .with_effect(Effect::Motion(Motion::Cycle(81)))
+        .unwrap();
     assert!(matches!(
         kind(cycle.with_effect(Effect::CancelCycle)),
         DialectErrorKind::ConflictingEffects(..)
@@ -246,7 +284,11 @@ fn effects_come_in_the_order_of_the_groups() {
         .unwrap();
     assert_eq!(
         code.effects().iter().collect::<Vec<_>>(),
-        [Effect::Motion(Motion::Linear), Effect::Plane(Plane::XY), Effect::Coolant(false)]
+        [
+            Effect::Motion(Motion::Linear),
+            Effect::Plane(Plane::XY),
+            Effect::Coolant(false)
+        ]
     );
     assert_eq!(code.effects().len(), 3);
     assert!(code.effects().contains(Effect::Plane(Plane::XY)));
@@ -282,7 +324,9 @@ fn radius_tolerance_is_a_decimal_of_at_least_0() {
 #[test]
 fn an_axis_takes_no_letter_with_another_role() {
     // Fixed meanings, the block address and the word addresses.
-    for letter in ['G', 'M', 'O', 'I', 'J', 'K', 'R', 'N', 'T', 'D', 'H', 'F', 'S'] {
+    for letter in [
+        'G', 'M', 'O', 'I', 'J', 'K', 'R', 'N', 'T', 'D', 'H', 'F', 'S',
+    ] {
         assert_eq!(
             kind(shop().with_axes(['X', letter])),
             DialectErrorKind::ConflictingRole(letter),

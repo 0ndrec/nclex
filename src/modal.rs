@@ -8,9 +8,9 @@
 //! use nclex::modal::{Effect, Motion, Plane};
 //!
 //! let fanuc = Dialect::fanuc_mill();
-//! assert_eq!(fanuc.effect('G', 2), Some(Effect::Motion(Motion::ArcClockwise)));
-//! assert_eq!(fanuc.effect('G', 18), Some(Effect::Plane(Plane::ZX)));
-//! assert_eq!(fanuc.effect('G', 54), None);
+//! assert!(fanuc.effects('G', 2).contains(Effect::Motion(Motion::ArcClockwise)));
+//! assert!(fanuc.effects('G', 18).contains(Effect::Plane(Plane::ZX)));
+//! assert!(fanuc.effects('G', 54).is_empty());
 //! ```
 
 /// What a G or M code does.
@@ -20,8 +20,8 @@
 /// use nclex::modal::{Effect, Spindle};
 ///
 /// let effects: Vec<_> = Dialect::haas_mill()
-///     .effects()
-///     .filter(|&(_, _, effect)| effect == Effect::Spindle(Spindle::Stopped))
+///     .codes()
+///     .filter(|(_, _, entry)| entry.effects().contains(Effect::Spindle(Spindle::Stopped)))
 ///     .map(|(address, code, _)| format!("{address}{code}"))
 ///     .collect();
 /// assert_eq!(effects, ["M2", "M5", "M19", "M30"]);
@@ -59,8 +59,8 @@ pub enum Effect {
 /// use nclex::modal::{Effect, Motion};
 ///
 /// let fanuc = Dialect::fanuc_mill();
-/// assert_eq!(fanuc.effect('G', 0), Some(Effect::Motion(Motion::Rapid)));
-/// assert_eq!(fanuc.effect('G', 83), Some(Effect::Motion(Motion::Cycle(83))));
+/// assert!(fanuc.effects('G', 0).contains(Effect::Motion(Motion::Rapid)));
+/// assert!(fanuc.effects('G', 83).contains(Effect::Motion(Motion::Cycle(83))));
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -83,7 +83,7 @@ pub enum Motion {
 /// use nclex::dialect::Dialect;
 /// use nclex::modal::{Effect, Plane};
 ///
-/// assert_eq!(Dialect::fanuc_mill().effect('G', 19), Some(Effect::Plane(Plane::YZ)));
+/// assert!(Dialect::fanuc_mill().effects('G', 19).contains(Effect::Plane(Plane::YZ)));
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Plane {
@@ -138,8 +138,8 @@ impl Plane {
 /// use nclex::modal::{Distance, Effect};
 ///
 /// let fanuc = Dialect::fanuc_mill();
-/// assert_eq!(fanuc.effect('G', 90), Some(Effect::Distance(Distance::Absolute)));
-/// assert_eq!(fanuc.effect('G', 91), Some(Effect::Distance(Distance::Incremental)));
+/// assert!(fanuc.effects('G', 90).contains(Effect::Distance(Distance::Absolute)));
+/// assert!(fanuc.effects('G', 91).contains(Effect::Distance(Distance::Incremental)));
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Distance {
@@ -155,7 +155,7 @@ pub enum Distance {
 /// use nclex::dialect::Dialect;
 /// use nclex::modal::{Compensation, Effect};
 ///
-/// assert_eq!(Dialect::fanuc_mill().effect('G', 41), Some(Effect::Compensation(Compensation::Left)));
+/// assert!(Dialect::fanuc_mill().effects('G', 41).contains(Effect::Compensation(Compensation::Left)));
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Compensation {
@@ -173,7 +173,7 @@ pub enum Compensation {
 /// use nclex::dialect::Dialect;
 /// use nclex::modal::{Effect, Units};
 ///
-/// assert_eq!(Dialect::fanuc_mill().effect('G', 20), Some(Effect::Units(Units::Inch)));
+/// assert!(Dialect::fanuc_mill().effects('G', 20).contains(Effect::Units(Units::Inch)));
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Units {
@@ -189,7 +189,7 @@ pub enum Units {
 /// use nclex::dialect::Dialect;
 /// use nclex::modal::{Effect, FeedMode};
 ///
-/// assert_eq!(Dialect::fanuc_turn().effect('G', 95), Some(Effect::FeedMode(FeedMode::PerRevolution)));
+/// assert!(Dialect::fanuc_turn().effects('G', 95).contains(Effect::FeedMode(FeedMode::PerRevolution)));
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FeedMode {
@@ -205,8 +205,8 @@ pub enum FeedMode {
 /// use nclex::dialect::Dialect;
 /// use nclex::modal::{Effect, Spindle};
 ///
-/// assert_eq!(Dialect::fanuc_mill().effect('M', 3), Some(Effect::Spindle(Spindle::Clockwise)));
-/// assert_eq!(Dialect::fanuc_mill().effect('M', 30), Some(Effect::Spindle(Spindle::Stopped)));
+/// assert!(Dialect::fanuc_mill().effects('M', 3).contains(Effect::Spindle(Spindle::Clockwise)));
+/// assert!(Dialect::fanuc_mill().effects('M', 30).contains(Effect::Spindle(Spindle::Stopped)));
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Spindle {
