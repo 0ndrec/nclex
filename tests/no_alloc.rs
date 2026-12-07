@@ -1,26 +1,46 @@
 //! Lexing and reading a program allocate nothing (goal G6, P-4.4): lines and
 //! tokens borrow the source.
+//!
+//! Only the test's own thread is counted: the test harness and the runtime may
+//! allocate on other threads meanwhile (seen on macOS), and those allocations
+//! are not nclex's.
 #![allow(
     unsafe_code,
     reason = "a counting global allocator needs `unsafe impl`"
 )]
 
 use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use nclex::dialect::Dialect;
 use nclex::lex::{facts, tokens};
 use nclex::text::lines;
 
-/// The system allocator, counting allocations.
+/// The system allocator, counting the allocations of the threads that ask for
+/// it.
 struct Counting;
 
 static ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
 
+thread_local! {
+    /// Whether this thread's allocations are counted. A `const` `Cell` of a
+    /// `bool` needs no allocation and no destructor, so the allocator can read
+    /// it at any time.
+    static COUNTED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether the current thread is counted; false while its locals are torn down.
+fn counted() -> bool {
+    COUNTED.try_with(Cell::get).unwrap_or(false)
+}
+
 // SAFETY: every call is forwarded unchanged to the system allocator.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
+        if counted() {
+            ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
+        }
         // SAFETY: the caller upholds `GlobalAlloc::alloc`'s contract.
         unsafe { System.alloc(layout) }
     }
@@ -36,6 +56,11 @@ static GLOBAL: Counting = Counting;
 
 #[test]
 fn lexing_a_program_allocates_nothing() {
+    COUNTED.set(true);
+    // The counter sees this thread, so a count of 0 below is not vacuous.
+    let before = ALLOCATIONS.load(Ordering::Relaxed);
+    drop(std::hint::black_box(Box::new(0_u64)));
+    assert_eq!(ALLOCATIONS.load(Ordering::Relaxed) - before, 1);
     let program = include_str!("../corpus/macro_b.nc").repeat(20)
         + include_str!("../corpus/endings.nc")
         + include_str!("../corpus/5axis_ac.nc");
