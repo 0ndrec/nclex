@@ -1,8 +1,8 @@
 # Dialect specification
 
-Status: **draft** (to be implemented in milestone M4; the file form needs the
-`serde` feature). Until then the dialect files of 0.3 are those of
-[state specification M-1.4](state.md).
+Status: **draft** (to be implemented in milestone M4; files need the `serde`
+feature). Until then the dialect files of 0.3 are those of
+[state specification M-1.4](state.md); they keep loading after it (D-3.6).
 
 A dialect is everything nclex knows about one family of controls: how its text
 is written, which codes it knows and what they do, and what it tolerates. This
@@ -20,6 +20,9 @@ Three principles decide every rule below:
   Nothing is overwritten, merged or ignored silently.
 - **Sourced.** The data of the built-in dialects comes from documents about the
   controls, cited per code, not from another program.
+- **Versioned.** A file says which form it is written in (`format = 2`); a
+  file written for 0.3 keeps loading until 1.0 and converts by being read and
+  written again ([research](../research/dialect-files.md)).
 
 ## 1. The dialect
 
@@ -108,12 +111,14 @@ another is made in two steps, through a letter that has none.
 ## 3. Files
 
 With the `serde` feature a dialect is read from and written to any serde
-format; the examples are TOML. There are two forms, and a file is exactly one
-of them.
+format; the examples are TOML. A file of format 2, the form this specification
+defines, starts with `format = 2` and is one of two forms, complete or based
+on a built-in dialect; a file without `format` is the form of 0.3 (D-3.6).
 
-**D-3.1 Complete form.** Every field of D-1.1 is present:
+**D-3.1 Complete form.** `format` and every field of D-1.1 are present:
 
 ```toml
+format = 2
 name = "shop-lathe"
 comment = [";", "()"]
 program_delimiters = ["%"]
@@ -150,6 +155,7 @@ and the revision of its data (D-5.3) it was written against, and then says
 only what differs:
 
 ```toml
+format = 2
 name = "shop-vmc"
 base = "fanuc-mill"
 base_revision = 1
@@ -165,7 +171,7 @@ axes = ["X", "Y", "Z", "A"]      # replaces the base's list
 G = ["15", "16"]
 ```
 
-- `name`, `base` and `base_revision` are required.
+- `format`, `name`, `base` and `base_revision` are required.
 - Any field of the complete form except `codes` may be given; it replaces the
   base's value whole. Nothing is merged: `axes` above is the whole list, and
   `words`, if given, has all five addresses.
@@ -184,43 +190,58 @@ one key, so a table cannot name a code twice.
 **D-3.4 Decimals** (the tolerances) are strings of a decimal (`"0.002"`), never
 numbers, so that they are read exactly as written.
 
-**D-3.5 Writing.** A dialect is always written in the complete form, with no
-`base`; this is how a dialect based on a built-in is frozen. Keys come in the
+**D-3.5 Writing.** A dialect is always written in the complete form of
+format 2, with no `base`; this is how a dialect based on a built-in is frozen,
+and how a file of 0.3 is converted (section 8). Keys come in the
 order of D-3.1, codes in increasing value, effects in the order of D-1.4, and
 every code key in its shortest form. Equal dialects give the same text, and a
 written dialect reads back as an equal dialect.
+
+**D-3.6 The form of 0.3.** A file without the key `format` is a file of nclex
+0.3: nctab's profile keys plus `arc_tolerance` (M-1.4). It is read by the
+adapter of section 6 with the two differences that let every 0.3 file load:
+`label` is optional, and `arc_tolerance` is accepted in the form of M-1.4. As
+in the adapter, an unknown key is refused; in 0.3 it was ignored, so a file
+with a misspelt `format` cannot fall back to this form silently. The form is
+deprecated from 0.4 and removed in 1.0, after which nctab's keys are read only
+by the adapter. A dialect read from it is written in format 2 (D-3.5).
 
 ## 4. Refused files
 
 Loading never repairs a file. Each case below is an error whose message names
 the key or code concerned and, where there is one, the fix:
 
-1. **Unknown key**, at any level. A file with `id`, `gcodes`, `mcodes` or
-   `toolchange_patterns` is told that it looks like an nctab profile and to
-   read it with D-6.
-2. **Missing key**: a field of the complete form, or `name`, `base`,
+1. **Format**: `format` that is not an integer, or another number than 2 (the
+   message says which formats this nclex reads; a higher number needs a newer
+   nclex).
+2. **Unknown key**, at any level. In a file of format 2, a key of nctab's
+   (`id`, `gcodes`, `mcodes`, `toolchange_patterns`) is told that a file of
+   that form has no `format` key, or is read with the adapter (D-6). In a file
+   without `format`, a key of format 2 (`name`, `codes`, `base`) is told that
+   the file lacks `format = 2`.
+3. **Missing key**: a field of the complete form, or `name`, `base`,
    `base_revision` of the based form.
-3. **Mixed forms**: `codes` with `base`; `add`, `replace`, `remove` or
+4. **Mixed forms**: `codes` with `base`; `add`, `replace`, `remove` or
    `base_revision` without `base`.
-4. **Unknown base**, or a **base revision** other than the current revision of
+5. **Unknown base**, or a **base revision** other than the current revision of
    that built-in dialect: the message gives both revisions and points to the
    changelog, which lists what changed; the user reviews the changes and
    updates `base_revision` (or freezes the dialect, D-3.5).
-5. **Code key** that is not in shortest form (`"01"` → `"1"`), carries an
+6. **Code key** that is not in shortest form (`"01"` → `"1"`), carries an
    address (`"G1"` → `"1"`), is not a decimal, or is an unquoted key with a
    point (the message shows the quoted key).
-6. **Code conflicts** in the based form: `add` of a code the base knows (use
+7. **Code conflicts** in the based form: `add` of a code the base knows (use
    `replace`); `replace` or `remove` of a code the base does not know; one code
    in two of `add`, `replace`, `remove`.
-7. **Effects**: an unknown name, two effects of one group, a repeated effect,
+8. **Effects**: an unknown name, two effects of one group, a repeated effect,
    or any effect on a code with a fraction or above 65535.
-8. **Description** empty, longer than 80 characters, or with a control
+9. **Description** empty, longer than 80 characters, or with a control
    character.
-9. **Complete tables** naming an address other than `G` and `M`, or one twice.
-10. **Decimals** written as numbers (the message shows the string form), or
+10. **Complete tables** naming an address other than `G` and `M`, or one twice.
+11. **Decimals** written as numbers (the message shows the string form), or
    below 0.
-11. **Name** that is not a valid name or is the name of a built-in dialect.
-12. Any break of D-2 in the resulting dialect: two roles for one character, a
+12. **Name** that is not a valid name or is the name of a built-in dialect.
+13. Any break of D-2 in the resulting dialect: two roles for one character, a
     repeated item in a list, a tool change by `M6` without the code `M6`.
 
 ## 5. Built-in dialects
@@ -259,7 +280,7 @@ a description, raises the revision by one and is listed in the changelog under
 the dialect's name and new revision. CI refuses a change to a data file that
 does not raise its `revision` by exactly one. Only the current revision of
 each built-in dialect exists in a release; a file based on an older one is
-refused (D-4, case 4) rather than given data it was not written for.
+refused (D-4, case 5) rather than given data it was not written for.
 `Dialect::fanuc_mill()` and the other constructors always give the current
 revision, and `Dialect::built_in_revision` tells which.
 
@@ -267,7 +288,8 @@ revision, and `Dialect::built_in_revision` tells which.
 
 **D-6.1 Adapter.** nctab's machine profiles have keys of their own. The module
 `dialect::nctab` reads them, with the `serde` feature, into a dialect, so that
-nctab can run on nclex (M7) and the files of nclex 0.3 still load. The adapter
+nctab can run on nclex (M7); with two differences it also reads the files of
+nclex 0.3 (D-3.6). The adapter
 follows nctab 0.2.1's loader: the keys are those of its profile model, `id` and
 `label` are required, the other keys default as in nctab, and an unknown key is
 refused, as nctab refuses it.
@@ -305,9 +327,10 @@ spells out the expected dialect of each profile field by field.
 
 ## 7. Differences from nctab
 
-**D-7.1 File form.** nclex's dialect files are its own (D-3); nctab's profiles
-are read by the adapter only (D-6). In 0.3 nclex read nctab's keys directly and
-ignored those it did not use.
+**D-7.1 File form.** nclex's dialect files of format 2 are its own (D-3);
+nctab's profiles are read by the adapter (D-6), and until 1.0 also as the form
+of 0.3 (D-3.6). In 0.3 nclex read nctab's keys directly and ignored those it
+did not use.
 
 **D-7.2 One table of codes.** In nctab the dictionary (`gcodes`, `mcodes`) and
 the codes that change the state (`planes`, `absolute`, `incremental` and the
@@ -316,3 +339,17 @@ codes built into its state walk) are separate, so a profile may warn
 nclex a code with an effect is known (D-1.3), and the adapter makes it known.
 The differential test leaves out nctab's `unknown-code` findings for codes with
 an effect in the dialect.
+
+## 8. Conversion
+
+**D-8.1 Converting a file.** Reading a file of any form and writing the dialect
+converts it to format 2 (D-3.5). The example program `convert_dialect` does it
+for one file: it writes the converted dialect next to the original as
+`<name>.format2.toml`, never changes the original, refuses to overwrite a file
+that exists, and prints both paths. The changelog of the release that
+deprecates the form of 0.3 shows the command.
+
+**D-8.2 What changes.** A converted file is complete: it lists every field and
+every code, including those a 0.3 file left to their defaults, so that it
+means the same dialect in every later version. Converting a dialect read with
+the adapter gives a file of nclex's form, not an nctab profile (D-6.3).
