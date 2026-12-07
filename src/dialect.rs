@@ -18,6 +18,9 @@ mod builtin;
 mod codes;
 #[cfg(feature = "serde")]
 mod file;
+#[cfg(feature = "serde")]
+#[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
+pub mod nctab;
 
 pub use codes::{Code, Effects, ToolChange};
 

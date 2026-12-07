@@ -3,12 +3,28 @@
 //! `tests/differential/reference.jsonl` holds the reference's lines, tokens and
 //! line facts for the corpus and for generated programs; `generate.py` next to
 //! it writes the file, and CI checks that it matches the pinned nctab release.
+//!
+//! nclex reads the dialect of each record from the nctab profile of that name
+//! with the adapter (dialect specification, D-6.4), so that the built-in
+//! dialects may know more than nctab's profiles.
+#![cfg(feature = "serde")]
 
 use nclex::dialect::Dialect;
+use nclex::dialect::nctab::Profile;
 use nclex::lex::{DiagnosticCode, LineFacts, Token, TokenKind, Value, tokens};
 use nclex::number::Decimal;
 use nclex::text::{Encoding, decode, lines};
 use serde_json::Value as Json;
+
+/// The dialect of nctab's profile `name`, read with the adapter.
+fn profile(name: &str) -> Dialect {
+    let path = format!(
+        "{}/tests/data/nctab-profiles/{name}.toml",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let text = std::fs::read_to_string(path).unwrap();
+    toml::from_str::<Profile>(&text).unwrap().into_dialect()
+}
 
 /// One reference token: kind, text, address, value.
 fn reference_token(json: &Json) -> (String, String, Option<String>, Option<String>) {
@@ -83,7 +99,7 @@ fn nclex_agrees_with_the_reference() {
         .lines()
         .map(|line| serde_json::from_str::<Json>(line).unwrap())
     {
-        let dialect = Dialect::built_in(record["dialect"].as_str().unwrap()).unwrap();
+        let dialect = profile(record["dialect"].as_str().unwrap());
         let text = record["text"].as_str().unwrap();
         let expected = record["lines"].as_array().unwrap();
         let actual: Vec<_> = lines(text).collect();
@@ -242,7 +258,7 @@ fn queries_agree_with_the_reference() {
         .lines()
         .map(|line| serde_json::from_str::<Json>(line).unwrap())
     {
-        let dialect = Dialect::built_in(record["dialect"].as_str().unwrap()).unwrap();
+        let dialect = profile(record["dialect"].as_str().unwrap());
         let text = record["text"].as_str().unwrap();
         let program = Program::new(text, dialect).unwrap();
         let within = |what: &str| format!("{what} in {text:?}");
@@ -428,7 +444,7 @@ fn states_agree_with_the_reference() {
         .lines()
         .map(|line| serde_json::from_str::<Json>(line).unwrap())
     {
-        let dialect = Dialect::built_in(record["dialect"].as_str().unwrap()).unwrap();
+        let dialect = profile(record["dialect"].as_str().unwrap());
         let text = record["text"].as_str().unwrap();
         let program = Program::new(text, dialect.clone()).unwrap();
         let expected = record["states"].as_array().unwrap();
@@ -483,8 +499,7 @@ fn paths_agree_with_the_reference() {
         .map(|line| serde_json::from_str::<Json>(line).unwrap())
     {
         // nctab has no arc tolerance (C-15).
-        let dialect = Dialect::built_in(record["dialect"].as_str().unwrap())
-            .unwrap()
+        let dialect = profile(record["dialect"].as_str().unwrap())
             .with_arc_tolerance(Decimal::new(0, 0).unwrap())
             .unwrap();
         let text = record["text"].as_str().unwrap();
