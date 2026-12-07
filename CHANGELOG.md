@@ -8,15 +8,26 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-07
+
 Preparation for the dialect files of 0.4 (format 2): files of 0.3 keep loading
 in 0.4, except that a key nclex does not know will be refused, as nctab refuses
-it. See the [dialect specification](docs/spec/dialect.md).
+it. See the [dialect specification](docs/spec/dialect.md). No API changes.
 
 ### Changed
 
 - A dialect file with the key `format` is refused with a message that it is a
   file of format 2, read by nclex 0.4 and later. Before, it failed on a missing
   `id`, or loaded with the key ignored when it had one.
+
+### Documentation
+
+- Every public item has an example that runs as a doctest; CI refuses an item
+  without one (rustdoc's `missing-doc-code-examples` lint, on nightly).
+- Specifications of lint (milestone 4) and of dialects: the file form of 0.4,
+  the files it refuses, and built-in dialects as sourced, revised data.
+- Research behind the built-in code tables: `generic-iso` checked code by code
+  against GOST 20999-83 and the NIST RS274NGC interpreter.
 
 ## [0.3.0] - 2026-12-06
 
@@ -202,7 +213,8 @@ The first release: the lexer (milestone 1). Minimum supported Rust version: 1.85
   allocation; line splitting alone about 970 MiB/s (`cargo bench`, x86-64
   desktop, Windows, Rust 1.100).
 
-[Unreleased]: https://github.com/0ndrec/nclex/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/0ndrec/nclex/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/0ndrec/nclex/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/0ndrec/nclex/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/0ndrec/nclex/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/0ndrec/nclex/compare/v0.1.0...v0.2.0
