@@ -647,8 +647,54 @@ impl Lint {
     /// ```
     #[must_use]
     pub fn run(self, program: &Program) -> Summary {
-        let _ = (self, program);
-        Summary::new(Vec::new())
+        let chosen = self.chosen;
+        let mut rules: Vec<(Box<dyn Rule>, Vec<Diagnostic>)> = self
+            .rules
+            .into_iter()
+            .filter(|rule| {
+                chosen
+                    .as_ref()
+                    .is_none_or(|chosen| rule.codes().iter().any(|&code| chosen.contains(code)))
+            })
+            .map(|rule| (rule, Vec::new()))
+            .collect();
+        let dialect = program.dialect();
+        let chosen = chosen.as_ref();
+        let mut walk = states(program);
+        let mut last = None;
+        while let Some(line) = walk.advance() {
+            for (rule, found) in &mut rules {
+                if !rule.done() {
+                    let mut cx = Context {
+                        dialect,
+                        chosen,
+                        found,
+                    };
+                    rule.line(&mut cx, line, walk.state());
+                }
+            }
+            last = Some(line);
+        }
+        // A program has at least one line (P-2.1).
+        if let Some(last) = last {
+            for (rule, found) in &mut rules {
+                let mut cx = Context {
+                    dialect,
+                    chosen,
+                    found,
+                };
+                rule.end(&mut cx, last, walk.state());
+            }
+        }
+        let mut diagnostics: Vec<Diagnostic> =
+            rules.into_iter().flat_map(|(_, found)| found).collect();
+        diagnostics.sort_by(|a, b| {
+            a.line
+                .cmp(&b.line)
+                .then_with(|| b.severity.cmp(&a.severity))
+                .then_with(|| a.code.as_bytes().cmp(b.code.as_bytes()))
+        });
+        Summary::new(diagnostics)
     }
 }
 
@@ -844,7 +890,47 @@ impl Rule for ParseIssues {
     }
 
     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {
-        let _ = (cx, line);
+        let at = Some(line.index());
+        for token in line.tokens() {
+            let Some(code) = token.code() else {
+                continue;
+            };
+            let text = Repr(token.text());
+            let name = code.as_str();
+            match code {
+                DiagnosticCode::UnclosedComment => {
+                    cx.report(at, Severity::Error, name, "unclosed '(' comment");
+                }
+                DiagnosticCode::WordNoValue => {
+                    cx.report(
+                        at,
+                        Severity::Error,
+                        name,
+                        format_args!("address {text} without a numeric value"),
+                    );
+                }
+                DiagnosticCode::BadMacro => {
+                    let message = "'#' not followed by a variable number";
+                    cx.report(at, Severity::Error, name, message);
+                }
+                DiagnosticCode::UnexpectedChar => {
+                    cx.report(
+                        at,
+                        Severity::Warning,
+                        name,
+                        format_args!("unexpected character {text}"),
+                    );
+                }
+                DiagnosticCode::NumberOutOfRange => {
+                    cx.report(
+                        at,
+                        Severity::Warning,
+                        name,
+                        format_args!("number {text} is out of range"),
+                    );
+                }
+            }
+        }
     }
 }
 
@@ -879,7 +965,39 @@ impl Rule for DuplicateAddress {
     }
 
     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {
-        let _ = (cx, line);
+        let block = cx.dialect().block_address();
+        let counted = |address: char| address != block && address != 'G' && address != 'M';
+        let mut counts = [0_usize; 26];
+        let mut repeated = false;
+        let mut words = line.tokens();
+        while let Some((address, _)) = words.next_word_value() {
+            if counted(address) {
+                if let Some(count) = letter(address).and_then(|index| counts.get_mut(index)) {
+                    *count += 1;
+                    repeated |= *count > 1;
+                }
+            }
+        }
+        if !repeated {
+            return;
+        }
+        // In the order of each address's first word; a count is reported once.
+        let mut words = line.tokens();
+        while let Some((address, _)) = words.next_word_value() {
+            if counted(address) {
+                if let Some(count) = letter(address).and_then(|index| counts.get_mut(index)) {
+                    if *count > 1 {
+                        cx.report(
+                            Some(line.index()),
+                            Severity::Error,
+                            "duplicate-address",
+                            format_args!("address {address} appears {count} times"),
+                        );
+                    }
+                    *count = 0;
+                }
+            }
+        }
     }
 }
 
@@ -908,7 +1026,32 @@ impl Rule for UnknownCode {
     }
 
     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {
-        let _ = (cx, line);
+        let dialect = cx.dialect();
+        let block = dialect.block_address();
+        let judged = |address: char| {
+            (address == 'G' || address == 'M')
+                && address != block
+                && dialect.has_complete_table(address)
+        };
+        if !judged('G') && !judged('M') {
+            return;
+        }
+        for token in line.tokens() {
+            if let TokenKind::Word {
+                address,
+                value: Value::Number(code),
+            } = token.kind()
+            {
+                if judged(address) && dialect.code(address, code).is_none() {
+                    cx.report(
+                        Some(line.index()),
+                        Severity::Warning,
+                        "unknown-code",
+                        format_args!("{} is not in profile {}", token.text(), dialect.name()),
+                    );
+                }
+            }
+        }
     }
 }
 
@@ -918,7 +1061,34 @@ struct Repr<'a>(&'a str);
 
 impl fmt::Display for Repr<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.0)
+        let quote = if self.0.contains('\'') && !self.0.contains('"') {
+            '"'
+        } else {
+            '\''
+        };
+        f.write_char(quote)?;
+        for c in self.0.chars() {
+            match c {
+                '\\' => f.write_str("\\\\")?,
+                '\n' => f.write_str("\\n")?,
+                '\r' => f.write_str("\\r")?,
+                '\t' => f.write_str("\\t")?,
+                _ if c == quote => {
+                    f.write_char('\\')?;
+                    f.write_char(c)?;
+                }
+                _ if c.is_control() => {
+                    let code = u32::from(c);
+                    if code < 0x100 {
+                        write!(f, "\\x{code:02x}")?;
+                    } else {
+                        write!(f, "\\u{code:04x}")?;
+                    }
+                }
+                _ => f.write_char(c)?,
+            }
+        }
+        f.write_char(quote)
     }
 }
 

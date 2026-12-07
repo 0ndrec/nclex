@@ -41,6 +41,17 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   their descriptions and complete tables; `planes`, `absolute` and
   `incremental` give effects; `toolchange_patterns` the tool change. The
   differential test now reads its dialects from nctab's profiles with it.
+- `lint` (feature `lint`, which enables `sim`), as in sections 2 and 3 of the
+  [lint specification](docs/spec/lint.md): `lint(&program)` walks the states
+  of a program once and shows every rule each line and its state, then the
+  last line once more as the end (N-2.2). `Lint` chooses the rules
+  (`Lint::new`, `Lint::empty`, `with_rule`) and the codes to report (`only`,
+  N-2.4); `Summary` gives the diagnostics sorted by line, severity and code
+  (N-2.3) and the counts of errors, warnings and infos (N-2.5). The `Rule`
+  trait lets callers add their own rules. The rules of lines and blocks
+  (N-3): `ParseIssues` (`unclosed-comment`, `word-no-value`, `bad-macro`,
+  `unexpected-char`, `number-out-of-range`), `DuplicateAddress`
+  (`duplicate-address`) and `UnknownCode` (`unknown-code`).
 
 ### Changed
 
