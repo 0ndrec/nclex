@@ -2,7 +2,7 @@
 //!
 //! The field names are those of nctab's machine profiles, so a profile file is a
 //! dialect file; keys this crate does not use are ignored and left to other
-//! tools.
+//! tools, except `format`, which marks a later file form (M-1.4).
 
 use alloc::borrow::ToOwned;
 use alloc::collections::BTreeMap;
@@ -18,12 +18,24 @@ use crate::modal::{Distance, Effect, Plane};
 use crate::number::Decimal;
 
 const SEMICOLON: &str = ";";
+
+/// The error for a file with the key `format` (M-1.4).
+const FORMAT_REFUSED: &str = concat!(
+    "the key `format` marks a dialect file of a later form (format 2), ",
+    "which nclex 0.4 and later read; this version reads files without `format`"
+);
 const PARENTHESES: &str = "()";
 
 /// A dialect as stored in a file.
 #[derive(Serialize, Deserialize)]
 pub(super) struct DialectFile {
-    id: String,
+    /// The key of dialect files of format 2 (nclex 0.4): a file that has it
+    /// is refused, whatever its value (M-1.4).
+    #[serde(default, skip_serializing)]
+    format: Option<serde::de::IgnoredAny>,
+    /// Required; optional here only so that `format` is reported first.
+    #[serde(default)]
+    id: Option<String>,
     #[serde(default = "default_comment")]
     comment: Vec<String>,
     #[serde(default = "default_program_delimiters")]
@@ -213,6 +225,12 @@ impl TryFrom<DialectFile> for Dialect {
     type Error = String;
 
     fn try_from(file: DialectFile) -> Result<Self, String> {
+        if file.format.is_some() {
+            return Err(FORMAT_REFUSED.to_owned());
+        }
+        let Some(id) = file.id else {
+            return Err("missing field `id`".to_owned());
+        };
         let mut paren_comments = false;
         let mut semicolon_comments = false;
         for form in &file.comment {
@@ -243,7 +261,7 @@ impl TryFrom<DialectFile> for Dialect {
             .collect::<Result<Vec<_>, _>>()?;
         // Delimiters first, with no skip mark yet, so that the conflict check
         // compares with the file's skip mark rather than the default one.
-        let mut dialect = Self::new(file.id)
+        let mut dialect = Self::new(id)
             .with_paren_comments(paren_comments)
             .with_semicolon_comments(semicolon_comments)
             .with_skip_mark(None)
@@ -321,7 +339,8 @@ impl From<Dialect> for DialectFile {
             skip_address: dialect.skip_mark().map(String::from).unwrap_or_default(),
             block_number: dialect.block_address().into(),
             axes: dialect.axes().map(String::from).collect(),
-            id: dialect.name.into_owned(),
+            format: None,
+            id: Some(dialect.name.into_owned()),
         }
     }
 }
