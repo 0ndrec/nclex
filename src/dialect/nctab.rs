@@ -107,73 +107,74 @@ impl From<Profile> for Dialect {
     }
 }
 
-/// The keys of nctab 0.2.1's profile model, with its defaults.
+/// The keys of nctab 0.2.1's profile model, with its defaults; the form of
+/// 0.3 fills them itself (D-3.6).
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ProfileFile {
-    id: String,
-    label: String,
+pub(super) struct ProfileFile {
+    pub(super) id: String,
+    pub(super) label: String,
     #[serde(default = "default_block_number")]
-    block_number: String,
+    pub(super) block_number: String,
     #[serde(default, rename = "max_block_number")]
-    _max_block_number: Unused<Option<i64>>,
+    pub(super) _max_block_number: Unused<Option<i64>>,
     #[serde(default = "default_comment")]
-    comment: Vec<String>,
+    pub(super) comment: Vec<String>,
     #[serde(default = "default_program_delimiters")]
-    program_delimiters: Vec<String>,
+    pub(super) program_delimiters: Vec<String>,
     #[serde(default = "default_axes")]
-    axes: Vec<String>,
+    pub(super) axes: Vec<String>,
     #[serde(default, rename = "arc_ijk")]
-    _arc_ijk: Unused<bool>,
+    pub(super) _arc_ijk: Unused<bool>,
     #[serde(default, rename = "arc_r")]
-    _arc_r: Unused<bool>,
+    pub(super) _arc_r: Unused<bool>,
     #[serde(default)]
-    arc_center_absolute: bool,
+    pub(super) arc_center_absolute: bool,
     #[serde(default, rename = "diameter_mode")]
-    _diameter_mode: Unused<bool>,
+    pub(super) _diameter_mode: Unused<bool>,
     #[serde(default = "default_tool_word")]
-    tool_word: String,
+    pub(super) tool_word: String,
     #[serde(default = "default_length_comp")]
-    length_comp: String,
+    pub(super) length_comp: String,
     #[serde(default = "default_radius_comp")]
-    radius_comp: String,
+    pub(super) radius_comp: String,
     #[serde(default = "default_feed")]
-    feed: String,
+    pub(super) feed: String,
     #[serde(default = "default_spindle")]
-    spindle: String,
+    pub(super) spindle: String,
     #[serde(default = "default_incremental")]
-    incremental: String,
+    pub(super) incremental: String,
     #[serde(default = "default_absolute")]
-    absolute: String,
+    pub(super) absolute: String,
     #[serde(default = "default_planes")]
-    planes: BTreeMap<String, String>,
+    pub(super) planes: BTreeMap<String, String>,
     #[serde(default = "default_toolchange_patterns")]
-    toolchange_patterns: Vec<String>,
+    pub(super) toolchange_patterns: Vec<String>,
     #[serde(default = "default_skip_address")]
-    skip_address: String,
+    pub(super) skip_address: String,
     #[serde(default, rename = "case")]
-    _case: Unused<Case>,
+    pub(super) _case: Unused<Case>,
     #[serde(default, rename = "decimal_sep")]
-    _decimal_sep: Unused<String>,
+    pub(super) _decimal_sep: Unused<String>,
     #[serde(default, rename = "units")]
-    _units: Unused<FileUnits>,
+    pub(super) _units: Unused<FileUnits>,
     #[serde(default, rename = "digits")]
-    _digits: Unused<i64>,
+    pub(super) _digits: Unused<i64>,
     #[serde(default)]
-    gcodes: BTreeMap<String, String>,
+    pub(super) gcodes: BTreeMap<String, String>,
     #[serde(default)]
-    mcodes: BTreeMap<String, String>,
+    pub(super) mcodes: BTreeMap<String, String>,
 }
 
 /// A key nclex reads, so that a value of the wrong type is refused as nctab
 /// refuses it, and does not use (D-6.2).
 #[derive(Deserialize, Default)]
-struct Unused<T>(#[allow(dead_code, reason = "read only to check its type")] T);
+pub(super) struct Unused<T>(#[allow(dead_code, reason = "read only to check its type")] T);
 
 /// nctab's `case`: read and not used.
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
-enum Case {
+pub(super) enum Case {
     #[default]
     Upper,
     Lower,
@@ -182,7 +183,7 @@ enum Case {
 /// nctab's `units`: read and not used.
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
-enum FileUnits {
+pub(super) enum FileUnits {
     #[default]
     Mm,
     Inch,
@@ -192,15 +193,15 @@ fn strings(items: &[&str]) -> Vec<String> {
     items.iter().map(|&s| s.to_owned()).collect()
 }
 
-fn default_block_number() -> String {
+pub(super) fn default_block_number() -> String {
     "N".to_owned()
 }
 
-fn default_comment() -> Vec<String> {
+pub(super) fn default_comment() -> Vec<String> {
     strings(&[";", "()"])
 }
 
-fn default_program_delimiters() -> Vec<String> {
+pub(super) fn default_program_delimiters() -> Vec<String> {
     strings(&["%"])
 }
 
@@ -208,46 +209,46 @@ fn default_axes() -> Vec<String> {
     strings(&["X", "Y", "Z", "A", "B", "C"])
 }
 
-fn default_tool_word() -> String {
+pub(super) fn default_tool_word() -> String {
     "T".to_owned()
 }
 
-fn default_length_comp() -> String {
+pub(super) fn default_length_comp() -> String {
     "H".to_owned()
 }
 
-fn default_radius_comp() -> String {
+pub(super) fn default_radius_comp() -> String {
     "D".to_owned()
 }
 
-fn default_feed() -> String {
+pub(super) fn default_feed() -> String {
     "F".to_owned()
 }
 
-fn default_spindle() -> String {
+pub(super) fn default_spindle() -> String {
     "S".to_owned()
 }
 
-fn default_incremental() -> String {
+pub(super) fn default_incremental() -> String {
     "G91".to_owned()
 }
 
-fn default_absolute() -> String {
+pub(super) fn default_absolute() -> String {
     "G90".to_owned()
 }
 
-fn default_planes() -> BTreeMap<String, String> {
+pub(super) fn default_planes() -> BTreeMap<String, String> {
     [("G17", "XY"), ("G18", "ZX"), ("G19", "YZ")]
         .into_iter()
         .map(|(code, axes)| (code.to_owned(), axes.to_owned()))
         .collect()
 }
 
-fn default_toolchange_patterns() -> Vec<String> {
+pub(super) fn default_toolchange_patterns() -> Vec<String> {
     strings(&["T{num}", "M06"])
 }
 
-fn default_skip_address() -> String {
+pub(super) fn default_skip_address() -> String {
     "/".to_owned()
 }
 
@@ -346,30 +347,34 @@ impl TryFrom<ProfileFile> for Profile {
     type Error = String;
 
     fn try_from(mut file: ProfileFile) -> Result<Self, String> {
-        let name = if Dialect::BUILT_IN.contains(&file.id.as_str()) || valid_name(&file.id) {
-            core::mem::take(&mut file.id)
-        } else {
+        if !Dialect::BUILT_IN.contains(&file.id.as_str()) && !valid_name(&file.id) {
             return Err(format!(
                 "id: {:?} is not a dialect name: 1 to 64 characters from a-z, 0-9 and -, \
                  starting with a letter",
                 file.id
             ));
-        };
-        let mut dialect = Dialect::generic_iso();
-        dialect.name = Cow::Owned(name);
-        dialect.codes = Cow::Borrowed(&[]);
-        dialect.complete = 0;
-        dialect.tool_change = ToolChange::TWord;
-        let dialect = file.words(dialect)?;
-        let dialect = file.codes(dialect)?;
+        }
+        let label = core::mem::take(&mut file.label);
         Ok(Self {
-            dialect,
-            label: file.label,
+            dialect: file.dialect()?,
+            label,
         })
     }
 }
 
 impl ProfileFile {
+    /// The dialect of the profile, under its `id` whatever it is.
+    pub(super) fn dialect(self) -> Result<Dialect, String> {
+        let mut dialect = Dialect::generic_iso();
+        dialect.codes = Cow::Borrowed(&[]);
+        dialect.complete = 0;
+        dialect.tool_change = ToolChange::TWord;
+        let dialect = self.words(dialect)?;
+        let mut dialect = self.codes(dialect)?;
+        dialect.name = Cow::Owned(self.id);
+        Ok(dialect)
+    }
+
     /// The lexical fields, the word addresses and the arc centres.
     fn words(&self, mut dialect: Dialect) -> Result<Dialect, String> {
         let mut paren_comments = false;

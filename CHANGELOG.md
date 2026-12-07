@@ -21,7 +21,15 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 - Complete code tables (`has_complete_table`, `with_complete_table`), the way
   tools change (`ToolChange`: by `M6` or by the `T` word; `fanuc-turn` uses the
   `T` word) and the radius tolerance (`RADIUS_TOLERANCE`, 0.001), for lint.
-- Dialect files without `format` read and write nctab's `toolchange_patterns`.
+- Dialect files of format 2 (D-3, D-4): `format = 2` and either every field
+  of the dialect (complete form) or a built-in dialect named by `base` and
+  `base_revision`, with only what differs (`add`, `replace`, `remove`, and
+  fields that replace the base's value whole). Codes are keyed by their value
+  in shortest form (`"1"`, `"54.1"`) with their effects by name (`"rapid"`,
+  `"spindle-stop"`, …) and an optional description; decimals are strings.
+  Every ambiguous or contradictory file is refused with a message that names
+  the key and the fix; a file based on another revision of its base than the
+  current one is refused and points to this changelog.
 - The built-in dialects are defined by data files in the repository,
   `data/dialects/<name>.toml`, with a source for every code
   (`data/sources.toml`) and a revision (D-5); `Dialect::built_in_revision`
@@ -65,6 +73,22 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   - `siemens-iso` revision 1: 58 G codes, 15 M codes.
   - `generic-iso` revision 1: 36 G codes, 12 M codes. `Dialect::new` starts
     from these tables.
+- **Breaking:** a dialect is written in the complete form of format 2 (D-3.5),
+  every field and every code, keys in a fixed order, so that equal dialects
+  give the same text. A dialect whose name a file cannot take (a built-in
+  dialect, or one read under such a name from a file of 0.3) is written but
+  not read back until it is renamed.
+- **Breaking:** files without `format`, the form of 0.3, are read by the nctab
+  adapter (D-3.6) as 0.3 read them: `id` is any text, `label` optional,
+  `arc_tolerance` a number or a string, the axes `X Y Z A B C U V W` by
+  default. A key nclex does not know is refused, as announced in 0.3.1; a key
+  of format 2 is told that the file lacks `format = 2`. `gcodes` and `mcodes`,
+  ignored in 0.3, now give the dialect's codes and complete tables.
+
+### Deprecated
+
+- Dialect files without `format` (the form of 0.3). They keep loading until
+  1.0; reading one and writing the dialect converts it to format 2.
 
 ## [0.3.1] - 2026-12-07
 
