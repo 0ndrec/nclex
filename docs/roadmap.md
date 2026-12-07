@@ -74,9 +74,20 @@ Steps in order, each a pull request that lands its tests before its code:
 
 - [x] [Lint specification](spec/lint.md): diagnostics, the walk, the fourteen
       rules nctab ships (21 codes) and every difference from them
-- [ ] Dialect data: G and M code dictionaries and the tool change, read from
-      nctab's profile keys, and the radius tolerance of `I J K` arcs (N-1);
-      the built-in dialects carry nctab's tables
+- [x] [Dialect specification](spec/dialect.md): nclex's own file form,
+      explicit and refusing every ambiguous or contradictory file, built-in
+      dialects defined by data files with a source per code and a revision
+- [ ] Dialects as specified: one code table with effects and descriptions,
+      complete tables, tool change, radius tolerance, the consistency rules
+      for builders (D-1, D-2); the file form and every refused case (D-3,
+      D-4); the data files, sources, revisions and their CI check, revision 1
+      as 0.3 plus nctab's dictionaries (D-5); the nctab adapter, with the
+      differential test moved onto it (D-6)
+- [ ] Sources for the built-in data: `generic-iso` from GOST 20999-83 and
+      NIST RS274NGC (checked against ISO 6983-1:2009 once available), the
+      others from their manufacturers' manuals, including the distance codes
+      of Fanuc lathes; codes with source `nctab` reach zero before 0.4.0
+      ([research](research/code-dictionaries.md))
 - [ ] `Rule` trait; rules see the program once, in order, and may stop early;
       order, selection and summary (N-2); the rules of lines and blocks (N-3)
 - [ ] The modal rules (N-4)

@@ -1,0 +1,318 @@
+# Dialect specification
+
+Status: **draft** (to be implemented in milestone M4; the file form needs the
+`serde` feature). Until then the dialect files of 0.3 are those of
+[state specification M-1.4](state.md).
+
+A dialect is everything nclex knows about one family of controls: how its text
+is written, which codes it knows and what they do, and what it tolerates. This
+specification defines the dialect value, the file a user writes, the built-in
+dialects and where their data comes from, and how nctab's machine profiles are
+read.
+
+Three principles decide every rule below:
+
+- **Explicit.** A file says everything it means. There are no hidden defaults:
+  a dialect file is either complete or names, by revision, the built-in dialect
+  it starts from.
+- **One meaning.** A file that could be read in two ways, or that contradicts
+  itself, is refused with an error that names the place and says how to fix it.
+  Nothing is overwritten, merged or ignored silently.
+- **Sourced.** The data of the built-in dialects comes from documents about the
+  controls, cited per code, not from another program.
+
+## 1. The dialect
+
+**D-1.1 Fields.** A dialect has:
+
+| Field | Meaning | Specified in |
+|---|---|---|
+| name | identifies the dialect in messages (`unknown-code`) | D-1.2 |
+| comment forms | `;` to end of line, `( … )`, or both | [L-3](lexical.md) |
+| program delimiters | characters that delimit the program | L-3 |
+| block skip | the block-skip character, or none | L-3 |
+| block address | the address of block numbers | L-3 |
+| axes | the addresses of axis words | L-3 |
+| word addresses | tool, radius offset, length offset, feed, speed | [M-1.2](state.md) |
+| arc centres | `I J K` as offsets from the start point, or absolute | M-1.3 |
+| arc tolerance | how far an `R` arc's half chord may exceed `\|R\|` | M-1.5 |
+| radius tolerance | how far an `I J K` arc's end radius may differ from its start radius | [N-1.4](lint.md) |
+| tool change | by `M6` after a `T` word, or by the `T` word alone | N-1.2 |
+| codes | the G and M codes the control knows (D-1.3) | |
+| complete tables | the addresses whose code table lists every code the control knows (D-1.3) | N-3.3 |
+
+**D-1.2 Name.** A name is 1 to 64 characters from `a–z`, `0–9` and `-`,
+starting with a letter. The names of the built-in dialects (D-5.1) are theirs:
+a dialect built or loaded by a user cannot take one.
+
+**D-1.3 Codes.** For each of the addresses `G` and `M` a dialect has a table of
+the codes the control knows. A code is a decimal value (`G1`, `G01` and `G1.0`
+are one code; `G54.1` is another). Each code has:
+
+- a list of **effects**, possibly empty, from D-1.4; only an integer code from
+  0 to 65535 may have effects;
+- a **description**, optional: one line of text for people, 1 to 80
+  characters, without control characters.
+
+A code in the table is *known*; with no effects it changes no state. The table
+serves the modal state (effects, M-1.1) and lint (`unknown-code`, N-3.3) alike,
+so the two cannot disagree: a code with an effect is always known.
+
+A table is either **complete**, listing every code the control knows, or not,
+listing only the codes the dialect needs for their effects. The dialect says
+which of `G` and `M` have complete tables; `unknown-code` judges only those
+addresses, so a short table of effects never makes every other code a
+warning.
+
+**D-1.4 Effects.** The effects are those of M-1.1, each with a name for files
+and a group:
+
+| Group | Effects |
+|---|---|
+| motion | `rapid`, `linear`, `arc-cw`, `arc-ccw`, `cycle` (the code is the cycle), `cancel-cycle` |
+| plane | `plane-xy`, `plane-zx`, `plane-yz` |
+| distance | `absolute`, `incremental` |
+| compensation | `comp-off`, `comp-left`, `comp-right` |
+| units | `inch`, `mm` |
+| feed mode | `feed-per-minute`, `feed-per-revolution` |
+| reference return | `reference-return` |
+| spindle | `spindle-cw`, `spindle-ccw`, `spindle-stop` |
+| coolant | `coolant-on`, `coolant-off` |
+
+A code has at most one effect of each group (`M30` may stop the spindle and the
+coolant; no code may both start and stop the spindle). Its effects change
+different parts of the state, so their order does not matter. These names are
+part of the public interface: one is never renamed or given another meaning;
+new effects are added with new names.
+
+## 2. Consistency
+
+**D-2.1 One role per character.** A character has at most one role in a
+dialect. The addresses whose meaning the specifications fix (`G`, `M`, `O`,
+`I`, `J`, `K`, `R`), the block address, the five word addresses and the axes
+are pairwise different letters; the block skip, the program delimiters and the
+characters of its comment forms (`;`, or `(` and `)`) are pairwise different and none is a letter
+or a digit. A list (axes, delimiters, comment forms) has no repeated item.
+
+**D-2.2 Tool change by `M6`.** A dialect that changes tools by `M6` knows the
+code `M6`.
+
+**D-2.3 Tolerances.** The arc and radius tolerances are decimals of at least 0.
+
+**D-2.4 Everywhere.** These rules hold for every dialect value, however it was
+made: a builder method (`with_axes`, `with_address`, `with_code`, …) that would
+break one returns an error and leaves the dialect unchanged, and so does
+loading a file (D-3, D-4). A change that moves a letter from one role to
+another is made in two steps, through a letter that has none.
+
+## 3. Files
+
+With the `serde` feature a dialect is read from and written to any serde
+format; the examples are TOML. There are two forms, and a file is exactly one
+of them.
+
+**D-3.1 Complete form.** Every field of D-1.1 is present:
+
+```toml
+name = "shop-lathe"
+comment = [";", "()"]
+program_delimiters = ["%"]
+block_skip = "/"                 # "" for none
+block_number = "N"
+axes = ["X", "Z", "C"]
+arc_centres = "incremental"      # or "absolute"
+arc_tolerance = "0.002"
+radius_tolerance = "0.001"
+tool_change = "t-word"           # or "m6"
+complete_codes = []              # ["G", "M"] when the tables list every code
+
+[words]
+tool = "T"
+radius_offset = "D"
+length_offset = "H"
+feed = "F"
+speed = "S"
+
+[codes.G]
+"0"  = { effects = ["rapid"], description = "Rapid positioning" }
+"1"  = { effects = ["linear"] }
+"4"  = { description = "Dwell" }
+"54.1" = {}
+
+[codes.M]
+"30" = { effects = ["spindle-stop"], description = "End of program" }
+```
+
+`codes.G` and `codes.M` must both be present; either may be empty (`{}`).
+
+**D-3.2 Form based on a built-in dialect.** The file names a built-in dialect
+and the revision of its data (D-5.3) it was written against, and then says
+only what differs:
+
+```toml
+name = "shop-vmc"
+base = "fanuc-mill"
+base_revision = 1
+axes = ["X", "Y", "Z", "A"]      # replaces the base's list
+
+[add.G]
+"43.4" = { description = "Tool centre point control" }
+
+[replace.M]
+"30" = { effects = ["spindle-stop", "coolant-off"], description = "End of program" }
+
+[remove]
+G = ["15", "16"]
+```
+
+- `name`, `base` and `base_revision` are required.
+- Any field of the complete form except `codes` may be given; it replaces the
+  base's value whole. Nothing is merged: `axes` above is the whole list, and
+  `words`, if given, has all five addresses.
+- `add` adds codes the base does not know; `replace` replaces whole the entry
+  of a code the base knows (effects and description together); `remove` lists
+  codes the base knows that this control does not. Each is optional and has
+  the sub-tables `G` and `M`.
+
+**D-3.3 Code keys.** A code is written as its value without the address, in its
+shortest form: digits, with a fraction only if the value has one, no leading
+zero before another digit, no trailing zero in the fraction (`"0"`, `"1"`,
+`"54.1"`; not `"01"`, `"G1"`, `"54.10"`). In TOML a key with a point must be
+quoted: an unquoted `54.1` is a table `54` holding `1`. Each value has exactly
+one key, so a table cannot name a code twice.
+
+**D-3.4 Decimals** (the tolerances) are strings of a decimal (`"0.002"`), never
+numbers, so that they are read exactly as written.
+
+**D-3.5 Writing.** A dialect is always written in the complete form, with no
+`base`; this is how a dialect based on a built-in is frozen. Keys come in the
+order of D-3.1, codes in increasing value, effects in the order of D-1.4, and
+every code key in its shortest form. Equal dialects give the same text, and a
+written dialect reads back as an equal dialect.
+
+## 4. Refused files
+
+Loading never repairs a file. Each case below is an error whose message names
+the key or code concerned and, where there is one, the fix:
+
+1. **Unknown key**, at any level. A file with `id`, `gcodes`, `mcodes` or
+   `toolchange_patterns` is told that it looks like an nctab profile and to
+   read it with D-6.
+2. **Missing key**: a field of the complete form, or `name`, `base`,
+   `base_revision` of the based form.
+3. **Mixed forms**: `codes` with `base`; `add`, `replace`, `remove` or
+   `base_revision` without `base`.
+4. **Unknown base**, or a **base revision** other than the current revision of
+   that built-in dialect: the message gives both revisions and points to the
+   changelog, which lists what changed; the user reviews the changes and
+   updates `base_revision` (or freezes the dialect, D-3.5).
+5. **Code key** that is not in shortest form (`"01"` → `"1"`), carries an
+   address (`"G1"` → `"1"`), is not a decimal, or is an unquoted key with a
+   point (the message shows the quoted key).
+6. **Code conflicts** in the based form: `add` of a code the base knows (use
+   `replace`); `replace` or `remove` of a code the base does not know; one code
+   in two of `add`, `replace`, `remove`.
+7. **Effects**: an unknown name, two effects of one group, a repeated effect,
+   or any effect on a code with a fraction or above 65535.
+8. **Description** empty, longer than 80 characters, or with a control
+   character.
+9. **Complete tables** naming an address other than `G` and `M`, or one twice.
+10. **Decimals** written as numbers (the message shows the string form), or
+   below 0.
+11. **Name** that is not a valid name or is the name of a built-in dialect.
+12. Any break of D-2 in the resulting dialect: two roles for one character, a
+    repeated item in a list, a tool change by `M6` without the code `M6`.
+
+## 5. Built-in dialects
+
+**D-5.1 The dialects.** nclex builds in `fanuc-mill`, `fanuc-turn`,
+`haas-mill`, `siemens-iso` and `generic-iso`. Each is defined by a data file
+in the repository, `data/dialects/<name>.toml`: the complete form (D-3.1) plus,
+at the top, `revision`, and in every code entry a `source`. A test requires
+each built-in dialect to equal its data file. The data files are not read at
+run time; the sources and revisions are not part of the dialect value.
+
+Revision 1 of each built-in dialect keeps the behaviour of 0.3 and adds the
+dictionary nctab's profile of the same name has: its codes are those of that
+profile's `gcodes` and `mcodes` and those of the M-1.1 table, with the effects
+of M-1.1, both tables complete, and source `nctab` throughout. Replacing that
+source is research (D-5.2); where a document contradicts revision 1, as Fanuc's
+lathe manuals may for the distance codes, where `G90` is a turning cycle in the
+G code system A and incremental moves use the addresses `U` and `W`, the data
+changes in a later revision.
+
+**D-5.2 Sources.** `data/sources.toml` lists the documents the data comes from,
+each with an identifier, title, edition or year, and where it can be obtained.
+Each code's `source` is one of those identifiers. A source is a document about
+the controls: a standard (ISO 6983-1, GOST 20999-83), a public reference
+(NIST RS274NGC), or a manufacturer's manual, named down to the control model
+and edition. Descriptions are written in nclex's own words; no text or table is
+copied from a source. The identifier `nctab` marks data taken from nctab's
+profiles that has no other source yet: a debt. A test counts the codes with
+source `nctab` and fails if the count grows above the number recorded in the
+test, which only ever goes down. The research behind the data is kept in
+`docs/research/code-dictionaries.md`.
+
+**D-5.3 Revisions.** Each built-in dialect has a revision, a positive integer,
+1 in the first release of this specification. Any change to its data, even to
+a description, raises the revision by one and is listed in the changelog under
+the dialect's name and new revision. CI refuses a change to a data file that
+does not raise its `revision` by exactly one. Only the current revision of
+each built-in dialect exists in a release; a file based on an older one is
+refused (D-4, case 4) rather than given data it was not written for.
+`Dialect::fanuc_mill()` and the other constructors always give the current
+revision, and `Dialect::built_in_revision` tells which.
+
+## 6. nctab profiles
+
+**D-6.1 Adapter.** nctab's machine profiles have keys of their own. The module
+`dialect::nctab` reads them, with the `serde` feature, into a dialect, so that
+nctab can run on nclex (M7) and the files of nclex 0.3 still load. The adapter
+follows nctab 0.2.1's loader: the keys are those of its profile model, `id` and
+`label` are required, the other keys default as in nctab, and an unknown key is
+refused, as nctab refuses it.
+
+**D-6.2 Mapping.**
+
+- `id` → name; a built-in name is accepted here, since nctab's own profiles
+  carry them.
+- `comment`, `program_delimiters`, `skip_address`, `block_number`, `axes`,
+  `tool_word`, `radius_comp`, `length_comp`, `feed`, `spindle`,
+  `arc_center_absolute` → the fields of D-1.1, as in M-1.4.
+- `gcodes` and `mcodes` → the codes, each key read by value (`"G01"` is code
+  1), the value as its description; a key whose address does not match its
+  table, or that is not a code, is refused. An address whose nctab table is
+  not empty has a complete table, as nctab judges only those.
+- `planes`, `absolute`, `incremental` → the effects plane, `absolute` and
+  `incremental` of the codes they name, which become known if the tables
+  do not list them; the other effects of M-1.1 are given to the codes of the
+  M-1.1 table.
+- `toolchange_patterns` → a tool change by `M6` when a pattern contains `M06`
+  in any case, else by the `T` word; with `M6`, the code `M6` becomes known.
+- `label`, `max_block_number`, `arc_ijk`, `arc_r`, `diameter_mode`, `case`,
+  `decimal_sep`, `units`, `digits` are read and not used.
+- The tolerances, which nctab profiles do not have: arc tolerance 0.002
+  (M-1.5), radius tolerance 0.001 (N-1.4).
+
+**D-6.3 One way.** The adapter only reads. A dialect is written in nclex's form
+(D-3.5); nctab's profiles stay nctab's files.
+
+**D-6.4 In the differential test.** The differential test reads nctab's
+profiles (`tests/data/nctab-profiles/`) with the adapter and compares nclex and
+nctab under those dialects, not under the built-in ones, so that the built-in
+dialects may know more codes than nctab's profiles. A test of the adapter
+spells out the expected dialect of each profile field by field.
+
+## 7. Differences from nctab
+
+**D-7.1 File form.** nclex's dialect files are its own (D-3); nctab's profiles
+are read by the adapter only (D-6). In 0.3 nclex read nctab's keys directly and
+ignored those it did not use.
+
+**D-7.2 One table of codes.** In nctab the dictionary (`gcodes`, `mcodes`) and
+the codes that change the state (`planes`, `absolute`, `incremental` and the
+codes built into its state walk) are separate, so a profile may warn
+`unknown-code` for a code its state walk obeys (`G91` in `fanuc-turn`). In
+nclex a code with an effect is known (D-1.3), and the adapter makes it known.
+The differential test leaves out nctab's `unknown-code` findings for codes with
+an effect in the dialect.

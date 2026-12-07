@@ -75,6 +75,8 @@ shape each language expects.
 - **Dialect files** use nctab's profile keys. nclex ignores the keys it does not
   use (`label`, `toolchange_patterns`, `gcodes`, …), so an nctab profile loads
   as an nclex dialect; a file nclex writes holds only the keys it uses.
+  From 0.4 nclex has its own file form and reads nctab's profiles through an
+  adapter ([dialect specification](spec/dialect.md), D-6, D-7).
 
 ## Open questions shared with nctab
 
@@ -87,4 +89,5 @@ shape each language expects.
 
 [Lexical](spec/lexical.md) · [Program store](spec/program.md) ·
 [Streaming and decoding](spec/stream.md) · [Queries](spec/query.md) ·
-[Modal state](spec/state.md) · [Lint](spec/lint.md) (draft)
+[Modal state](spec/state.md) · [Dialects](spec/dialect.md) (draft) ·
+[Lint](spec/lint.md) (draft)

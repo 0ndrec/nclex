@@ -13,36 +13,27 @@ program and never executes it: what it cannot judge from the modal state
 
 ## 1. Dialect data
 
-**N-1.1 Code dictionary.** A dialect has a dictionary of the G codes and one of
-the M codes the control knows, each code with a short description
-(`G00` → "Rapid positioning"). A code is a decimal value: `G0`, `G00` and
-`G0.0` are the same code, `G54.1` is another. Either dictionary may be empty;
-when both are, the dialect has no dictionary and `unknown-code` (N-3.3) is off.
-The built-in dialects carry the dictionaries of nctab's profiles.
+The fields lint reads are part of the dialect, specified with the others in
+the [dialect specification](dialect.md):
+
+**N-1.1 Code dictionary.** The codes a dialect knows and which of its tables
+are complete (D-1.3). A code is a decimal value: `G0`, `G00` and `G0.0` are
+the same code, `G54.1` is another.
 
 **N-1.2 Tool change.** A dialect says whether a tool is changed by `M6` after a
 `T` word (the built-in milling dialects and `generic-iso`) or selected by the
 `T` word alone (`fanuc-turn`, where `T0101` selects a tool and its offset).
 
-**N-1.3 File form.** With the `serde` feature the file keys are nctab's:
-`gcodes` and `mcodes`, tables from a code (`"G00"`, `"M30"`, `"G54.1"`) to its
-description, and `toolchange_patterns`, a list of strings in which a pattern
-containing `M06` (in any case) means a tool change by `M6`. A key that is not a
-code of its table's address (`gcodes = { M3 = "…" }`, `"G1X"`) is refused with
-the key in the message. A dialect is written with its dictionaries in code
-order, each code as `G` or `M` and its value with at least two integer digits
-(`G00`, `G54.1`), so that it reads back as the same dictionary;
-`toolchange_patterns` is written as `["T{num}", "M06"]` or `["T{num}"]`.
-Without the keys a dialect has no dictionary and changes tools by `M6`. The
-radius tolerance (N-1.4) has the key `radius_tolerance`, which nctab does not
-have, in the form of `arc_tolerance` (M-1.4): a number or a string of a
-decimal, at least 0, written back as a string; without the key it is 0.001.
+**N-1.3 File form.** The keys `codes`, `complete_codes`, `tool_change` and
+`radius_tolerance` of D-3; nctab's `gcodes`, `mcodes` and
+`toolchange_patterns` are read by the adapter (D-6).
 
 **N-1.4 Radius tolerance.** A dialect has a radius tolerance `r_t`, a decimal
 of at least 0 in program units: how much the radius of an `I J K` arc at its
 end point may differ from its radius at its start point (N-5.1, step 8), as a
 control accepts centres that CAM output rounded. The built-in dialects have
-`r_t = 0.001`, nctab's default. It sits next to the arc tolerance (M-1.5): both
+`r_t = 0.001`, the value of nctab's default, kept until the per-unit
+tolerances are chosen. It sits next to the arc tolerance (M-1.5): both
 describe what the control accepts, and the per-unit tolerances planned in the
 [roadmap](../roadmap.md) cover both.
 
@@ -111,11 +102,11 @@ other than `G` and `M` (`X1. X2.`) gets an error `duplicate-address` per such
 address, in the order of the address's first word: `address X appears 2 times`
 (the address in upper case and the count).
 
-**N-3.3 `UnknownCode`.** When the dialect has a dictionary (N-1.1), each `G`
-or `M` word with a number that is not in the non-empty dictionary of its
-address gets a warning `unknown-code`: `g77 is not in profile fanuc-mill` (the
-word's text and the dialect's name). A word with an expression, and an address
-whose dictionary is empty, are not judged.
+**N-3.3 `UnknownCode`.** Each `G` or `M` word with a number, whose address
+has a complete table (N-1.1) that does not know the code, gets a warning
+`unknown-code`: `g77 is not in profile fanuc-mill` (the word's text and the
+dialect's name). A word with an expression, and an address whose table is not
+complete, are not judged.
 
 ## 4. Modal rules
 
@@ -143,8 +134,10 @@ speed address).
 
 **N-4.5 `IncrementalNotRestored`.** If the state of the last line is
 incremental, the last line gets a warning `incremental-not-restored`:
-`program ends in G91 (G90 is never restored)`, with the dialect's incremental
-and absolute codes as its file form writes them (M-1.4).
+`program ends in G91 (G90 is never restored)`, with the lowest G code of the
+dialect that has the effect `incremental`, and the lowest that has `absolute`,
+each written as `G` and its value with at least two integer digits; when no
+code has `absolute`, the message ends `(no code restores absolute)`.
 
 **N-4.6 `FeedMissing`.** The first motion line whose motion mode is linear or
 an arc decides, and the rule is then done: if its state has no feed, an error
@@ -228,6 +221,9 @@ ones); nclex escapes only control characters.
 **N-6.7 Radius tolerance.** In nctab the radius tolerance is an option of the
 check (`--arc-tolerance`, default 0.001); in nclex it is the dialect's
 (N-1.4), with the same default.
+
+**N-6.9 Codes with effects.** As D-7.2: a code with an effect is known, so
+nclex gives no `unknown-code` for it where nctab's dictionary leaves it out.
 
 **N-6.8 Block numbers.** As M-5.4: nctab leaves out words with address `N`,
 nclex the dialect's block-number words.
