@@ -75,7 +75,12 @@ jobs:
     name: Docs (as on docs.rs)
     runs-on: ubuntu-latest
     env:
-      RUSTDOCFLAGS: --cfg docsrs -D warnings
+      # Every public item has a runnable example (goal for 1.0): rustdoc's
+      # missing-doc-code-examples lint, unstable, hence nightly only.
+      RUSTDOCFLAGS: >-
+        --cfg docsrs -D warnings -Z unstable-options
+        -Zcrate-attr=feature(rustdoc_missing_doc_code_examples)
+        -D rustdoc::missing-doc-code-examples
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@nightly

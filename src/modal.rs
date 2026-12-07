@@ -53,6 +53,15 @@ pub enum Effect {
 }
 
 /// A motion mode.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::modal::{Effect, Motion};
+///
+/// let fanuc = Dialect::fanuc_mill();
+/// assert_eq!(fanuc.effect('G', 0), Some(Effect::Motion(Motion::Rapid)));
+/// assert_eq!(fanuc.effect('G', 83), Some(Effect::Motion(Motion::Cycle(83))));
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Motion {
@@ -69,6 +78,13 @@ pub enum Motion {
 }
 
 /// The plane of circular interpolation, named by its first and second axis.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::modal::{Effect, Plane};
+///
+/// assert_eq!(Dialect::fanuc_mill().effect('G', 19), Some(Effect::Plane(Plane::YZ)));
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Plane {
     /// The X–Y plane (`G17`); arc centres in `I J`.
@@ -116,6 +132,15 @@ impl Plane {
 }
 
 /// Whether coordinates are positions or distances from the current position.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::modal::{Distance, Effect};
+///
+/// let fanuc = Dialect::fanuc_mill();
+/// assert_eq!(fanuc.effect('G', 90), Some(Effect::Distance(Distance::Absolute)));
+/// assert_eq!(fanuc.effect('G', 91), Some(Effect::Distance(Distance::Incremental)));
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Distance {
     /// Coordinates are positions (`G90`).
@@ -125,6 +150,13 @@ pub enum Distance {
 }
 
 /// Cutter radius compensation.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::modal::{Compensation, Effect};
+///
+/// assert_eq!(Dialect::fanuc_mill().effect('G', 41), Some(Effect::Compensation(Compensation::Left)));
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Compensation {
     /// No compensation (`G40`).
@@ -136,6 +168,13 @@ pub enum Compensation {
 }
 
 /// The units of a program.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::modal::{Effect, Units};
+///
+/// assert_eq!(Dialect::fanuc_mill().effect('G', 20), Some(Effect::Units(Units::Inch)));
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Units {
     /// Millimetres (`G21`).
@@ -145,6 +184,13 @@ pub enum Units {
 }
 
 /// What the feed rate is measured per.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::modal::{Effect, FeedMode};
+///
+/// assert_eq!(Dialect::fanuc_turn().effect('G', 95), Some(Effect::FeedMode(FeedMode::PerRevolution)));
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FeedMode {
     /// Distance per minute (`G94`).
@@ -154,6 +200,14 @@ pub enum FeedMode {
 }
 
 /// The spindle.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::modal::{Effect, Spindle};
+///
+/// assert_eq!(Dialect::fanuc_mill().effect('M', 3), Some(Effect::Spindle(Spindle::Clockwise)));
+/// assert_eq!(Dialect::fanuc_mill().effect('M', 30), Some(Effect::Spindle(Spindle::Stopped)));
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Spindle {
     /// Turning clockwise (`M3`).

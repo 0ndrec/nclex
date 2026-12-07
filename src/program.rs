@@ -79,6 +79,18 @@ impl Program {
     ///
     /// [`TooLarge`](ProgramErrorKind::TooLarge) if the source is longer than
     /// `u32::MAX` bytes (P-1.3).
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::text::decode;
+    ///
+    /// // A file's bytes, decoded first.
+    /// let bytes = b"%\r\nO1000\r\nG0 X1\r\nM30\r\n%\r\n";
+    /// let program = Program::new(decode(bytes).into_text(), Dialect::fanuc_mill())?;
+    /// assert_eq!(program.line_count(), 5);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     pub fn new(source: impl Into<String>, dialect: Dialect) -> Result<Self, ProgramError> {
         let mut source = source.into();
         let len = offset_limit(source.len())?;
@@ -115,30 +127,77 @@ impl Program {
     }
 
     /// The source, exactly as given.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("G0 X1\r\nM30", Dialect::fanuc_mill())?;
+    /// assert_eq!(program.source(), "G0 X1\r\nM30");
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub fn source(&self) -> &str {
         &self.source
     }
 
     /// The dialect the program was lexed with.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("G0 X1", Dialect::fanuc_mill())?;
+    /// assert_eq!(program.dialect().name(), "fanuc-mill");
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub const fn dialect(&self) -> &Dialect {
         &self.dialect
     }
 
     /// The number of lines; at least 1 (P-2.1).
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    ///
+    /// assert_eq!(Program::new("", Dialect::fanuc_mill())?.line_count(), 1);
+    /// assert_eq!(Program::new("G0 X1\nM30\n", Dialect::fanuc_mill())?.line_count(), 2);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub fn line_count(&self) -> usize {
         self.lines.len().saturating_sub(1)
     }
 
     /// The number of tokens of all lines.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("G0 X1\nM30", Dialect::fanuc_mill())?;
+    /// // "G0", " ", "X1" and "M30".
+    /// assert_eq!(program.token_count(), 4);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub const fn token_count(&self) -> usize {
         self.token_count
     }
 
     /// Line `index`, counted from 0.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("G0 X1\nM30", Dialect::fanuc_mill())?;
+    /// assert_eq!(program.line(1).map(|l| l.content()), Some("M30"));
+    /// assert!(program.line(2).is_none());
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     #[inline]
     pub fn line(&self, index: usize) -> Option<Line<'_>> {
@@ -154,6 +213,18 @@ impl Program {
 
     /// The line whose text contains the byte `offset`; the end of the source
     /// belongs to the last line (P-2.3).
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("G0 X1\nM30", Dialect::fanuc_mill())?;
+    /// assert_eq!(program.line_at(7).map(|l| l.index()), Some(1));
+    /// // The end of the source belongs to the last line.
+    /// assert_eq!(program.line_at(9).map(|l| l.index()), Some(1));
+    /// assert!(program.line_at(10).is_none());
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub fn line_at(&self, offset: usize) -> Option<Line<'_>> {
         if offset > self.source.len() {
@@ -163,6 +234,16 @@ impl Program {
     }
 
     /// The lines, in order.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("N10 G0 X1\nN20 M30", Dialect::fanuc_mill())?;
+    /// let blocks: Vec<_> = program.lines().filter_map(|l| l.facts().block_number()).collect();
+    /// assert_eq!(blocks, [10, 20]);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub fn lines(&self) -> Lines<'_> {
         Lines {
@@ -173,6 +254,16 @@ impl Program {
     }
 
     /// The lines `range`, clamped to the program (S-1.1).
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("G0 X1\nG1 X2\nM30", Dialect::fanuc_mill())?;
+    /// let contents: Vec<_> = program.lines_in(1..99).map(|l| l.content()).collect();
+    /// assert_eq!(contents, ["G1 X2", "M30"]);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub fn lines_in(&self, range: Range<usize>) -> Lines<'_> {
         let back = range.end.min(self.line_count());
@@ -195,6 +286,17 @@ impl Program {
     /// range splits a character; [`TooLarge`](ProgramErrorKind::TooLarge) if the
     /// result would be longer than `u32::MAX` bytes. The program is then
     /// unchanged.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    ///
+    /// let mut program = Program::new("G0 X1\nM30\n", Dialect::fanuc_mill())?;
+    /// let change = program.replace(3..5, "X25.5")?;
+    /// assert_eq!(program.source(), "G0 X25.5\nM30\n");
+    /// assert_eq!((change.old_lines(), change.new_lines()), (0..1, 0..1));
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     pub fn replace(&mut self, range: Range<usize>, text: &str) -> Result<Change, ProgramError> {
         let Range { start, end } = range;
         let len = self.source.len();
@@ -297,6 +399,17 @@ impl Program {
     /// [`OutOfBounds`](ProgramErrorKind::OutOfBounds) unless
     /// `lines.start <= lines.end <= line_count()`, and the errors of
     /// [`replace`](Self::replace).
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    ///
+    /// let mut program = Program::new("G0 X1\nG1 X2\nM30\n", Dialect::fanuc_mill())?;
+    /// let change = program.replace_lines(1..2, "G1 X2\nG1 X3\n")?;
+    /// assert_eq!(program.line_count(), 4);
+    /// assert_eq!((change.old_lines(), change.new_lines()), (1..2, 1..3));
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     pub fn replace_lines(
         &mut self,
         lines: Range<usize>,
@@ -320,6 +433,17 @@ impl Program {
 
     /// Frees the spare capacity edits may leave, so that the program uses
     /// exactly its layout again (P-4.3).
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    ///
+    /// let mut program = Program::new("G0 X1\nM30\n", Dialect::fanuc_mill())?;
+    /// program.replace_lines(0..1, "")?;
+    /// program.shrink_to_fit();
+    /// assert_eq!(program.source(), "M30\n");
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     pub fn shrink_to_fit(&mut self) {
         self.source.shrink_to_fit();
         self.lines.shrink_to_fit();
@@ -357,6 +481,16 @@ impl fmt::Debug for Program {
 }
 
 /// One line of a [`Program`].
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::program::Program;
+///
+/// let program = Program::new("G0 X1\r\nN20 M30", Dialect::fanuc_mill())?;
+/// let line = program.line(1).unwrap();
+/// assert_eq!((line.index(), line.content(), line.start()), (1, "N20 M30", 7));
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
 #[derive(Clone, Copy)]
 pub struct Line<'p> {
     program: &'p Program,
@@ -365,12 +499,31 @@ pub struct Line<'p> {
 
 impl<'p> Line<'p> {
     /// The line's index in the program, from 0.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("G0 X1\nM30", Dialect::fanuc_mill())?;
+    /// let indices: Vec<_> = program.lines().map(|l| l.index()).collect();
+    /// assert_eq!(indices, [0, 1]);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub const fn index(&self) -> usize {
         self.index
     }
 
     /// The line without its terminator.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("G0 X1\r\nM30", Dialect::fanuc_mill())?;
+    /// assert_eq!(program.line(0).unwrap().content(), "G0 X1");
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub fn content(&self) -> &'p str {
         let text = self.text();
@@ -379,6 +532,16 @@ impl<'p> Line<'p> {
     }
 
     /// The terminator: `"\r\n"`, `"\n"`, `"\r"` or `""`.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("G0 X1\r\nM30", Dialect::fanuc_mill())?;
+    /// let terminators: Vec<_> = program.lines().map(|l| l.terminator()).collect();
+    /// assert_eq!(terminators, ["\r\n", ""]);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub fn terminator(&self) -> &'p str {
         let text = self.text();
@@ -387,24 +550,63 @@ impl<'p> Line<'p> {
     }
 
     /// The content followed by the terminator.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("G0 X1\r\nM30", Dialect::fanuc_mill())?;
+    /// let joined: String = program.lines().map(|l| l.text()).collect();
+    /// assert_eq!(joined, program.source());
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub fn text(&self) -> &'p str {
         self.program.source.get(self.span()).unwrap_or_default()
     }
 
     /// Where the line starts in the source.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("G0 X1\r\nM30", Dialect::fanuc_mill())?;
+    /// assert_eq!(program.line(1).unwrap().start(), 7);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub fn start(&self) -> usize {
         widen(self.program.entry(self.index).start)
     }
 
     /// The byte range of the line's text, terminator included, in the source.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("G0 X1\r\nM30", Dialect::fanuc_mill())?;
+    /// let span = program.line(0).unwrap().span();
+    /// assert_eq!(&program.source()[span], "G0 X1\r\n");
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub fn span(&self) -> Range<usize> {
         self.start()..widen(self.program.entry(self.index + 1).start)
     }
 
     /// The line's tokens; their spans are relative to the line.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("M30\nG0 X1", Dialect::fanuc_mill())?;
+    /// let texts: Vec<_> = program.line(1).unwrap().tokens().map(|t| t.text()).collect();
+    /// assert_eq!(texts, ["G0", " ", "X1"]);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     #[inline]
     pub fn tokens(&self) -> LineTokens<'p> {
@@ -426,12 +628,33 @@ impl<'p> Line<'p> {
     }
 
     /// The number of tokens on the line.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("G0 X1\n\nM30", Dialect::fanuc_mill())?;
+    /// let counts: Vec<_> = program.lines().map(|l| l.token_count()).collect();
+    /// assert_eq!(counts, [3, 0, 1]);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub fn token_count(&self) -> usize {
         self.tokens().count()
     }
 
     /// The line's kind, block number and block skip.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::lex::LineKind;
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("(SETUP)\nN10 G0 X1", Dialect::fanuc_mill())?;
+    /// assert_eq!(program.line(0).unwrap().facts().kind(), LineKind::Comment);
+    /// assert_eq!(program.line(1).unwrap().facts().kind(), LineKind::Motion);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     #[inline]
     pub fn facts(&self) -> LineFacts {
@@ -471,6 +694,18 @@ impl fmt::Debug for Line<'_> {
 /// An iterator over the lines of a [`Program`].
 ///
 /// Created by [`Program::lines`].
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::program::Program;
+///
+/// let program = Program::new("G0 X1\nM30", Dialect::fanuc_mill())?;
+/// let mut lines = program.lines();
+/// assert_eq!(lines.next().map(|l| l.content()), Some("G0 X1"));
+/// assert_eq!(lines.next().map(|l| l.content()), Some("M30"));
+/// assert!(lines.next().is_none());
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
 #[derive(Debug, Clone)]
 pub struct Lines<'p> {
     program: &'p Program,
@@ -547,6 +782,18 @@ impl FusedIterator for Lines<'_> {}
 /// An iterator over the tokens of a program [`Line`].
 ///
 /// Created by [`Line::tokens`].
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::lex::TokenKind;
+/// use nclex::program::Program;
+///
+/// let program = Program::new("G0 X1 (rapid)", Dialect::fanuc_mill())?;
+/// let line = program.line(0).unwrap();
+/// let comment = line.tokens().find(|t| matches!(t.kind(), TokenKind::Comment));
+/// assert_eq!(comment.map(|t| t.span()), Some(6..13));
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
 #[derive(Clone)]
 pub struct LineTokens<'p> {
     /// The line's content; token starts are offsets into it.
@@ -708,6 +955,17 @@ impl<'p> LineTokens<'p> {
 /// The lines an edit changed (P-5.4): the lines
 /// [`old_lines`](Self::old_lines) were replaced by the lines
 /// [`new_lines`](Self::new_lines), from the same index on.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::program::Program;
+///
+/// let mut program = Program::new("G0 X1\nM30\n", Dialect::fanuc_mill())?;
+/// let change = program.replace_lines(1..1, "G1 X2\nG1 X3\n")?;
+/// // Two lines inserted before line 1, none replaced.
+/// assert_eq!((change.old_lines(), change.new_lines()), (1..1, 1..3));
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Change {
     old: Range<usize>,
@@ -716,12 +974,32 @@ pub struct Change {
 
 impl Change {
     /// The lines replaced, numbered as before the edit.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    ///
+    /// let mut program = Program::new("G0 X1\nG1 X2\nM30\n", Dialect::fanuc_mill())?;
+    /// let change = program.replace_lines(0..2, "")?;
+    /// assert_eq!(change.old_lines(), 0..2);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub fn old_lines(&self) -> Range<usize> {
         self.old.clone()
     }
 
     /// The lines that replaced them, numbered as after the edit.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    ///
+    /// let mut program = Program::new("G0 X1\nG1 X2\nM30\n", Dialect::fanuc_mill())?;
+    /// let change = program.replace_lines(0..2, "")?;
+    /// assert_eq!(change.new_lines(), 0..0);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub fn new_lines(&self) -> Range<usize> {
         self.new.clone()
@@ -901,6 +1179,16 @@ fn widen(offset: u32) -> usize {
 }
 
 /// Why a program could not be built.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::program::Program;
+///
+/// let mut program = Program::new("G0 X1\n", Dialect::fanuc_mill())?;
+/// let error = program.replace(0..99, "").unwrap_err();
+/// assert_eq!(error.to_string(), "out-of-bounds: the range 0..99 is not within 0..6");
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProgramError {
     kind: ProgramErrorKind,
@@ -908,6 +1196,17 @@ pub struct ProgramError {
 
 impl ProgramError {
     /// What was wrong.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::ProgramErrorKind;
+    /// use nclex::program::Program;
+    ///
+    /// let mut program = Program::new("(Ä)\n", Dialect::fanuc_mill())?;
+    /// let error = program.replace(2..3, "").unwrap_err();
+    /// assert_eq!(error.kind(), ProgramErrorKind::NotCharBoundary { offset: 2 });
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
     #[must_use]
     pub const fn kind(&self) -> ProgramErrorKind {
         self.kind
@@ -915,6 +1214,17 @@ impl ProgramError {
 }
 
 /// The kind of a [`ProgramError`].
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::program::ProgramErrorKind;
+/// use nclex::program::Program;
+///
+/// let mut program = Program::new("G0 X1\nM30\n", Dialect::fanuc_mill())?;
+/// let error = program.replace_lines(1..5, "").unwrap_err();
+/// assert_eq!(error.kind(), ProgramErrorKind::OutOfBounds { start: 1, end: 5, limit: 2 });
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ProgramErrorKind {

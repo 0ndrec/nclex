@@ -76,6 +76,16 @@ pub fn facts(line: &str, dialect: &Dialect) -> LineFacts {
 /// An iterator over the tokens of a line.
 ///
 /// Created by [`tokens`].
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::lex::tokens;
+///
+/// let fanuc = Dialect::fanuc_mill();
+/// let line = "N10 G0 X1";
+/// let joined: String = tokens(line, &fanuc).map(|t| t.text()).collect();
+/// assert_eq!(joined, line);
+/// ```
 #[derive(Debug, Clone)]
 pub struct Tokens<'a> {
     line: &'a str,
@@ -388,6 +398,16 @@ impl FusedIterator for Tokens<'_> {}
 
 /// One token: a kind, its text in the line and, if something is wrong with it,
 /// a diagnostic.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::lex::tokens;
+///
+/// let fanuc = Dialect::fanuc_mill();
+/// let token = tokens("X1.5", &fanuc).next().unwrap();
+/// assert_eq!((token.text(), token.span()), ("X1.5", 0..4));
+/// assert!(token.diagnostic().is_none());
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Token<'a> {
     kind: TokenKind<'a>,
@@ -418,24 +438,66 @@ impl<'a> Token<'a> {
     }
 
     /// What the token is.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::lex::{tokens, TokenKind};
+    ///
+    /// let fanuc = Dialect::fanuc_mill();
+    /// let kinds: Vec<_> = tokens("/G0 ;rapid", &fanuc).map(|t| t.kind()).collect();
+    /// assert!(matches!(kinds[..], [
+    ///     TokenKind::Skip, TokenKind::Word { address: 'G', .. }, TokenKind::Space, TokenKind::Comment
+    /// ]));
+    /// ```
     #[must_use]
     pub const fn kind(&self) -> TokenKind<'a> {
         self.kind
     }
 
     /// The token's text, exactly as in the line.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::lex::tokens;
+    ///
+    /// let fanuc = Dialect::fanuc_mill();
+    /// let texts: Vec<_> = tokens("G01X-1.5", &fanuc).map(|t| t.text()).collect();
+    /// assert_eq!(texts, ["G01", "X-1.5"]);
+    /// ```
     #[must_use]
     pub const fn text(&self) -> &'a str {
         self.text
     }
 
     /// The byte range of the token in the line.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::lex::tokens;
+    ///
+    /// let fanuc = Dialect::fanuc_mill();
+    /// let line = "G0 X1";
+    /// let x = tokens(line, &fanuc).nth(2).unwrap();
+    /// assert_eq!(&line[x.span()], "X1");
+    /// ```
     #[must_use]
     pub const fn span(&self) -> Range<usize> {
         self.start..self.start + self.text.len()
     }
 
     /// The problem with this token, if there is one.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::lex::{tokens, DiagnosticCode};
+    ///
+    /// let fanuc = Dialect::fanuc_mill();
+    /// let problems: Vec<_> = tokens("G0 X (no value", &fanuc)
+    ///     .filter_map(|t| t.diagnostic())
+    ///     .map(|d| d.code())
+    ///     .collect();
+    /// assert_eq!(problems, [DiagnosticCode::WordNoValue, DiagnosticCode::UnclosedComment]);
+    /// ```
     #[must_use]
     pub fn diagnostic(&self) -> Option<Diagnostic> {
         self.diagnostic.map(|code| Diagnostic {
@@ -446,6 +508,18 @@ impl<'a> Token<'a> {
 }
 
 /// The kind of a [`Token`].
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::lex::{tokens, TokenKind};
+///
+/// let fanuc = Dialect::fanuc_mill();
+/// let kind = |text| tokens(text, &fanuc).next().unwrap().kind();
+/// assert!(matches!(kind("%"), TokenKind::Delimiter));
+/// assert!(matches!(kind("#100=#101+1"), TokenKind::Macro));
+/// assert!(matches!(kind("(CUT)"), TokenKind::Comment));
+/// assert!(matches!(kind("@"), TokenKind::Other));
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum TokenKind<'a> {
@@ -471,6 +545,20 @@ pub enum TokenKind<'a> {
 }
 
 /// The value of a [`TokenKind::Word`].
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::lex::{tokens, TokenKind, Value};
+///
+/// let fanuc = Dialect::fanuc_mill();
+/// let value = |text| match tokens(text, &fanuc).next().unwrap().kind() {
+///     TokenKind::Word { value, .. } => value,
+///     _ => unreachable!(),
+/// };
+/// assert!(matches!(value("X-1.5"), Value::Number(n) if n.to_string() == "-1.5"));
+/// assert_eq!(value("Z-#100"), Value::Expression("-#100"));
+/// assert_eq!(value("X1234567890123456789"), Value::OutOfRange("1234567890123456789"));
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Value<'a> {
@@ -485,6 +573,15 @@ pub enum Value<'a> {
 }
 
 /// A problem found while lexing, and where it is.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::lex::tokens;
+///
+/// let fanuc = Dialect::fanuc_mill();
+/// let diagnostic = tokens("G0 (open", &fanuc).find_map(|t| t.diagnostic()).unwrap();
+/// assert_eq!(diagnostic.to_string(), "3..8: unclosed-comment: comment has no closing parenthesis");
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Diagnostic {
     code: DiagnosticCode,
@@ -493,18 +590,46 @@ pub struct Diagnostic {
 
 impl Diagnostic {
     /// What the problem is.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::lex::{tokens, DiagnosticCode};
+    ///
+    /// let fanuc = Dialect::fanuc_mill();
+    /// let diagnostic = tokens("G0 #X1", &fanuc).find_map(|t| t.diagnostic()).unwrap();
+    /// assert_eq!(diagnostic.code(), DiagnosticCode::BadMacro);
+    /// ```
     #[must_use]
     pub const fn code(&self) -> DiagnosticCode {
         self.code
     }
 
     /// The byte range of the token concerned, in the line.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::lex::tokens;
+    ///
+    /// let fanuc = Dialect::fanuc_mill();
+    /// let line = "G0 X1 @";
+    /// let diagnostic = tokens(line, &fanuc).find_map(|t| t.diagnostic()).unwrap();
+    /// assert_eq!(&line[diagnostic.span()], "@");
+    /// ```
     #[must_use]
     pub fn span(&self) -> Range<usize> {
         self.span.clone()
     }
 
     /// How serious the problem is.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::lex::{tokens, Severity};
+    ///
+    /// let fanuc = Dialect::fanuc_mill();
+    /// let diagnostic = tokens("G0 X", &fanuc).find_map(|t| t.diagnostic()).unwrap();
+    /// assert_eq!(diagnostic.severity(), Severity::Warning);
+    /// ```
     #[must_use]
     pub const fn severity(&self) -> Severity {
         self.code.severity()
@@ -525,6 +650,13 @@ impl fmt::Display for Diagnostic {
 }
 
 /// How serious a [`Diagnostic`] is.
+///
+/// ```
+/// use nclex::lex::{DiagnosticCode, Severity};
+///
+/// assert!(Severity::Error > Severity::Warning);
+/// assert_eq!(DiagnosticCode::UnexpectedChar.severity(), Severity::Warning);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum Severity {
@@ -538,6 +670,15 @@ pub enum Severity {
 ///
 /// Each code has a stable kebab-case name ([`as_str`](Self::as_str)), which is
 /// part of the public API: it never changes meaning.
+///
+/// ```
+/// use nclex::lex::DiagnosticCode;
+///
+/// let code: DiagnosticCode = "word-no-value".parse()?;
+/// assert_eq!(code, DiagnosticCode::WordNoValue);
+/// assert_eq!(code.to_string(), "word-no-value");
+/// # Ok::<(), nclex::lex::UnknownCode>(())
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum DiagnosticCode {
@@ -587,6 +728,12 @@ impl DiagnosticCode {
     }
 
     /// The stable name of the code.
+    ///
+    /// ```
+    /// use nclex::lex::DiagnosticCode;
+    ///
+    /// assert_eq!(DiagnosticCode::NumberOutOfRange.as_str(), "number-out-of-range");
+    /// ```
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -599,12 +746,24 @@ impl DiagnosticCode {
     }
 
     /// How serious problems of this kind are.
+    ///
+    /// ```
+    /// use nclex::lex::{DiagnosticCode, Severity};
+    ///
+    /// assert_eq!(DiagnosticCode::UnclosedComment.severity(), Severity::Warning);
+    /// ```
     #[must_use]
     pub const fn severity(self) -> Severity {
         Severity::Warning
     }
 
     /// A one-line description of the problem.
+    ///
+    /// ```
+    /// use nclex::lex::DiagnosticCode;
+    ///
+    /// assert_eq!(DiagnosticCode::WordNoValue.description(), "address without a value");
+    /// ```
     #[must_use]
     pub const fn description(self) -> &'static str {
         match self {
@@ -635,6 +794,12 @@ impl FromStr for DiagnosticCode {
 }
 
 /// The text is not the name of a [`DiagnosticCode`].
+///
+/// ```
+/// use nclex::lex::{DiagnosticCode, UnknownCode};
+///
+/// assert_eq!("no-such-code".parse::<DiagnosticCode>(), Err(UnknownCode));
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct UnknownCode;
 

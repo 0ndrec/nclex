@@ -34,6 +34,14 @@ pub fn lines(source: &str) -> Lines<'_> {
 /// One line of a program: its content and its terminator.
 ///
 /// Created by [`lines`].
+///
+/// ```
+/// use nclex::text::lines;
+///
+/// let line = lines("N10 G0 X1\r\nM30").next().unwrap();
+/// assert_eq!(line.content(), "N10 G0 X1");
+/// assert_eq!(line.terminator(), "\r\n");
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Line<'a> {
     text: &'a str,
@@ -43,6 +51,13 @@ pub struct Line<'a> {
 
 impl<'a> Line<'a> {
     /// The line without its terminator.
+    ///
+    /// ```
+    /// use nclex::text::lines;
+    ///
+    /// let last = lines("G0 X1\nM30").last().unwrap();
+    /// assert_eq!(last.content(), "M30");
+    /// ```
     #[must_use]
     pub fn content(&self) -> &'a str {
         self.text.get(..self.content_len).unwrap_or_default()
@@ -50,24 +65,53 @@ impl<'a> Line<'a> {
 
     /// The terminator: `"\r\n"`, `"\n"`, `"\r"`, or `""` for a last line without
     /// one.
+    ///
+    /// ```
+    /// use nclex::text::lines;
+    ///
+    /// let terminators: Vec<_> = lines("A\r\nB\rC\nD").map(|l| l.terminator()).collect();
+    /// assert_eq!(terminators, ["\r\n", "\r", "\n", ""]);
+    /// ```
     #[must_use]
     pub fn terminator(&self) -> &'a str {
         self.text.get(self.content_len..).unwrap_or_default()
     }
 
     /// The content followed by the terminator, exactly as in the source.
+    ///
+    /// ```
+    /// use nclex::text::lines;
+    ///
+    /// let source = "G0 X1\r\nM30\n";
+    /// let joined: String = lines(source).map(|l| l.text()).collect();
+    /// assert_eq!(joined, source);
+    /// ```
     #[must_use]
     pub const fn text(&self) -> &'a str {
         self.text
     }
 
     /// The byte offset of the line in the source.
+    ///
+    /// ```
+    /// use nclex::text::lines;
+    ///
+    /// let starts: Vec<_> = lines("G0\r\nM30").map(|l| l.start()).collect();
+    /// assert_eq!(starts, [0, 4]);
+    /// ```
     #[must_use]
     pub const fn start(&self) -> usize {
         self.start
     }
 
     /// The byte offset just past the line's terminator.
+    ///
+    /// ```
+    /// use nclex::text::lines;
+    ///
+    /// let first = lines("G0\r\nM30").next().unwrap();
+    /// assert_eq!(first.end(), 4);
+    /// ```
     #[must_use]
     pub const fn end(&self) -> usize {
         self.start + self.text.len()
@@ -77,6 +121,14 @@ impl<'a> Line<'a> {
 /// An iterator over the lines of a program.
 ///
 /// Created by [`lines`].
+///
+/// ```
+/// use nclex::text::lines;
+///
+/// assert_eq!(lines("").count(), 1);
+/// assert_eq!(lines("G0\n").count(), 1);
+/// assert_eq!(lines("G0\n\n").count(), 2);
+/// ```
 #[derive(Debug, Clone)]
 pub struct Lines<'a> {
     source: &'a str,
@@ -116,6 +168,13 @@ impl<'a> Iterator for Lines<'a> {
 impl FusedIterator for Lines<'_> {}
 
 /// A text encoding of NC files.
+///
+/// ```
+/// use nclex::text::{decode, Encoding};
+///
+/// assert_eq!(decode(b"G0 X1").encoding(), Encoding::Utf8);
+/// assert_eq!(decode(b"(\xcf\xd0\xce\xc3\xd0\xc0\xcc\xcc\xc0)").encoding(), Encoding::Cp1251);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[non_exhaustive]
 pub enum Encoding {
@@ -129,6 +188,14 @@ pub enum Encoding {
 }
 
 /// The text of a file decoded by [`decode`].
+///
+/// ```
+/// use nclex::text::{decode, Encoding};
+///
+/// let decoded = decode(b"(\xd4\xd0\xc5\xc7\xc0)\nM30");
+/// assert_eq!(decoded.text(), "(ФРЕЗА)\nM30");
+/// assert_eq!(decoded.encoding(), Encoding::Cp1251);
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Decoded<'a> {
     text: Cow<'a, str>,
@@ -138,24 +205,52 @@ pub struct Decoded<'a> {
 
 impl<'a> Decoded<'a> {
     /// The decoded text.
+    ///
+    /// ```
+    /// use nclex::text::decode;
+    ///
+    /// assert_eq!(decode(b"\xef\xbb\xbfG0 X1").text(), "G0 X1");
+    /// ```
     #[must_use]
     pub fn text(&self) -> &str {
         &self.text
     }
 
     /// The encoding the bytes were decoded with.
+    ///
+    /// ```
+    /// use nclex::text::{decode, Encoding};
+    ///
+    /// // 0x98 is undefined in Windows-1251, so these bytes are read as Latin-1.
+    /// assert_eq!(decode(b"(\x98\xe9)").encoding(), Encoding::Latin1);
+    /// ```
     #[must_use]
     pub const fn encoding(&self) -> Encoding {
         self.encoding
     }
 
     /// Whether a UTF-8 byte order mark was dropped.
+    ///
+    /// ```
+    /// use nclex::text::decode;
+    ///
+    /// assert!(decode(b"\xef\xbb\xbfM30").had_bom());
+    /// assert!(!decode(b"M30").had_bom());
+    /// ```
     #[must_use]
     pub const fn had_bom(&self) -> bool {
         self.bom
     }
 
     /// The decoded text, borrowed from the bytes when it needed no change.
+    ///
+    /// ```
+    /// use std::borrow::Cow;
+    /// use nclex::text::decode;
+    ///
+    /// assert!(matches!(decode(b"G0 X1").into_text(), Cow::Borrowed("G0 X1")));
+    /// assert!(matches!(decode(b"(\xc0)").into_text(), Cow::Owned(_)));
+    /// ```
     #[must_use]
     pub fn into_text(self) -> Cow<'a, str> {
         self.text
@@ -165,6 +260,14 @@ impl<'a> Decoded<'a> {
 /// Decodes the bytes of a whole file as the reference does (streaming
 /// specification, R-1): UTF-8 after a byte order mark, then UTF-8, then
 /// Windows-1251, then Latin-1.
+///
+/// ```
+/// use nclex::text::decode;
+///
+/// // The bytes of a file, as `std::fs::read` gives them.
+/// let bytes = b"%\nG0 X1 (\xc4\xc5\xd2\xc0\xcb\xdc)\nM30\n%\n";
+/// assert_eq!(decode(bytes).text(), "%\nG0 X1 (ДЕТАЛЬ)\nM30\n%\n");
+/// ```
 #[must_use]
 pub fn decode(bytes: &[u8]) -> Decoded<'_> {
     if let Some(rest) = bytes.strip_prefix(BOM) {
