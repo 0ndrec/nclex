@@ -53,11 +53,16 @@ impl Effects {
     /// ```
     pub const NONE: Self = Self([None; GROUPS]);
 
-    /// One effect, for the tables of the built-in dialects.
-    pub(crate) const fn one(effect: Effect) -> Self {
+    /// These effects, each of a different group, for the tables of the
+    /// built-in dialects; the tests of the data files check the groups.
+    pub(crate) const fn of(effects: &[Effect]) -> Self {
         let mut slots = [None; GROUPS];
-        if let Some((_, [slot, ..])) = slots.split_at_mut_checked(group(effect)) {
-            *slot = Some(effect);
+        let mut rest = effects;
+        while let [effect, tail @ ..] = rest {
+            if let Some((_, [slot, ..])) = slots.split_at_mut_checked(group(*effect)) {
+                *slot = Some(*effect);
+            }
+            rest = tail;
         }
         Self(slots)
     }
@@ -180,11 +185,14 @@ impl Code {
         }
     }
 
-    /// A code with these effects and no description, for the built-in tables.
-    pub(crate) const fn of(effects: Effects) -> Self {
+    /// A code with these effects and description, for the built-in tables.
+    pub(crate) const fn of(effects: Effects, description: Option<&'static str>) -> Self {
         Self {
             effects,
-            description: None,
+            description: match description {
+                Some(text) => Some(Cow::Borrowed(text)),
+                None => None,
+            },
         }
     }
 

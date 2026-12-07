@@ -16,7 +16,7 @@ use serde::Deserialize;
 
 /// The codes with the source `nctab` (D-5.2): a debt that only goes down.
 /// Lower it when research replaces a source; never raise it.
-const NCTAB_DEBT: usize = 397;
+const NCTAB_DEBT: usize = 359;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

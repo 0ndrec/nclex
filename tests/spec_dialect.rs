@@ -234,7 +234,11 @@ fn a_description_is_one_line_of_1_to_80_characters() {
 
 #[test]
 fn complete_tables_are_chosen_per_address() {
-    let shop = shop().with_complete_table('g', true).unwrap();
+    let shop = shop()
+        .with_complete_table('G', false)
+        .and_then(|d| d.with_complete_table('M', false))
+        .and_then(|d| d.with_complete_table('g', true))
+        .unwrap();
     assert!(shop.has_complete_table('G'));
     assert!(!shop.has_complete_table('M'));
     assert!(!shop.has_complete_table('T'));

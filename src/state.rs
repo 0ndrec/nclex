@@ -30,7 +30,7 @@ use core::ops::Range;
 
 use alloc::vec::Vec;
 
-use crate::dialect::{Dialect, WordRole};
+use crate::dialect::{Dialect, Effects, WordRole};
 use crate::lex::{LineKind, Value};
 use crate::modal::{Compensation, Distance, Effect, FeedMode, Motion, Plane, Spindle, Units};
 use crate::number::Decimal;
@@ -420,7 +420,7 @@ impl State {
                 has_axis_word = true;
             } else if address == b'G' || address == b'M' {
                 if let Some(code) = code(value) {
-                    for effect in words.dialect.effects(char::from(address), code) {
+                    for effect in words.effects(address, code) {
                         reference_return |= effect == Effect::ReferenceReturn;
                         self.take(effect);
                     }
@@ -673,9 +673,34 @@ struct Words<'p> {
     length_offset: u8,
     feed: u8,
     speed: u8,
+    /// For `G0`–`G127` then `M0`–`M127`: 1 + the row of the code in the
+    /// dialect's tables, or 0 for a code without effects; one load instead of
+    /// a search per code word.
+    effect_rows: [u16; 2 * INDEXED_CODES as usize],
 }
 
+/// The G and M codes below this have their row in [`Words`].
+const INDEXED_CODES: u16 = 128;
+
 impl<'p> Words<'p> {
+    /// The effects of the code `address``code`, `address` being `G` or `M`.
+    #[inline]
+    fn effects(&self, address: u8, code: u16) -> Effects {
+        if code >= INDEXED_CODES {
+            return self.dialect.effects(char::from(address), code);
+        }
+        let slot = usize::from(code)
+            + if address == b'M' {
+                usize::from(INDEXED_CODES)
+            } else {
+                0
+            };
+        match self.effect_rows.get(slot) {
+            Some(&row) if row > 0 => self.dialect.effects_at(usize::from(row - 1)),
+            _ => Effects::NONE,
+        }
+    }
+
     /// Whether the upper-case letter `address` is an axis of the dialect.
     #[inline]
     const fn is_axis(&self, address: u8) -> bool {
@@ -688,9 +713,22 @@ impl<'p> Words<'p> {
             .axes()
             .filter_map(slot)
             .fold(0, |mask, slot| mask | (1 << slot));
+        let mut effect_rows = [0; 2 * INDEXED_CODES as usize];
+        for (address, code, row) in dialect.effect_rows(INDEXED_CODES) {
+            let slot = usize::from(code)
+                + if address == b'M' {
+                    usize::from(INDEXED_CODES)
+                } else {
+                    0
+                };
+            if let (Some(entry), Ok(row)) = (effect_rows.get_mut(slot), u16::try_from(row + 1)) {
+                *entry = row;
+            }
+        }
         Self {
             dialect,
             axes,
+            effect_rows,
             block: byte(dialect.block_address()),
             tool: byte(dialect.address(WordRole::Tool)),
             radius_offset: byte(dialect.address(WordRole::RadiusOffset)),
