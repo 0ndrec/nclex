@@ -1,8 +1,8 @@
 # Dialect specification
 
-Status: **draft** (to be implemented in milestone M4; files need the `serde`
-feature). Until then the dialect files of 0.3 are those of
-[state specification M-1.4](state.md); they keep loading after it (D-3.6).
+Status: **normative from M4** (0.4.0; files need the `serde` feature). The
+dialect files of 0.3, those of [state specification M-1.4](state.md), keep
+loading until 1.0 (D-3.6).
 
 A dialect is everything nclex knows about one family of controls: how its text
 is written, which codes it knows and what they do, and what it tolerates. This

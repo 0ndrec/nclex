@@ -79,7 +79,7 @@ Steps in order, each a pull request that lands its tests before its code:
       file, built-in dialects defined by data files with a source per code
       and a revision; files of 0.3 keep loading
       ([research](research/dialect-files.md))
-- [ ] Dialects as specified: one code table with effects and descriptions,
+- [x] Dialects as specified: one code table with effects and descriptions,
       complete tables, tool change, radius tolerance, the consistency rules
       for builders (D-1, D-2); format 2, the form of 0.3 (deprecated) and
       every refused case (D-3, D-4); the data files, sources, revisions and
