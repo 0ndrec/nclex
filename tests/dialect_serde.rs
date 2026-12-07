@@ -1,140 +1,111 @@
-//! Dialects in files (feature `serde`), compatible with nctab profiles.
+//! Dialect files of nclex 0.3, without `format` (dialect specification, D-3.6):
+//! read by the nctab adapter with the differences that keep every 0.3 file
+//! loading as it did, and written in format 2.
 #![cfg(feature = "serde")]
 
-use nclex::dialect::{Code, Dialect, WordRole};
-use nclex::modal::{Distance, Effect, Plane};
+use nclex::dialect::nctab::Profile;
+use nclex::dialect::{Dialect, ToolChange};
+use nclex::modal::{Distance, Effect};
 use nclex::number::Decimal;
-
-/// The code `code` as a decimal.
-fn n(code: u16) -> Decimal {
-    Decimal::new(i64::from(code), 0).unwrap()
-}
-
-/// A code with one effect.
-fn one(effect: Effect) -> Code {
-    Code::new().with_effect(effect).unwrap()
-}
 
 fn load(text: &str) -> Result<Dialect, toml::de::Error> {
     toml::from_str(text)
 }
 
-/// The file form of 0.3 holds no code tables beyond planes and distance codes,
-/// so a profile and the built-in dialect of its name agree on what the form
-/// holds; the codes of a profile are read by the nctab adapter (D-6).
+fn dec(text: &str) -> Decimal {
+    text.parse().unwrap()
+}
+
+/// The dialect the adapter reads from `text` with the label added if missing
+/// and, if the text has no `axes`, the axes of 0.3's default.
+fn adapter(text: &str) -> Dialect {
+    // Added at the top, before any table.
+    let mut profile = text.to_owned();
+    if !text.contains("label") {
+        profile = format!("label = \"\"\n{profile}");
+    }
+    if !text.contains("axes") {
+        profile = format!(
+            "axes = [\"X\", \"Y\", \"Z\", \"A\", \"B\", \"C\", \"U\", \"V\", \"W\"]\n{profile}"
+        );
+    }
+    toml::from_str::<Profile>(&profile)
+        .unwrap_or_else(|error| panic!("{profile}: {error}"))
+        .into_dialect()
+}
+
+fn profile_text(name: &str) -> String {
+    let path = format!(
+        "{}/tests/data/nctab-profiles/{name}.toml",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    std::fs::read_to_string(path).unwrap()
+}
+
 #[test]
-fn nctab_profiles_load_as_the_built_in_dialects() {
+fn nctab_profiles_load_as_the_adapter_reads_them() {
     for name in Dialect::BUILT_IN {
-        let path = format!(
-            "{}/tests/data/nctab-profiles/{name}.toml",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        let text = std::fs::read_to_string(&path).unwrap();
-        let built_in = Dialect::built_in(name).unwrap();
-        assert_eq!(
-            toml::to_string(&load(&text).unwrap()).unwrap(),
-            toml::to_string(&built_in).unwrap(),
-            "{name}"
-        );
+        let text = profile_text(name);
+        assert_eq!(load(&text).unwrap(), adapter(&text), "{name}");
+    }
+}
+
+#[test]
+fn the_form_of_0_3_is_the_adapter_with_its_differences() {
+    for text in [
+        r#"id = "shop""#,
+        r#"id = "shop"
+           comment = [";"]
+           program_delimiters = ["%", "$"]
+           skip_address = ""
+           block_number = "n"
+           axes = ["x", "Z"]
+           arc_r = true"#,
+        r#"id = "shop"
+           tool_word = "q"
+           radius_comp = "E"
+           length_comp = "L"
+           feed = "f"
+           spindle = "P"
+           absolute = "G900"
+           incremental = "g901"
+           arc_center_absolute = true
+           planes = { G17 = "XY", G170 = "YZ" }"#,
+        r#"id = "shop"
+           [gcodes]
+           G00 = "Rapid"
+           G04 = "Dwell""#,
+    ] {
+        assert_eq!(load(text).unwrap(), adapter(text), "{text}");
     }
 }
 
 #[test]
 fn only_the_id_is_required() {
-    assert_eq!(
-        load(r#"id = "shop""#).unwrap(),
-        Dialect::new("shop").unwrap()
-    );
+    let dialect = load(r#"id = "shop""#).unwrap();
+    assert_eq!(dialect.name(), "shop");
     let error = load(r#"comment = [";"]"#).unwrap_err();
     assert!(error.message().contains("id"), "{error}");
 }
 
 #[test]
-fn files_of_a_later_format_are_refused() {
-    // State specification M-1.4: format 2 is read from nclex 0.4.
-    for text in [
-        "format = 2
-name = \"shop\"",
-        "format = 2
-id = \"shop\"",
-        "format = \"anything\"
-id = \"shop\"",
-    ] {
-        let error = load(text).unwrap_err();
-        assert!(error.message().contains("`format`"), "{error}");
-        assert!(error.message().contains("0.4"), "{error}");
-    }
+fn the_id_is_any_text_as_in_0_3() {
+    assert_eq!(load(r#"id = "My Mill""#).unwrap().name(), "My Mill");
+    assert_eq!(load(r#"id = "fanuc-mill""#).unwrap().name(), "fanuc-mill");
 }
 
 #[test]
-fn every_lexical_field_can_be_set() {
-    let text = r#"
-        id = "shop"
-        comment = [";"]
-        program_delimiters = ["%", "$"]
-        skip_address = ""
-        block_number = "n"
-        axes = ["x", "Z"]
-        arc_r = true        # unknown keys are left to other tools
-    "#;
-    let expected = Dialect::new("shop")
-        .unwrap()
-        .with_paren_comments(false)
-        .with_skip_mark(None)
-        .unwrap()
-        .with_program_delimiters(['%', '$'])
-        .unwrap()
-        .with_block_address('N')
-        .unwrap()
-        .with_axes(['X', 'Z'])
-        .unwrap();
-    assert_eq!(load(text).unwrap(), expected);
-}
-
-#[test]
-fn every_modal_field_can_be_set() {
-    // State specification M-1.4.
-    let text = r#"
-        id = "shop"
-        tool_word = "q"
-        radius_comp = "E"
-        length_comp = "L"
-        feed = "f"
-        spindle = "P"
-        absolute = "G900"
-        incremental = "g901"
-        arc_center_absolute = true
-        planes = { G17 = "XY", G170 = "YZ" }
-    "#;
-    let expected = Dialect::new("shop")
-        .unwrap()
-        .with_address(WordRole::Tool, 'Q')
-        .and_then(|d| d.with_address(WordRole::RadiusOffset, 'E'))
-        .and_then(|d| d.with_address(WordRole::LengthOffset, 'L'))
-        .and_then(|d| d.with_address(WordRole::Feed, 'F'))
-        .and_then(|d| d.with_address(WordRole::Speed, 'P'))
-        .and_then(|d| d.without_code('G', n(18)))
-        .and_then(|d| d.without_code('G', n(19)))
-        .and_then(|d| d.with_code('G', n(170), one(Effect::Plane(Plane::YZ))))
-        .and_then(|d| d.without_code('G', n(90)))
-        .and_then(|d| d.without_code('G', n(91)))
-        .and_then(|d| d.with_code('G', n(900), one(Effect::Distance(Distance::Absolute))))
-        .and_then(|d| d.with_code('G', n(901), one(Effect::Distance(Distance::Incremental))))
-        .unwrap()
-        .with_absolute_arc_centres(true);
-    assert_eq!(load(text).unwrap(), expected);
+fn the_axes_default_to_those_of_0_3() {
+    let dialect = load(r#"id = "shop""#).unwrap();
+    assert_eq!(dialect.axes().collect::<String>(), "XYZABCUVW");
 }
 
 #[test]
 fn the_tool_change_comes_from_the_nctab_patterns() {
-    use nclex::dialect::ToolChange;
     let tool_change = |patterns: &str| {
-        load(&format!(
-            "id = \"shop\"
-toolchange_patterns = {patterns}"
-        ))
-        .unwrap()
-        .tool_change()
+        load(&format!("id = \"shop\"\ntoolchange_patterns = {patterns}"))
+            .unwrap()
+            .tool_change()
     };
     assert_eq!(
         load(r#"id = "shop""#).unwrap().tool_change(),
@@ -147,12 +118,8 @@ toolchange_patterns = {patterns}"
 
 #[test]
 fn a_distance_mode_can_be_left_without_a_code() {
-    let dialect = load(
-        r#"id = "shop"
-        incremental = """#,
-    )
-    .unwrap();
-    assert!(dialect.code('G', n(91)).is_none());
+    let dialect = load("id = \"shop\"\nincremental = \"\"").unwrap();
+    assert!(dialect.code('G', dec("91")).is_none());
     assert!(
         dialect
             .effects('G', 90)
@@ -162,103 +129,9 @@ fn a_distance_mode_can_be_left_without_a_code() {
 
 #[test]
 fn a_delimiter_may_reuse_the_default_skip_mark_when_skip_is_off() {
-    let text = r#"
-        id = "odd"
-        program_delimiters = ["/"]
-        skip_address = ""
-    "#;
-    let dialect = load(text).unwrap();
+    let dialect = load("id = \"odd\"\nprogram_delimiters = [\"/\"]\nskip_address = \"\"").unwrap();
     assert!(dialect.is_program_delimiter('/'));
     assert_eq!(dialect.skip_mark(), None);
-}
-
-#[test]
-fn invalid_values_are_rejected_with_a_reason() {
-    for (text, reason) in [
-        (
-            r#"id = "x"
-            comment = ["//"]"#,
-            "comment",
-        ),
-        (
-            r##"id = "x"
-            skip_address = "#""##,
-            "skip mark",
-        ),
-        (
-            r#"id = "x"
-            skip_address = "//""#,
-            "one character",
-        ),
-        (
-            r#"id = "x"
-            program_delimiters = ["%%"]"#,
-            "one character",
-        ),
-        (
-            r#"id = "x"
-            block_number = "1""#,
-            "address",
-        ),
-        (
-            r#"id = "x"
-            program_delimiters = ["/"]"#,
-            "both the skip mark and a program delimiter",
-        ),
-        (
-            r#"id = "x"
-            axes = ["XY"]"#,
-            "one character",
-        ),
-        (
-            r#"id = "x"
-            axes = ["1"]"#,
-            "axis",
-        ),
-        (
-            r#"id = "x"
-            tool_word = "TT""#,
-            "one character",
-        ),
-        (
-            r#"id = "x"
-            feed = "1""#,
-            "address",
-        ),
-        (
-            r#"id = "x"
-            planes = { G17 = "XZ" }"#,
-            "plane",
-        ),
-        (
-            r#"id = "x"
-            planes = { M17 = "XY" }"#,
-            "G code",
-        ),
-        (
-            r#"id = "x"
-            absolute = "G90.1""#,
-            "G code",
-        ),
-        (
-            r#"id = "x"
-            incremental = "G99999""#,
-            "G code",
-        ),
-        (
-            r#"id = "x"
-            arc_tolerance = -0.001"#,
-            "arc_tolerance",
-        ),
-        (
-            r#"id = "x"
-            arc_tolerance = "0.0.1""#,
-            "arc_tolerance",
-        ),
-    ] {
-        let error = load(text).unwrap_err();
-        assert!(error.message().contains(reason), "{text}: {error}");
-    }
 }
 
 #[test]
@@ -277,68 +150,66 @@ fn the_arc_tolerance_is_a_number_or_a_string_of_a_decimal() {
 }
 
 #[test]
-fn dialects_round_trip_through_toml() {
-    let custom = Dialect::new("shop")
-        .unwrap()
-        .with_semicolon_comments(false)
-        .with_program_delimiters(['$'])
-        .unwrap()
-        .with_skip_mark(None)
-        .unwrap()
-        .with_axes(['Z', 'q'])
-        .unwrap()
-        .with_address(WordRole::Tool, 'E')
-        .unwrap()
-        .without_code('G', n(18))
-        .unwrap()
-        .without_code('G', n(91))
-        .unwrap()
-        .with_code('G', n(191), one(Effect::Distance(Distance::Incremental)))
-        .unwrap()
-        .with_absolute_arc_centres(true)
-        .with_arc_tolerance("0.0125".parse().unwrap())
-        .unwrap();
-    let text = toml::to_string(&custom).unwrap();
-    assert_eq!(load(&text).unwrap(), custom, "{text}");
-    // The built-in dialects know codes the form of 0.3 cannot hold: what it
-    // holds reads back the same.
-    for dialect in Dialect::BUILT_IN
-        .iter()
-        .filter_map(|name| Dialect::built_in(name))
-    {
-        let text = toml::to_string(&dialect).unwrap();
-        let again = toml::to_string(&load(&text).unwrap()).unwrap();
-        assert_eq!(again, text, "{}", dialect.name());
+fn unknown_keys_are_refused() {
+    // 0.3 ignored them; 0.3.1 announced that 0.4 refuses them.
+    let error = load("id = \"shop\"\ncolour = \"red\"").unwrap_err();
+    assert!(error.message().contains("colour"), "{error}");
+}
+
+#[test]
+fn the_keys_of_format_2_ask_for_format_2() {
+    for key in [
+        "name = \"shop\"",
+        "base = \"fanuc-mill\"",
+        "block_skip = \"/\"",
+        "codes = {}",
+        "words = {}",
+    ] {
+        let error = load(&format!("id = \"shop\"\n{key}")).unwrap_err();
+        let name = key.split(' ').next().unwrap();
+        assert!(error.message().contains(name), "{key}: {error}");
+        assert!(error.message().contains("format = 2"), "{key}: {error}");
     }
 }
 
 #[test]
-fn files_use_the_nctab_field_names() {
-    let text = toml::to_string(&Dialect::siemens_iso()).unwrap();
-    assert_eq!(
-        text,
-        concat!(
-            "id = \"siemens-iso\"\n",
-            "comment = [\";\"]\n",
-            "program_delimiters = [\"%\"]\n",
-            "skip_address = \"/\"\n",
-            "block_number = \"N\"\n",
-            "axes = [\"X\", \"Y\", \"Z\", \"A\", \"B\", \"C\"]\n",
-            "tool_word = \"T\"\n",
-            "toolchange_patterns = [\"T{num}\", \"M06\"]\n",
-            "length_comp = \"H\"\n",
-            "radius_comp = \"D\"\n",
-            "feed = \"F\"\n",
-            "spindle = \"S\"\n",
-            "incremental = \"G91\"\n",
-            "absolute = \"G90\"\n",
-            "arc_center_absolute = false\n",
-            "arc_tolerance = \"0.002\"\n",
-            "\n",
-            "[planes]\n",
-            "G17 = \"XY\"\n",
-            "G18 = \"ZX\"\n",
-            "G19 = \"YZ\"\n",
-        )
+fn invalid_values_are_rejected_with_a_reason() {
+    for (text, reason) in [
+        ("comment = [\"//\"]", "comment"),
+        ("skip_address = \"#\"", "skip mark"),
+        ("skip_address = \"//\"", "one character"),
+        ("program_delimiters = [\"%%\"]", "one character"),
+        ("block_number = \"1\"", "address"),
+        (
+            "program_delimiters = [\"/\"]",
+            "both the skip mark and a program delimiter",
+        ),
+        ("axes = [\"XY\"]", "one character"),
+        ("axes = [\"1\"]", "axis"),
+        ("tool_word = \"TT\"", "one character"),
+        ("feed = \"1\"", "address"),
+        ("planes = { G17 = \"XZ\" }", "plane"),
+        ("planes = { M17 = \"XY\" }", "G code"),
+        ("absolute = \"G90.1\"", "effects"),
+        ("incremental = \"G99999\"", "effects"),
+        ("absolute = \"X90\"", "G code"),
+        ("arc_tolerance = -0.001", "arc_tolerance"),
+        ("arc_tolerance = \"0.0.1\"", "arc_tolerance"),
+        ("units = \"furlong\"", "furlong"),
+    ] {
+        let text = format!("id = \"x\"\n{text}");
+        let error = load(&text).unwrap_err();
+        assert!(error.message().contains(reason), "{text}: {error}");
+    }
+}
+
+#[test]
+fn files_of_0_3_are_written_in_format_2() {
+    let dialect = load(&profile_text("haas-mill").replace("haas-mill", "shop-haas")).unwrap();
+    let text = toml::to_string(&dialect).unwrap();
+    assert!(
+        text.starts_with("format = 2\nname = \"shop-haas\"\n"),
+        "{text}"
     );
+    assert_eq!(load(&text).unwrap(), dialect);
 }
