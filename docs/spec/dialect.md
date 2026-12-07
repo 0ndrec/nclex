@@ -195,14 +195,21 @@ format 2, with no `base`; this is how a dialect based on a built-in is frozen,
 and how a file of 0.3 is converted (section 8). Keys come in the
 order of D-3.1, codes in increasing value, effects in the order of D-1.4, and
 every code key in its shortest form. Equal dialects give the same text, and a
-written dialect reads back as an equal dialect.
+written dialect reads back as an equal dialect, unless its name is one a file
+cannot take (D-4, case 12): a built-in dialect, or a dialect read from nctab's
+profiles or a file of 0.3 under a built-in name or another name outside D-1.2.
+Such a file is refused until it is given a name of its own.
 
 **D-3.6 The form of 0.3.** A file without the key `format` is a file of nclex
 0.3: nctab's profile keys plus `arc_tolerance` (M-1.4). It is read by the
-adapter of section 6 with the two differences that let every 0.3 file load:
-`label` is optional, and `arc_tolerance` is accepted in the form of M-1.4. As
-in the adapter, an unknown key is refused; in 0.3 it was ignored, so a file
-with a misspelt `format` cannot fall back to this form silently. The form is
+adapter of section 6 with the differences that let every 0.3 file load as it
+did: `label` is optional; `arc_tolerance` is accepted in the form of M-1.4;
+`id` is any text, as in 0.3, so that a dialect may carry a name outside D-1.2
+until it is converted; and the axes default to those of 0.3,
+`X Y Z A B C U V W`, rather than nctab's `X Y Z A B C`. As in the adapter, an
+unknown key is refused; in 0.3 it was ignored, so a file with a misspelt
+`format` cannot fall back to this form silently, and a key of format 2 (case 2
+of section 4) is told that the file lacks `format = 2`. The form is
 deprecated from 0.4 and removed in 1.0, after which nctab's keys are read only
 by the adapter. A dialect read from it is written in format 2 (D-3.5).
 
@@ -288,8 +295,8 @@ revision, and `Dialect::built_in_revision` tells which.
 
 **D-6.1 Adapter.** nctab's machine profiles have keys of their own. The module
 `dialect::nctab` reads them, with the `serde` feature, into a dialect, so that
-nctab can run on nclex (M7); with two differences it also reads the files of
-nclex 0.3 (D-3.6). The adapter
+nctab can run on nclex (M7); with the differences of D-3.6 it also reads the
+files of nclex 0.3. The adapter
 follows nctab 0.2.1's loader: the keys are those of its profile model, `id` and
 `label` are required, the other keys default as in nctab, and an unknown key is
 refused, as nctab refuses it.

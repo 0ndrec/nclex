@@ -42,34 +42,45 @@ pub use codes::{Code, Effects, ToolChange};
 ///
 /// # Files
 ///
-/// With the `serde` feature, dialects serialise to and from TOML, JSON or any
-/// other serde format. The fields are those of
-/// [nctab](https://github.com/0ndrec/nctab) machine profiles; only `id` is
-/// required, the others default to [`generic_iso`](Self::generic_iso), and keys
-/// this crate does not use are ignored. A file with the key `format` is
-/// refused: it is a dialect file of format 2, which nclex 0.4 and later read.
-///
-/// Coming in 0.4 ([dialect specification]): files of format 2, which state
-/// every field or name a built-in dialect by revision, and refuse anything
-/// ambiguous. Files of this form, without `format`, keep loading until 1.0,
-/// except that a key this crate does not know is refused, as nctab refuses
-/// it; reading one and writing it back converts it to format 2.
-///
-/// [dialect specification]: https://github.com/0ndrec/nclex/blob/main/docs/spec/dialect.md
+/// With the `serde` feature, dialects are read from and written to TOML, JSON
+/// or any other serde format, in nclex's own form, format 2 ([dialect
+/// specification], section 3). A file either states every field or names a
+/// built-in dialect and the revision of its data, and says only what differs:
 ///
 /// ```toml
-/// id = "shop-mill"
-/// comment = [";", "()"]        # comment forms: ";" to end of line, "()" in parentheses
-/// program_delimiters = ["%"]
-/// skip_address = "/"           # "" for no block skip
-/// block_number = "N"
-/// axes = ["X", "Y", "Z", "B"]
+/// format = 2
+/// name = "shop-vmc"
+/// base = "fanuc-mill"
+/// base_revision = 1
+/// axes = ["X", "Y", "Z", "A"]      # replaces the base's list whole
+///
+/// [add.G]
+/// "43.4" = { description = "Tool centre point control" }
+///
+/// [replace.M]
+/// "30" = { effects = ["spindle-stop", "coolant-off"], description = "End of program" }
+///
+/// [remove]
+/// G = ["15", "16"]
 /// ```
+///
+/// A file that is ambiguous or contradicts itself is refused with a message
+/// that names the key and the fix; nothing is ignored or repaired. A dialect
+/// is always written in the complete form, every field and every code, so
+/// that writing a dialect based on a built-in one freezes it.
+///
+/// A file without `format` is a file of nclex 0.3, nctab's machine profile
+/// keys plus `arc_tolerance`; it is read with the nctab adapter
+/// (`dialect::nctab`) as 0.3 read it, and a key nclex does not know is refused. This form is deprecated
+/// and removed in 1.0: reading such a file and writing the dialect converts
+/// it to format 2.
+///
+/// [dialect specification]: https://github.com/0ndrec/nclex/blob/main/docs/spec/dialect.md
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[cfg_attr(
     feature = "serde",
     derive(serde::Serialize, serde::Deserialize),
-    serde(try_from = "file::DialectFile", into = "file::DialectFile")
+    serde(try_from = "file::AnyFile", into = "file::WrittenFile")
 )]
 pub struct Dialect {
     name: Cow<'static, str>,
@@ -142,13 +153,6 @@ impl Dialect {
             return Err(DialectError::new(DialectErrorKind::ReservedName));
         }
         Ok(Self::generic_iso().named(name))
-    }
-
-    /// The values of [`generic_iso`](Self::generic_iso) under a name that is
-    /// not checked, for the files of 0.3, whose `id` is any text.
-    #[cfg(feature = "serde")]
-    pub(crate) fn unchecked(name: alloc::string::String) -> Self {
-        Self::generic_iso().named(Cow::Owned(name))
     }
 
     fn named(mut self, name: Cow<'static, str>) -> Self {
