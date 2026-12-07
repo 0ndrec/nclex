@@ -27,6 +27,12 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   (`data/sources.toml`) and a revision (D-5); `Dialect::built_in_revision`
   tells it. A test keeps each built-in dialect equal to its file, and CI
   refuses a change to a file that does not raise its revision.
+- `dialect::nctab` (feature `serde`) reads nctab's machine profiles into
+  dialects, as nctab 0.2.1 reads them (D-6): `id` and `label` required, nctab's
+  defaults, unknown keys refused; `gcodes` and `mcodes` become known codes with
+  their descriptions and complete tables; `planes`, `absolute` and
+  `incremental` give effects; `toolchange_patterns` the tool change. The
+  differential test now reads its dialects from nctab's profiles with it.
 
 ### Changed
 
