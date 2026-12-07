@@ -3,15 +3,18 @@
 //! A [`Dialect`] tells the lexer which comment forms exist, which character marks
 //! block skip, which characters delimit a program and which address numbers
 //! blocks, and tells the line facts which addresses are axes. Five dialects are
-//! built in; others are built from [`Dialect::new`] or, with the `serde`
-//! feature, loaded from TOML.
+//! built in, each defined by a data file in the repository
+//! (`data/dialects/<name>.toml`) that names a source for every code it knows;
+//! others are built from [`Dialect::new`] or, with the `serde` feature, loaded
+//! from TOML.
 
 use alloc::borrow::Cow;
 use core::fmt;
 
-use crate::modal::{Compensation, Distance, Effect, FeedMode, Motion, Plane, Spindle, Units};
+use crate::modal::Effect;
 use crate::number::Decimal;
 
+mod builtin;
 mod codes;
 #[cfg(feature = "serde")]
 mod file;
@@ -104,7 +107,8 @@ impl Dialect {
     ];
 
     /// A dialect with the given name and the values of
-    /// [`generic_iso`](Self::generic_iso), to be changed with the `with_` methods.
+    /// [`generic_iso`](Self::generic_iso), its code tables included, to be
+    /// changed with the `with_` methods.
     ///
     /// A name is 1 to 64 characters from `a–z`, `0–9` and `-`, starting with a
     /// letter, and is not the name of a built-in dialect (dialect
@@ -169,6 +173,29 @@ impl Dialect {
         }
     }
 
+    /// The revision of the data of the built-in dialect with this name (D-5.3):
+    /// the constructors always give the current one. Any change to a built-in
+    /// dialect's codes raises its revision and is listed in the changelog.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    ///
+    /// assert_eq!(Dialect::built_in_revision("fanuc-mill"), Some(1));
+    /// assert_eq!(Dialect::built_in_revision("shop"), None);
+    /// ```
+    #[must_use]
+    pub fn built_in_revision(name: &str) -> Option<u32> {
+        let data = match name {
+            "fanuc-mill" => builtin::FANUC_MILL,
+            "fanuc-turn" => builtin::FANUC_TURN,
+            "haas-mill" => builtin::HAAS_MILL,
+            "siemens-iso" => builtin::SIEMENS_ISO,
+            "generic-iso" => builtin::GENERIC_ISO,
+            _ => return None,
+        };
+        Some(data.revision)
+    }
+
     /// Fanuc milling controls (0i, 30i and compatibles); axes `X Y Z A B C`.
     ///
     /// ```
@@ -180,7 +207,7 @@ impl Dialect {
     /// ```
     #[must_use]
     pub fn fanuc_mill() -> Self {
-        Self::iso(Cow::Borrowed("fanuc-mill"), MILL_AXES)
+        Self::iso(Cow::Borrowed("fanuc-mill"), MILL_AXES, builtin::FANUC_MILL)
     }
 
     /// Fanuc turning controls; axes `X Y Z B C U W`.
@@ -195,7 +222,8 @@ impl Dialect {
     /// ```
     #[must_use]
     pub fn fanuc_turn() -> Self {
-        let mut lathe = Self::iso(Cow::Borrowed("fanuc-turn"), AsciiSet::letters(b"XYZBCUW"));
+        let axes = AsciiSet::letters(b"XYZBCUW");
+        let mut lathe = Self::iso(Cow::Borrowed("fanuc-turn"), axes, builtin::FANUC_TURN);
         lathe.tool_change = ToolChange::TWord;
         lathe
     }
@@ -211,7 +239,7 @@ impl Dialect {
     /// ```
     #[must_use]
     pub fn haas_mill() -> Self {
-        Self::iso(Cow::Borrowed("haas-mill"), MILL_AXES)
+        Self::iso(Cow::Borrowed("haas-mill"), MILL_AXES, builtin::HAAS_MILL)
     }
 
     /// Siemens Sinumerik in ISO mode: `;` comments only; axes `X Y Z A B C`.
@@ -225,7 +253,12 @@ impl Dialect {
     /// ```
     #[must_use]
     pub fn siemens_iso() -> Self {
-        Self::iso(Cow::Borrowed("siemens-iso"), MILL_AXES).with_paren_comments(false)
+        Self::iso(
+            Cow::Borrowed("siemens-iso"),
+            MILL_AXES,
+            builtin::SIEMENS_ISO,
+        )
+        .with_paren_comments(false)
     }
 
     /// Plain ISO 6983 with the common extensions: `( )` and `;` comments, `/`
@@ -240,10 +273,11 @@ impl Dialect {
     /// ```
     #[must_use]
     pub fn generic_iso() -> Self {
-        Self::iso(Cow::Borrowed("generic-iso"), AsciiSet::letters(AXIS_ORDER))
+        let axes = AsciiSet::letters(AXIS_ORDER);
+        Self::iso(Cow::Borrowed("generic-iso"), axes, builtin::GENERIC_ISO)
     }
 
-    const fn iso(name: Cow<'static, str>, axes: AsciiSet) -> Self {
+    const fn iso(name: Cow<'static, str>, axes: AsciiSet, data: Builtin) -> Self {
         Self {
             name,
             paren_comments: true,
@@ -252,8 +286,8 @@ impl Dialect {
             program_delimiters: AsciiSet::EMPTY.with(b'%'),
             block_address: b'N',
             axes,
-            codes: Cow::Borrowed(ISO_CODES),
-            complete: 0,
+            codes: Cow::Borrowed(data.codes),
+            complete: data.complete,
             tool_change: ToolChange::M6,
             addresses: WordAddresses::ISO,
             absolute_arc_centres: false,
@@ -617,6 +651,24 @@ impl Dialect {
         }
     }
 
+    /// The integer codes below `limit` that have effects, as `(address, code,
+    /// row)`, for the index of the state walk.
+    #[cfg(feature = "sim")]
+    pub(crate) fn effect_rows(&self, limit: u16) -> impl Iterator<Item = (u8, u16, usize)> + '_ {
+        self.codes.iter().enumerate().filter_map(move |(i, row)| {
+            let code = u16::try_from(row.code.to_i64()?).ok()?;
+            (code < limit && !row.entry.effects().is_empty()).then_some((row.address, code, i))
+        })
+    }
+
+    /// The effects of the code in row `row` of the tables.
+    #[cfg(feature = "sim")]
+    pub(crate) fn effects_at(&self, row: usize) -> Effects {
+        self.codes
+            .get(row)
+            .map_or(Effects::NONE, |row| row.entry.effects())
+    }
+
     /// Every known code, as `(address, code, entry)`, ordered by address and
     /// then value; each code in its shortest form (`G1`, `G54.1`).
     ///
@@ -749,7 +801,9 @@ impl Dialect {
     /// ```
     /// use nclex::dialect::Dialect;
     ///
-    /// let shop = Dialect::new("shop")?.with_complete_table('M', true)?;
+    /// // The built-in dialects list every code they know.
+    /// assert!(Dialect::fanuc_mill().has_complete_table('G'));
+    /// let shop = Dialect::new("shop")?.with_complete_table('G', false)?;
     /// assert!(shop.has_complete_table('m') && !shop.has_complete_table('G'));
     /// # Ok::<(), nclex::dialect::DialectError>(())
     /// ```
@@ -1127,66 +1181,29 @@ impl WordAddresses {
     }
 }
 
-/// The codes of the built-in dialects: those with an effect of the state
-/// specification (M-1.1) and `M6`, sorted by address and code.
-const ISO_CODES: &[Row] = {
-    use Effect as E;
-    const fn row(address: u8, code: i64, effect: Effect) -> Row {
-        Row {
-            address,
-            code: Decimal::from_valid_parts(code, 0),
-            entry: Code::of(Effects::one(effect)),
-        }
+/// The data of a built-in dialect that its constructor does not set: its
+/// revision and code tables (D-5), generated from its data file.
+#[derive(Clone, Copy)]
+struct Builtin {
+    revision: u32,
+    complete: u8,
+    codes: &'static [Row],
+}
+
+/// A row of a built-in code table.
+const fn row(
+    address: u8,
+    mantissa: i64,
+    scale: u8,
+    effects: &[Effect],
+    description: Option<&'static str>,
+) -> Row {
+    Row {
+        address,
+        code: Decimal::from_valid_parts(mantissa, scale),
+        entry: Code::of(Effects::of(effects), description),
     }
-    &[
-        row(b'G', 0, E::Motion(Motion::Rapid)),
-        row(b'G', 1, E::Motion(Motion::Linear)),
-        row(b'G', 2, E::Motion(Motion::ArcClockwise)),
-        row(b'G', 3, E::Motion(Motion::ArcCounterClockwise)),
-        row(b'G', 17, E::Plane(Plane::XY)),
-        row(b'G', 18, E::Plane(Plane::ZX)),
-        row(b'G', 19, E::Plane(Plane::YZ)),
-        row(b'G', 20, E::Units(Units::Inch)),
-        row(b'G', 21, E::Units(Units::Millimetre)),
-        row(b'G', 28, E::ReferenceReturn),
-        row(b'G', 30, E::ReferenceReturn),
-        row(b'G', 40, E::Compensation(Compensation::Off)),
-        row(b'G', 41, E::Compensation(Compensation::Left)),
-        row(b'G', 42, E::Compensation(Compensation::Right)),
-        row(b'G', 53, E::ReferenceReturn),
-        row(b'G', 73, E::Motion(Motion::Cycle(73))),
-        row(b'G', 74, E::Motion(Motion::Cycle(74))),
-        row(b'G', 76, E::Motion(Motion::Cycle(76))),
-        row(b'G', 80, E::CancelCycle),
-        row(b'G', 81, E::Motion(Motion::Cycle(81))),
-        row(b'G', 82, E::Motion(Motion::Cycle(82))),
-        row(b'G', 83, E::Motion(Motion::Cycle(83))),
-        row(b'G', 84, E::Motion(Motion::Cycle(84))),
-        row(b'G', 85, E::Motion(Motion::Cycle(85))),
-        row(b'G', 86, E::Motion(Motion::Cycle(86))),
-        row(b'G', 87, E::Motion(Motion::Cycle(87))),
-        row(b'G', 88, E::Motion(Motion::Cycle(88))),
-        row(b'G', 89, E::Motion(Motion::Cycle(89))),
-        row(b'G', 90, E::Distance(Distance::Absolute)),
-        row(b'G', 91, E::Distance(Distance::Incremental)),
-        row(b'G', 94, E::FeedMode(FeedMode::PerMinute)),
-        row(b'G', 95, E::FeedMode(FeedMode::PerRevolution)),
-        row(b'M', 2, E::Spindle(Spindle::Stopped)),
-        row(b'M', 3, E::Spindle(Spindle::Clockwise)),
-        row(b'M', 4, E::Spindle(Spindle::CounterClockwise)),
-        row(b'M', 5, E::Spindle(Spindle::Stopped)),
-        Row {
-            address: b'M',
-            code: M6,
-            entry: Code::new(),
-        },
-        row(b'M', 7, E::Coolant(true)),
-        row(b'M', 8, E::Coolant(true)),
-        row(b'M', 9, E::Coolant(false)),
-        row(b'M', 19, E::Spindle(Spindle::Stopped)),
-        row(b'M', 30, E::Spindle(Spindle::Stopped)),
-    ]
-};
+}
 
 /// `G` or `M` in upper case, for an address in either case.
 fn code_address(address: char) -> Option<u8> {

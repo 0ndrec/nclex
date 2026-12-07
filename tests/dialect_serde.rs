@@ -19,6 +19,9 @@ fn load(text: &str) -> Result<Dialect, toml::de::Error> {
     toml::from_str(text)
 }
 
+/// The file form of 0.3 holds no code tables beyond planes and distance codes,
+/// so a profile and the built-in dialect of its name agree on what the form
+/// holds; the codes of a profile are read by the nctab adapter (D-6).
 #[test]
 fn nctab_profiles_load_as_the_built_in_dialects() {
     for name in Dialect::BUILT_IN {
@@ -27,9 +30,10 @@ fn nctab_profiles_load_as_the_built_in_dialects() {
             env!("CARGO_MANIFEST_DIR")
         );
         let text = std::fs::read_to_string(&path).unwrap();
+        let built_in = Dialect::built_in(name).unwrap();
         assert_eq!(
-            load(&text).unwrap(),
-            Dialect::built_in(name).unwrap(),
+            toml::to_string(&load(&text).unwrap()).unwrap(),
+            toml::to_string(&built_in).unwrap(),
             "{name}"
         );
     }
@@ -294,13 +298,17 @@ fn dialects_round_trip_through_toml() {
         .with_absolute_arc_centres(true)
         .with_arc_tolerance("0.0125".parse().unwrap())
         .unwrap();
+    let text = toml::to_string(&custom).unwrap();
+    assert_eq!(load(&text).unwrap(), custom, "{text}");
+    // The built-in dialects know codes the form of 0.3 cannot hold: what it
+    // holds reads back the same.
     for dialect in Dialect::BUILT_IN
         .iter()
         .filter_map(|name| Dialect::built_in(name))
-        .chain([custom])
     {
         let text = toml::to_string(&dialect).unwrap();
-        assert_eq!(load(&text).unwrap(), dialect, "{text}");
+        let again = toml::to_string(&load(&text).unwrap()).unwrap();
+        assert_eq!(again, text, "{}", dialect.name());
     }
 }
 

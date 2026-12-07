@@ -22,6 +22,11 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   tools change (`ToolChange`: by `M6` or by the `T` word; `fanuc-turn` uses the
   `T` word) and the radius tolerance (`RADIUS_TOLERANCE`, 0.001), for lint.
 - Dialect files without `format` read and write nctab's `toolchange_patterns`.
+- The built-in dialects are defined by data files in the repository,
+  `data/dialects/<name>.toml`, with a source for every code
+  (`data/sources.toml`) and a revision (D-5); `Dialect::built_in_revision`
+  tells it. A test keeps each built-in dialect equal to its file, and CI
+  refuses a change to a file that does not raise its revision.
 
 ### Changed
 
@@ -43,8 +48,17 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   (`InvalidName`, `ReservedName`, `InvalidCode`, `UnknownCode`,
   `EffectOnCode`, `ConflictingEffects`, `RepeatedEffect`,
   `InvalidDescription`, `InvalidRadiusTolerance`).
-- The built-in dialects know `M6`, without effects. Their code tables are
-  otherwise those of 0.3; the revised tables follow.
+- The built-in dialects know the codes of nctab's profile of the same name
+  besides those with an effect, and both their tables are complete; the
+  effects are those of 0.3. Their data is revision 1, all of it with the
+  source `nctab`, which research replaces in later revisions:
+  - `fanuc-mill` revision 1: 59 G codes, 14 M codes.
+  - `fanuc-turn` revision 1: 53 G codes, 17 M codes; `M6` is not known, as
+    tools change by the `T` word.
+  - `haas-mill` revision 1: 66 G codes, 29 M codes.
+  - `siemens-iso` revision 1: 58 G codes, 15 M codes.
+  - `generic-iso` revision 1: 36 G codes, 12 M codes. `Dialect::new` starts
+    from these tables.
 
 ## [0.3.1] - 2026-12-07
 
