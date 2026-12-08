@@ -566,6 +566,7 @@ impl Lint {
             .with_rule(ToolNotChanged::default())
             .with_rule(MissingProgramEnd::default())
             .with_rule(MissingDelimiter::default())
+            .with_rule(ArcProblems::default())
             .with_rule(CycleWithoutCancel::default())
     }
 
@@ -1546,6 +1547,41 @@ impl Rule for MissingDelimiter {
     fn done(&self) -> bool {
         self.found
     }
+}
+
+/// An arc line whose centre words or radius a control would refuse (N-5.1):
+/// at most one error per line, the first that applies of `arc-r-and-ijk`,
+/// `arc-no-center`, `arc-r-full-circle`, `arc-r-too-small` and
+/// `arc-radius-mismatch`.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::lint::{ArcProblems, Lint};
+/// use nclex::program::Program;
+///
+/// let program = Program::new("G0 X0 Y0\nG2 X10 Y0 I5.1\n", Dialect::fanuc_mill())?;
+/// let summary = Lint::empty().with_rule(ArcProblems::default()).run(&program);
+/// let diagnostic = &summary.diagnostics()[0];
+/// assert_eq!(diagnostic.code(), "arc-radius-mismatch");
+/// assert_eq!(diagnostic.message(), "start and end radii differ by 0.2000");
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct ArcProblems {}
+
+impl Rule for ArcProblems {
+    fn codes(&self) -> &'static [&'static str] {
+        &[
+            "arc-r-and-ijk",
+            "arc-no-center",
+            "arc-r-full-circle",
+            "arc-r-too-small",
+            "arc-radius-mismatch",
+        ]
+    }
+
+    fn line(&mut self, _: &mut Context<'_>, _: Line<'_>, _: &State) {}
 }
 
 /// A program whose last line's motion mode is a canned cycle (N-4.10): a
