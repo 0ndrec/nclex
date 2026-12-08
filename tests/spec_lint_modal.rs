@@ -3,7 +3,7 @@
 
 use nclex::dialect::{Code, Dialect, ToolChange, WordRole};
 use nclex::lint::{
-    CompWithoutOffset, CuttingWithoutSpindle, CycleWithoutCancel, FeedMissing,
+    CompWithoutOffset, CuttingWithoutSpindle, CycleWithoutCancel, Diagnostic, FeedMissing,
     IncrementalNotRestored, LengthCompWithoutOffset, Lint, MissingDelimiter, MissingProgramEnd,
     Rule, Severity, SpeedWithoutSpindle, ToolNotChanged, lint,
 };
@@ -565,6 +565,6 @@ fn n4_rules_codes() {
 fn n4_selection_runs_only_the_chosen_rule() {
     let program = Program::new("G1 X1\n", Dialect::fanuc_mill()).unwrap();
     let summary = Lint::new().only(["feed-missing"]).run(&program);
-    let codes: Vec<_> = summary.diagnostics().iter().map(|d| d.code()).collect();
+    let codes: Vec<_> = summary.diagnostics().iter().map(Diagnostic::code).collect();
     assert_eq!(codes, ["feed-missing"]);
 }

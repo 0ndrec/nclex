@@ -43,8 +43,9 @@ use alloc::string::{String, ToString as _};
 use alloc::vec::Vec;
 use core::fmt::{self, Write as _};
 
-use crate::dialect::Dialect;
-use crate::lex::{DiagnosticCode, TokenKind, Value};
+use crate::dialect::{Dialect, ToolChange, WordRole};
+use crate::lex::{DiagnosticCode, LineKind, TokenKind, Value};
+use crate::modal::{Distance, Effect, Motion, Spindle};
 use crate::program::{Line, Program};
 use crate::state::{State, states};
 
@@ -1074,6 +1075,32 @@ impl Rule for UnknownCode {
     }
 }
 
+/// Whether the line has a word with `address`, whatever its value.
+fn has_word(line: Line<'_>, address: char) -> bool {
+    u8::try_from(address).is_ok_and(|address| line.tokens().next_word(address).is_some())
+}
+
+/// Whether the line has the code `code`: a word with `address` whose value is
+/// a number equal to `code` (`G41`, `G041`, `G41.0`).
+fn has_code(line: Line<'_>, address: char, code: i64) -> bool {
+    let Ok(address) = u8::try_from(address) else {
+        return false;
+    };
+    let mut tokens = line.tokens();
+    while let Some(token) = tokens.next_word(address) {
+        if let TokenKind::Word {
+            value: Value::Number(value),
+            ..
+        } = token.kind()
+        {
+            if value.to_i64() == Some(code) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// A line that has the code `G41` or `G42` with no radius-offset word, while
 /// its state has no radius offset (N-4.1): a warning `comp-without-offset`.
 ///
@@ -1098,7 +1125,20 @@ impl Rule for CompWithoutOffset {
         &["comp-without-offset"]
     }
 
-    fn line(&mut self, _: &mut Context<'_>, _: Line<'_>, _: &State) {}
+    fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, state: &State) {
+        if !has_code(line, 'G', 41) && !has_code(line, 'G', 42) {
+            return;
+        }
+        let offset = cx.dialect().address(WordRole::RadiusOffset);
+        if !has_word(line, offset) && state.radius_offset().is_none() {
+            cx.report(
+                Some(line.index()),
+                Severity::Warning,
+                "comp-without-offset",
+                format_args!("cutter compensation without a {offset} word"),
+            );
+        }
+    }
 }
 
 /// A line that has the code `G43` or `G44` with no length-offset word
@@ -1124,7 +1164,20 @@ impl Rule for LengthCompWithoutOffset {
         &["length-comp-without-offset"]
     }
 
-    fn line(&mut self, _: &mut Context<'_>, _: Line<'_>, _: &State) {}
+    fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {
+        if !has_code(line, 'G', 43) && !has_code(line, 'G', 44) {
+            return;
+        }
+        let offset = cx.dialect().address(WordRole::LengthOffset);
+        if !has_word(line, offset) {
+            cx.report(
+                Some(line.index()),
+                Severity::Warning,
+                "length-comp-without-offset",
+                format_args!("G43/G44 without an {offset} word"),
+            );
+        }
+    }
 }
 
 /// The first motion line that is not rapid, if its spindle is stopped
@@ -1144,14 +1197,33 @@ impl Rule for LengthCompWithoutOffset {
 /// ```
 #[derive(Debug, Clone, Default)]
 #[non_exhaustive]
-pub struct CuttingWithoutSpindle {}
+pub struct CuttingWithoutSpindle {
+    decided: bool,
+}
 
 impl Rule for CuttingWithoutSpindle {
     fn codes(&self) -> &'static [&'static str] {
         &["cutting-without-spindle"]
     }
 
-    fn line(&mut self, _: &mut Context<'_>, _: Line<'_>, _: &State) {}
+    fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, state: &State) {
+        if !state.moves() || state.motion() == Some(Motion::Rapid) {
+            return;
+        }
+        self.decided = true;
+        if state.spindle() == Spindle::Stopped {
+            cx.report(
+                Some(line.index()),
+                Severity::Warning,
+                "cutting-without-spindle",
+                "feed move before M03/M04 starts the spindle",
+            );
+        }
+    }
+
+    fn done(&self) -> bool {
+        self.decided
+    }
 }
 
 /// A line with a speed word whose spindle is stopped and that has neither
@@ -1177,7 +1249,21 @@ impl Rule for SpeedWithoutSpindle {
         &["speed-without-spindle"]
     }
 
-    fn line(&mut self, _: &mut Context<'_>, _: Line<'_>, _: &State) {}
+    fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, state: &State) {
+        let speed = cx.dialect().address(WordRole::Speed);
+        if has_word(line, speed)
+            && state.spindle() == Spindle::Stopped
+            && !has_code(line, 'M', 3)
+            && !has_code(line, 'M', 4)
+        {
+            cx.report(
+                Some(line.index()),
+                Severity::Info,
+                "speed-without-spindle",
+                format_args!("{speed} word without M03/M04 on the block"),
+            );
+        }
+    }
 }
 
 /// A program whose last line's state is incremental (N-4.5): a warning
@@ -1200,12 +1286,56 @@ impl Rule for SpeedWithoutSpindle {
 #[non_exhaustive]
 pub struct IncrementalNotRestored {}
 
+/// The lowest G code of the dialect with the distance effect `mode` (any
+/// address if no G code has it), written with at least two integer digits.
+fn lowest_distance_code(dialect: &Dialect, mode: Distance) -> Option<String> {
+    // The codes come by address, then value: the G codes before the M codes.
+    let effect = Effect::Distance(mode);
+    let (address, code, _) = dialect
+        .codes()
+        .find(|(_, _, entry)| entry.effects().contains(effect))?;
+    Some(code.to_i64().map_or_else(
+        || alloc::format!("{address}{code}"),
+        |code| alloc::format!("{address}{code:02}"),
+    ))
+}
+
 impl Rule for IncrementalNotRestored {
     fn codes(&self) -> &'static [&'static str] {
         &["incremental-not-restored"]
     }
 
     fn line(&mut self, _: &mut Context<'_>, _: Line<'_>, _: &State) {}
+
+    fn end(&mut self, cx: &mut Context<'_>, last: Line<'_>, state: &State) {
+        if state.distance() != Distance::Incremental {
+            return;
+        }
+        let dialect = cx.dialect();
+        let Some(incremental) = lowest_distance_code(dialect, Distance::Incremental) else {
+            return;
+        };
+        let at = Some(last.index());
+        let code = "incremental-not-restored";
+        match lowest_distance_code(dialect, Distance::Absolute) {
+            Some(absolute) => cx.report(
+                at,
+                Severity::Warning,
+                code,
+                format_args!("program ends in {incremental} ({absolute} is never restored)"),
+            ),
+            None => cx.report(
+                at,
+                Severity::Warning,
+                code,
+                format_args!("program ends in {incremental} (no code restores absolute)"),
+            ),
+        }
+    }
+
+    fn done(&self) -> bool {
+        true
+    }
 }
 
 /// The first motion line whose motion is linear or an arc, if no feed is in
@@ -1226,14 +1356,37 @@ impl Rule for IncrementalNotRestored {
 /// ```
 #[derive(Debug, Clone, Default)]
 #[non_exhaustive]
-pub struct FeedMissing {}
+pub struct FeedMissing {
+    decided: bool,
+}
 
 impl Rule for FeedMissing {
     fn codes(&self) -> &'static [&'static str] {
         &["feed-missing"]
     }
 
-    fn line(&mut self, _: &mut Context<'_>, _: Line<'_>, _: &State) {}
+    fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, state: &State) {
+        let feeds = matches!(
+            state.motion(),
+            Some(Motion::Linear | Motion::ArcClockwise | Motion::ArcCounterClockwise)
+        );
+        if !state.moves() || !feeds {
+            return;
+        }
+        self.decided = true;
+        if state.feed().is_none() {
+            cx.report(
+                Some(line.index()),
+                Severity::Error,
+                "feed-missing",
+                "feed move with no F word in effect",
+            );
+        }
+    }
+
+    fn done(&self) -> bool {
+        self.decided
+    }
 }
 
 /// A tool word not followed by the code `M6` before the next motion line
@@ -1255,14 +1408,41 @@ impl Rule for FeedMissing {
 /// ```
 #[derive(Debug, Clone, Default)]
 #[non_exhaustive]
-pub struct ToolNotChanged {}
+pub struct ToolNotChanged {
+    pending: Option<usize>,
+    off: bool,
+}
 
 impl Rule for ToolNotChanged {
     fn codes(&self) -> &'static [&'static str] {
         &["tool-not-changed"]
     }
 
-    fn line(&mut self, _: &mut Context<'_>, _: Line<'_>, _: &State) {}
+    fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, state: &State) {
+        let dialect = cx.dialect();
+        if dialect.tool_change() != ToolChange::M6 {
+            self.off = true;
+            return;
+        }
+        if has_code(line, 'M', 6) {
+            self.pending = None;
+        } else if has_word(line, dialect.address(WordRole::Tool)) {
+            self.pending = Some(line.index());
+        } else if state.moves() {
+            if let Some(pending) = self.pending.take() {
+                cx.report(
+                    Some(pending),
+                    Severity::Info,
+                    "tool-not-changed",
+                    "T word without M06 before the next motion",
+                );
+            }
+        }
+    }
+
+    fn done(&self) -> bool {
+        self.off
+    }
 }
 
 /// A program in which no line has the code `M2` or `M30`, skipped blocks
@@ -1282,14 +1462,33 @@ impl Rule for ToolNotChanged {
 /// ```
 #[derive(Debug, Clone, Default)]
 #[non_exhaustive]
-pub struct MissingProgramEnd {}
+pub struct MissingProgramEnd {
+    found: bool,
+}
 
 impl Rule for MissingProgramEnd {
     fn codes(&self) -> &'static [&'static str] {
         &["missing-program-end"]
     }
 
-    fn line(&mut self, _: &mut Context<'_>, _: Line<'_>, _: &State) {}
+    fn line(&mut self, _: &mut Context<'_>, line: Line<'_>, _: &State) {
+        self.found |= has_code(line, 'M', 2) || has_code(line, 'M', 30);
+    }
+
+    fn end(&mut self, cx: &mut Context<'_>, _: Line<'_>, _: &State) {
+        if !self.found {
+            cx.report(
+                None,
+                Severity::Warning,
+                "missing-program-end",
+                "no M02 or M30 in the program",
+            );
+        }
+    }
+
+    fn done(&self) -> bool {
+        self.found
+    }
 }
 
 /// A program none of whose header lines contains the dialect's first program
@@ -1311,14 +1510,42 @@ impl Rule for MissingProgramEnd {
 /// ```
 #[derive(Debug, Clone, Default)]
 #[non_exhaustive]
-pub struct MissingDelimiter {}
+pub struct MissingDelimiter {
+    found: bool,
+}
 
 impl Rule for MissingDelimiter {
     fn codes(&self) -> &'static [&'static str] {
         &["missing-delimiter"]
     }
 
-    fn line(&mut self, _: &mut Context<'_>, _: Line<'_>, _: &State) {}
+    fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {
+        self.found = cx
+            .dialect()
+            .program_delimiters()
+            .next()
+            .is_none_or(|delimiter| {
+                line.content().contains(delimiter) && line.facts().kind() == LineKind::Header
+            });
+    }
+
+    fn end(&mut self, cx: &mut Context<'_>, _: Line<'_>, _: &State) {
+        if self.found {
+            return;
+        }
+        if let Some(delimiter) = cx.dialect().program_delimiters().next() {
+            cx.report(
+                None,
+                Severity::Warning,
+                "missing-delimiter",
+                format_args!("program has no {delimiter} delimiter line"),
+            );
+        }
+    }
+
+    fn done(&self) -> bool {
+        self.found
+    }
 }
 
 /// A program whose last line's motion mode is a canned cycle (N-4.10): a
@@ -1346,6 +1573,21 @@ impl Rule for CycleWithoutCancel {
     }
 
     fn line(&mut self, _: &mut Context<'_>, _: Line<'_>, _: &State) {}
+
+    fn end(&mut self, cx: &mut Context<'_>, last: Line<'_>, state: &State) {
+        if let Some(Motion::Cycle(code)) = state.motion() {
+            cx.report(
+                Some(last.index()),
+                Severity::Warning,
+                "cycle-without-cancel",
+                format_args!("canned cycle G{code} is never cancelled by G80"),
+            );
+        }
+    }
+
+    fn done(&self) -> bool {
+        true
+    }
 }
 
 /// A text quoted as Python's `repr` quotes a string (N-3.1), escaping only

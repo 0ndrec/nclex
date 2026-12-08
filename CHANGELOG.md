@@ -52,6 +52,16 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   (N-3): `ParseIssues` (`unclosed-comment`, `word-no-value`, `bad-macro`,
   `unexpected-char`, `number-out-of-range`), `DuplicateAddress`
   (`duplicate-address`) and `UnknownCode` (`unknown-code`).
+- The modal rules of lint (section 4 of the
+  [lint specification](docs/spec/lint.md)), run by default after those of
+  lines and blocks: `CompWithoutOffset` (`comp-without-offset`),
+  `LengthCompWithoutOffset` (`length-comp-without-offset`),
+  `CuttingWithoutSpindle` (`cutting-without-spindle`), `SpeedWithoutSpindle`
+  (`speed-without-spindle`), `IncrementalNotRestored`
+  (`incremental-not-restored`), `FeedMissing` (`feed-missing`),
+  `ToolNotChanged` (`tool-not-changed`), `MissingProgramEnd`
+  (`missing-program-end`), `MissingDelimiter` (`missing-delimiter`) and
+  `CycleWithoutCancel` (`cycle-without-cancel`).
 
 ### Changed
 
