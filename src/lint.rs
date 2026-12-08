@@ -10,7 +10,7 @@
 //! use nclex::lint::{Severity, lint};
 //! use nclex::program::Program;
 //!
-//! let program = Program::new("G0 X1 X2\nG77\n", Dialect::fanuc_mill())?;
+//! let program = Program::new("G0 X1 X2\nG77\nG1 X3\n", Dialect::fanuc_mill())?;
 //! let summary = lint(&program);
 //! let found: Vec<_> = summary
 //!     .diagnostics()
@@ -20,8 +20,17 @@
 //! assert_eq!(
 //!     found,
 //!     [
+//!         (None, Severity::Warning, "missing-delimiter", "program has no % delimiter line"),
+//!         (None, Severity::Warning, "missing-program-end", "no M02 or M30 in the program"),
 //!         (Some(0), Severity::Error, "duplicate-address", "address X appears 2 times"),
 //!         (Some(1), Severity::Warning, "unknown-code", "G77 is not in profile fanuc-mill"),
+//!         (Some(2), Severity::Error, "feed-missing", "feed move with no F word in effect"),
+//!         (
+//!             Some(2),
+//!             Severity::Warning,
+//!             "cutting-without-spindle",
+//!             "feed move before M03/M04 starts the spindle",
+//!         ),
 //!     ]
 //! );
 //! assert!(!summary.is_clean());
@@ -34,8 +43,9 @@ use alloc::string::{String, ToString as _};
 use alloc::vec::Vec;
 use core::fmt::{self, Write as _};
 
-use crate::dialect::Dialect;
-use crate::lex::{DiagnosticCode, TokenKind, Value};
+use crate::dialect::{Dialect, ToolChange, WordRole};
+use crate::lex::{DiagnosticCode, LineKind, TokenKind, Value};
+use crate::modal::{Distance, Effect, Motion, Spindle};
 use crate::program::{Line, Program};
 use crate::state::{State, states};
 
@@ -91,10 +101,10 @@ impl fmt::Display for Severity {
 /// use nclex::lint::{Severity, lint};
 /// use nclex::program::Program;
 ///
-/// let program = Program::new("G0 X1 (rapid\n", Dialect::fanuc_mill())?;
+/// let program = Program::new("%\nG0 X1 (rapid\nM30\n%\n", Dialect::fanuc_mill())?;
 /// let summary = lint(&program);
 /// let diagnostic = &summary.diagnostics()[0];
-/// assert_eq!(diagnostic.line(), Some(0));
+/// assert_eq!(diagnostic.line(), Some(1));
 /// assert_eq!(diagnostic.severity(), Severity::Error);
 /// assert_eq!(diagnostic.code(), "unclosed-comment");
 /// assert_eq!(diagnostic.message(), "unclosed '(' comment");
@@ -117,8 +127,8 @@ impl Diagnostic {
     /// use nclex::lint::lint;
     /// use nclex::program::Program;
     ///
-    /// let program = Program::new("G0 X1\nY1 Y2\n", Dialect::fanuc_mill())?;
-    /// assert_eq!(lint(&program).diagnostics()[0].line(), Some(1));
+    /// let program = Program::new("%\nG0 X1\nY1 Y2\nM30\n%\n", Dialect::fanuc_mill())?;
+    /// assert_eq!(lint(&program).diagnostics()[0].line(), Some(2));
     /// # Ok::<(), nclex::program::ProgramError>(())
     /// ```
     #[must_use]
@@ -133,7 +143,7 @@ impl Diagnostic {
     /// use nclex::lint::{Severity, lint};
     /// use nclex::program::Program;
     ///
-    /// let program = Program::new("G0 X1 @\n", Dialect::fanuc_mill())?;
+    /// let program = Program::new("%\nG0 X1 @\nM30\n%\n", Dialect::fanuc_mill())?;
     /// assert_eq!(lint(&program).diagnostics()[0].severity(), Severity::Warning);
     /// # Ok::<(), nclex::program::ProgramError>(())
     /// ```
@@ -149,7 +159,7 @@ impl Diagnostic {
     /// use nclex::lint::lint;
     /// use nclex::program::Program;
     ///
-    /// let program = Program::new("G0 X1 @\n", Dialect::fanuc_mill())?;
+    /// let program = Program::new("%\nG0 X1 @\nM30\n%\n", Dialect::fanuc_mill())?;
     /// assert_eq!(lint(&program).diagnostics()[0].code(), "unexpected-char");
     /// # Ok::<(), nclex::program::ProgramError>(())
     /// ```
@@ -165,7 +175,7 @@ impl Diagnostic {
     /// use nclex::lint::lint;
     /// use nclex::program::Program;
     ///
-    /// let program = Program::new("G0 X1 @\n", Dialect::fanuc_mill())?;
+    /// let program = Program::new("%\nG0 X1 @\nM30\n%\n", Dialect::fanuc_mill())?;
     /// assert_eq!(lint(&program).diagnostics()[0].message(), "unexpected character '@'");
     /// # Ok::<(), nclex::program::ProgramError>(())
     /// ```
@@ -547,6 +557,16 @@ impl Lint {
             .with_rule(ParseIssues::default())
             .with_rule(DuplicateAddress::default())
             .with_rule(UnknownCode::default())
+            .with_rule(CompWithoutOffset::default())
+            .with_rule(LengthCompWithoutOffset::default())
+            .with_rule(CuttingWithoutSpindle::default())
+            .with_rule(SpeedWithoutSpindle::default())
+            .with_rule(IncrementalNotRestored::default())
+            .with_rule(FeedMissing::default())
+            .with_rule(ToolNotChanged::default())
+            .with_rule(MissingProgramEnd::default())
+            .with_rule(MissingDelimiter::default())
+            .with_rule(CycleWithoutCancel::default())
     }
 
     /// No rule at all, to run only the rules given with
@@ -619,7 +639,7 @@ impl Lint {
     ///
     /// let codes: Vec<_> = Lint::new().codes().collect();
     /// assert_eq!(codes.first(), Some(&"unclosed-comment"));
-    /// assert_eq!(codes.last(), Some(&"unknown-code"));
+    /// assert_eq!(codes.last(), Some(&"cycle-without-cancel"));
     /// ```
     pub fn codes(&self) -> impl Iterator<Item = &'static str> + '_ {
         self.rules
@@ -639,7 +659,7 @@ impl Lint {
     /// use nclex::lint::Lint;
     /// use nclex::program::Program;
     ///
-    /// let program = Program::new("G77 @\nG0 X1 X2\n", Dialect::fanuc_mill())?;
+    /// let program = Program::new("%\nG77 @\nG0 X1 X2\nM30\n%\n", Dialect::fanuc_mill())?;
     /// let summary = Lint::new().run(&program);
     /// let codes: Vec<_> = summary.diagnostics().iter().map(|d| d.code()).collect();
     /// assert_eq!(codes, ["unexpected-char", "unknown-code", "duplicate-address"]);
@@ -722,9 +742,9 @@ pub fn lint(program: &Program) -> Summary {
 /// use nclex::lint::lint;
 /// use nclex::program::Program;
 ///
-/// let program = Program::new("G0 X1 X2 @\nG77\n", Dialect::fanuc_mill())?;
+/// let program = Program::new("%\nG0 X1 X2 @\nG77 S100\nM30\n%\n", Dialect::fanuc_mill())?;
 /// let summary = lint(&program);
-/// assert_eq!((summary.errors(), summary.warnings(), summary.infos()), (1, 2, 0));
+/// assert_eq!((summary.errors(), summary.warnings(), summary.infos()), (1, 2, 1));
 /// assert!(!summary.is_clean());
 /// # Ok::<(), nclex::program::ProgramError>(())
 /// ```
@@ -764,7 +784,7 @@ impl Summary {
     /// use nclex::lint::lint;
     /// use nclex::program::Program;
     ///
-    /// let program = Program::new("G0 X1\nY1 Y2\n", Dialect::fanuc_mill())?;
+    /// let program = Program::new("%\nG0 X1\nY1 Y2\nM30\n%\n", Dialect::fanuc_mill())?;
     /// let summary = lint(&program);
     /// assert_eq!(summary.diagnostics()[0].message(), "address Y appears 2 times");
     /// # Ok::<(), nclex::program::ProgramError>(())
@@ -781,7 +801,7 @@ impl Summary {
     /// use nclex::lint::lint;
     /// use nclex::program::Program;
     ///
-    /// let program = Program::new("G0 X1\nY1 Y2\n", Dialect::fanuc_mill())?;
+    /// let program = Program::new("%\nG0 X1\nY1 Y2\nM30\n%\n", Dialect::fanuc_mill())?;
     /// let diagnostics = lint(&program).into_diagnostics();
     /// assert_eq!(diagnostics.len(), 1);
     /// # Ok::<(), nclex::program::ProgramError>(())
@@ -814,7 +834,7 @@ impl Summary {
     /// use nclex::lint::lint;
     /// use nclex::program::Program;
     ///
-    /// let program = Program::new("G77 M777\n", Dialect::fanuc_mill())?;
+    /// let program = Program::new("%\nG77 M777\nM30\n%\n", Dialect::fanuc_mill())?;
     /// assert_eq!(lint(&program).warnings(), 2);
     /// # Ok::<(), nclex::program::ProgramError>(())
     /// ```
@@ -830,8 +850,8 @@ impl Summary {
     /// use nclex::lint::lint;
     /// use nclex::program::Program;
     ///
-    /// let program = Program::new("G77 M777\n", Dialect::fanuc_mill())?;
-    /// assert_eq!(lint(&program).infos(), 0);
+    /// let program = Program::new("%\nS100\nM30\n%\n", Dialect::fanuc_mill())?;
+    /// assert_eq!(lint(&program).infos(), 1);
     /// # Ok::<(), nclex::program::ProgramError>(())
     /// ```
     #[must_use]
@@ -1052,6 +1072,521 @@ impl Rule for UnknownCode {
                 }
             }
         }
+    }
+}
+
+/// Whether the line has a word with `address`, whatever its value.
+fn has_word(line: Line<'_>, address: char) -> bool {
+    u8::try_from(address).is_ok_and(|address| line.tokens().next_word(address).is_some())
+}
+
+/// Whether the line has the code `code`: a word with `address` whose value is
+/// a number equal to `code` (`G41`, `G041`, `G41.0`).
+fn has_code(line: Line<'_>, address: char, code: i64) -> bool {
+    let Ok(address) = u8::try_from(address) else {
+        return false;
+    };
+    let mut tokens = line.tokens();
+    while let Some(token) = tokens.next_word(address) {
+        if let TokenKind::Word {
+            value: Value::Number(value),
+            ..
+        } = token.kind()
+        {
+            if value.to_i64() == Some(code) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// A line that has the code `G41` or `G42` with no radius-offset word, while
+/// its state has no radius offset (N-4.1): a warning `comp-without-offset`.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::lint::{CompWithoutOffset, Lint};
+/// use nclex::program::Program;
+///
+/// let program = Program::new("G41 X1\nD1\nG42 X2\n", Dialect::fanuc_mill())?;
+/// let summary = Lint::empty().with_rule(CompWithoutOffset::default()).run(&program);
+/// let diagnostic = &summary.diagnostics()[0];
+/// assert_eq!(diagnostic.message(), "cutter compensation without a D word");
+/// assert_eq!(summary.diagnostics().len(), 1);
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct CompWithoutOffset {}
+
+impl Rule for CompWithoutOffset {
+    fn codes(&self) -> &'static [&'static str] {
+        &["comp-without-offset"]
+    }
+
+    fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, state: &State) {
+        if !has_code(line, 'G', 41) && !has_code(line, 'G', 42) {
+            return;
+        }
+        let offset = cx.dialect().address(WordRole::RadiusOffset);
+        if !has_word(line, offset) && state.radius_offset().is_none() {
+            cx.report(
+                Some(line.index()),
+                Severity::Warning,
+                "comp-without-offset",
+                format_args!("cutter compensation without a {offset} word"),
+            );
+        }
+    }
+}
+
+/// A line that has the code `G43` or `G44` with no length-offset word
+/// (N-4.2): a warning `length-comp-without-offset`.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::lint::{LengthCompWithoutOffset, Lint};
+/// use nclex::program::Program;
+///
+/// let program = Program::new("G43 Z50\nG43 H1 Z50\n", Dialect::fanuc_mill())?;
+/// let summary = Lint::empty().with_rule(LengthCompWithoutOffset::default()).run(&program);
+/// assert_eq!(summary.diagnostics()[0].message(), "G43/G44 without an H word");
+/// assert_eq!(summary.diagnostics().len(), 1);
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct LengthCompWithoutOffset {}
+
+impl Rule for LengthCompWithoutOffset {
+    fn codes(&self) -> &'static [&'static str] {
+        &["length-comp-without-offset"]
+    }
+
+    fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {
+        if !has_code(line, 'G', 43) && !has_code(line, 'G', 44) {
+            return;
+        }
+        let offset = cx.dialect().address(WordRole::LengthOffset);
+        if !has_word(line, offset) {
+            cx.report(
+                Some(line.index()),
+                Severity::Warning,
+                "length-comp-without-offset",
+                format_args!("G43/G44 without an {offset} word"),
+            );
+        }
+    }
+}
+
+/// The first motion line that is not rapid, if its spindle is stopped
+/// (N-4.3): a warning `cutting-without-spindle`. That line decides; the rule
+/// is then done.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::lint::{CuttingWithoutSpindle, Lint};
+/// use nclex::program::Program;
+///
+/// let program = Program::new("G0 X1\nG1 X2 F100\nM3\nG1 X3\n", Dialect::fanuc_mill())?;
+/// let summary = Lint::empty().with_rule(CuttingWithoutSpindle::default()).run(&program);
+/// assert_eq!(summary.diagnostics()[0].line(), Some(1));
+/// assert_eq!(summary.diagnostics().len(), 1);
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct CuttingWithoutSpindle {
+    decided: bool,
+}
+
+impl Rule for CuttingWithoutSpindle {
+    fn codes(&self) -> &'static [&'static str] {
+        &["cutting-without-spindle"]
+    }
+
+    fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, state: &State) {
+        if !state.moves() || state.motion() == Some(Motion::Rapid) {
+            return;
+        }
+        self.decided = true;
+        if state.spindle() == Spindle::Stopped {
+            cx.report(
+                Some(line.index()),
+                Severity::Warning,
+                "cutting-without-spindle",
+                "feed move before M03/M04 starts the spindle",
+            );
+        }
+    }
+
+    fn done(&self) -> bool {
+        self.decided
+    }
+}
+
+/// A line with a speed word whose spindle is stopped and that has neither
+/// the code `M3` nor `M4` (N-4.4): an info `speed-without-spindle`.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::lint::{Lint, SpeedWithoutSpindle};
+/// use nclex::program::Program;
+///
+/// let program = Program::new("S1000\nS1200 M3\n", Dialect::fanuc_mill())?;
+/// let summary = Lint::empty().with_rule(SpeedWithoutSpindle::default()).run(&program);
+/// assert_eq!(summary.diagnostics()[0].message(), "S word without M03/M04 on the block");
+/// assert_eq!(summary.infos(), 1);
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct SpeedWithoutSpindle {}
+
+impl Rule for SpeedWithoutSpindle {
+    fn codes(&self) -> &'static [&'static str] {
+        &["speed-without-spindle"]
+    }
+
+    fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, state: &State) {
+        let speed = cx.dialect().address(WordRole::Speed);
+        if has_word(line, speed)
+            && state.spindle() == Spindle::Stopped
+            && !has_code(line, 'M', 3)
+            && !has_code(line, 'M', 4)
+        {
+            cx.report(
+                Some(line.index()),
+                Severity::Info,
+                "speed-without-spindle",
+                format_args!("{speed} word without M03/M04 on the block"),
+            );
+        }
+    }
+}
+
+/// A program whose last line's state is incremental (N-4.5): a warning
+/// `incremental-not-restored` on the last line, naming the dialect's lowest
+/// codes for incremental and absolute.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::lint::{IncrementalNotRestored, Lint};
+/// use nclex::program::Program;
+///
+/// let program = Program::new("G91 G0 X1\nM30\n", Dialect::fanuc_mill())?;
+/// let summary = Lint::empty().with_rule(IncrementalNotRestored::default()).run(&program);
+/// let diagnostic = &summary.diagnostics()[0];
+/// assert_eq!(diagnostic.line(), Some(1));
+/// assert_eq!(diagnostic.message(), "program ends in G91 (G90 is never restored)");
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct IncrementalNotRestored {}
+
+/// The lowest G code of the dialect with the distance effect `mode` (any
+/// address if no G code has it), written with at least two integer digits.
+fn lowest_distance_code(dialect: &Dialect, mode: Distance) -> Option<String> {
+    // The codes come by address, then value: the G codes before the M codes.
+    let effect = Effect::Distance(mode);
+    let (address, code, _) = dialect
+        .codes()
+        .find(|(_, _, entry)| entry.effects().contains(effect))?;
+    Some(code.to_i64().map_or_else(
+        || alloc::format!("{address}{code}"),
+        |code| alloc::format!("{address}{code:02}"),
+    ))
+}
+
+impl Rule for IncrementalNotRestored {
+    fn codes(&self) -> &'static [&'static str] {
+        &["incremental-not-restored"]
+    }
+
+    fn line(&mut self, _: &mut Context<'_>, _: Line<'_>, _: &State) {}
+
+    fn end(&mut self, cx: &mut Context<'_>, last: Line<'_>, state: &State) {
+        if state.distance() != Distance::Incremental {
+            return;
+        }
+        let dialect = cx.dialect();
+        let Some(incremental) = lowest_distance_code(dialect, Distance::Incremental) else {
+            return;
+        };
+        let at = Some(last.index());
+        let code = "incremental-not-restored";
+        match lowest_distance_code(dialect, Distance::Absolute) {
+            Some(absolute) => cx.report(
+                at,
+                Severity::Warning,
+                code,
+                format_args!("program ends in {incremental} ({absolute} is never restored)"),
+            ),
+            None => cx.report(
+                at,
+                Severity::Warning,
+                code,
+                format_args!("program ends in {incremental} (no code restores absolute)"),
+            ),
+        }
+    }
+
+    fn done(&self) -> bool {
+        true
+    }
+}
+
+/// The first motion line whose motion is linear or an arc, if no feed is in
+/// effect (N-4.6): an error `feed-missing`. That line decides; the rule is
+/// then done.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::lint::{FeedMissing, Lint, Severity};
+/// use nclex::program::Program;
+///
+/// let program = Program::new("G0 X1\nG1 X2\nG1 X3 F100\n", Dialect::fanuc_mill())?;
+/// let summary = Lint::empty().with_rule(FeedMissing::default()).run(&program);
+/// let diagnostic = &summary.diagnostics()[0];
+/// assert_eq!((diagnostic.line(), diagnostic.severity()), (Some(1), Severity::Error));
+/// assert_eq!(summary.diagnostics().len(), 1);
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct FeedMissing {
+    decided: bool,
+}
+
+impl Rule for FeedMissing {
+    fn codes(&self) -> &'static [&'static str] {
+        &["feed-missing"]
+    }
+
+    fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, state: &State) {
+        let feeds = matches!(
+            state.motion(),
+            Some(Motion::Linear | Motion::ArcClockwise | Motion::ArcCounterClockwise)
+        );
+        if !state.moves() || !feeds {
+            return;
+        }
+        self.decided = true;
+        if state.feed().is_none() {
+            cx.report(
+                Some(line.index()),
+                Severity::Error,
+                "feed-missing",
+                "feed move with no F word in effect",
+            );
+        }
+    }
+
+    fn done(&self) -> bool {
+        self.decided
+    }
+}
+
+/// A tool word not followed by the code `M6` before the next motion line
+/// (N-4.7): an info `tool-not-changed` on the line of the tool word. Only
+/// for a dialect that changes tools by `M6`.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::lint::{Lint, ToolNotChanged};
+/// use nclex::program::Program;
+///
+/// let program = Program::new("T1\nG0 X1\nT2 M6\nG0 X2\n", Dialect::fanuc_mill())?;
+/// let summary = Lint::empty().with_rule(ToolNotChanged::default()).run(&program);
+/// let diagnostic = &summary.diagnostics()[0];
+/// assert_eq!(diagnostic.line(), Some(0));
+/// assert_eq!(diagnostic.message(), "T word without M06 before the next motion");
+/// assert_eq!(summary.diagnostics().len(), 1);
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct ToolNotChanged {
+    pending: Option<usize>,
+    off: bool,
+}
+
+impl Rule for ToolNotChanged {
+    fn codes(&self) -> &'static [&'static str] {
+        &["tool-not-changed"]
+    }
+
+    fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, state: &State) {
+        let dialect = cx.dialect();
+        if dialect.tool_change() != ToolChange::M6 {
+            self.off = true;
+            return;
+        }
+        if has_code(line, 'M', 6) {
+            self.pending = None;
+        } else if has_word(line, dialect.address(WordRole::Tool)) {
+            self.pending = Some(line.index());
+        } else if state.moves() {
+            if let Some(pending) = self.pending.take() {
+                cx.report(
+                    Some(pending),
+                    Severity::Info,
+                    "tool-not-changed",
+                    "T word without M06 before the next motion",
+                );
+            }
+        }
+    }
+
+    fn done(&self) -> bool {
+        self.off
+    }
+}
+
+/// A program in which no line has the code `M2` or `M30`, skipped blocks
+/// included (N-4.8): a whole-program warning `missing-program-end`.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::lint::{Lint, MissingProgramEnd};
+/// use nclex::program::Program;
+///
+/// let program = Program::new("G0 X1\n", Dialect::fanuc_mill())?;
+/// let summary = Lint::empty().with_rule(MissingProgramEnd::default()).run(&program);
+/// let diagnostic = &summary.diagnostics()[0];
+/// assert_eq!(diagnostic.line(), None);
+/// assert_eq!(diagnostic.message(), "no M02 or M30 in the program");
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct MissingProgramEnd {
+    found: bool,
+}
+
+impl Rule for MissingProgramEnd {
+    fn codes(&self) -> &'static [&'static str] {
+        &["missing-program-end"]
+    }
+
+    fn line(&mut self, _: &mut Context<'_>, line: Line<'_>, _: &State) {
+        self.found |= has_code(line, 'M', 2) || has_code(line, 'M', 30);
+    }
+
+    fn end(&mut self, cx: &mut Context<'_>, _: Line<'_>, _: &State) {
+        if !self.found {
+            cx.report(
+                None,
+                Severity::Warning,
+                "missing-program-end",
+                "no M02 or M30 in the program",
+            );
+        }
+    }
+
+    fn done(&self) -> bool {
+        self.found
+    }
+}
+
+/// A program none of whose header lines contains the dialect's first program
+/// delimiter (N-4.9): a whole-program warning `missing-delimiter`. A dialect
+/// without delimiters gets none.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::lint::{Lint, MissingDelimiter};
+/// use nclex::program::Program;
+///
+/// let lint = || Lint::empty().with_rule(MissingDelimiter::default());
+/// let program = Program::new("G0 X1\nM30\n", Dialect::fanuc_mill())?;
+/// let summary = lint().run(&program);
+/// assert_eq!(summary.diagnostics()[0].message(), "program has no % delimiter line");
+/// let program = Program::new("%\nG0 X1\nM30\n%\n", Dialect::fanuc_mill())?;
+/// assert!(lint().run(&program).diagnostics().is_empty());
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct MissingDelimiter {
+    found: bool,
+}
+
+impl Rule for MissingDelimiter {
+    fn codes(&self) -> &'static [&'static str] {
+        &["missing-delimiter"]
+    }
+
+    fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {
+        self.found = cx
+            .dialect()
+            .program_delimiters()
+            .next()
+            .is_none_or(|delimiter| {
+                line.content().contains(delimiter) && line.facts().kind() == LineKind::Header
+            });
+    }
+
+    fn end(&mut self, cx: &mut Context<'_>, _: Line<'_>, _: &State) {
+        if self.found {
+            return;
+        }
+        if let Some(delimiter) = cx.dialect().program_delimiters().next() {
+            cx.report(
+                None,
+                Severity::Warning,
+                "missing-delimiter",
+                format_args!("program has no {delimiter} delimiter line"),
+            );
+        }
+    }
+
+    fn done(&self) -> bool {
+        self.found
+    }
+}
+
+/// A program whose last line's motion mode is a canned cycle (N-4.10): a
+/// warning `cycle-without-cancel` on the last line.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::lint::{CycleWithoutCancel, Lint};
+/// use nclex::program::Program;
+///
+/// let program = Program::new("G81 X1 Z-2 R1 F100\nX2\n", Dialect::fanuc_mill())?;
+/// let summary = Lint::empty().with_rule(CycleWithoutCancel::default()).run(&program);
+/// let diagnostic = &summary.diagnostics()[0];
+/// assert_eq!(diagnostic.line(), Some(1));
+/// assert_eq!(diagnostic.message(), "canned cycle G81 is never cancelled by G80");
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct CycleWithoutCancel {}
+
+impl Rule for CycleWithoutCancel {
+    fn codes(&self) -> &'static [&'static str] {
+        &["cycle-without-cancel"]
+    }
+
+    fn line(&mut self, _: &mut Context<'_>, _: Line<'_>, _: &State) {}
+
+    fn end(&mut self, cx: &mut Context<'_>, last: Line<'_>, state: &State) {
+        if let Some(Motion::Cycle(code)) = state.motion() {
+            cx.report(
+                Some(last.index()),
+                Severity::Warning,
+                "cycle-without-cancel",
+                format_args!("canned cycle G{code} is never cancelled by G80"),
+            );
+        }
+    }
+
+    fn done(&self) -> bool {
+        true
     }
 }
 

@@ -99,7 +99,7 @@ Steps in order, each a pull request that lands its tests before its code:
       revision 1 keeps from 0.3 ([D-5.1](spec/dialect.md))
 - [x] `Rule` trait; rules see the program once, in order, and may stop early;
       order, selection and summary (N-2); the rules of lines and blocks (N-3)
-- [ ] The modal rules (N-4)
+- [x] The modal rules (N-4)
 - [ ] The arc rules (N-5), with exact radii
 - [ ] Diagnostics serialisable with `serde` (N-2.6); the differential test
       against nctab's check on the corpus and generated programs; a fuzz
