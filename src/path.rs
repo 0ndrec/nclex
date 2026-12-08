@@ -748,6 +748,12 @@ impl RootDifference {
     /// x − (√y + t)² = L − 2t√y, where L = x − y − t²: negative when L < 0,
     /// otherwise the sign of L² − 4t²y.
     fn compare(&self, threshold: u128, scale: u8) -> Option<core::cmp::Ordering> {
+        self.compare_small(threshold, scale)
+            .or_else(|| self.compare_big(threshold, scale))
+    }
+
+    /// [`compare`](Self::compare) in 768 bits.
+    fn compare_big(&self, threshold: u128, scale: u8) -> Option<core::cmp::Ordering> {
         let common = self.scale.max(scale);
         let x = self.x.scaled(2 * u32::from(common - self.scale))?;
         let y = self.y.scaled(2 * u32::from(common - self.scale))?;
@@ -757,6 +763,23 @@ impl RootDifference {
             return Some(core::cmp::Ordering::Less);
         };
         Some(l.mul(l)?.cmp(&t2.mul(y)?.multiplied(4)?))
+    }
+
+    /// [`compare`](Self::compare) in 128 bits, for the values of most
+    /// programs; `None` when a step does not fit, and the caller goes on in
+    /// 768.
+    fn compare_small(&self, threshold: u128, scale: u8) -> Option<core::cmp::Ordering> {
+        let common = self.scale.max(scale);
+        let factor = 10_u128.checked_pow(2 * u32::from(common - self.scale))?;
+        let x = self.x.to_u128()?.checked_mul(factor)?;
+        let y = self.y.to_u128()?.checked_mul(factor)?;
+        let t = threshold.checked_mul(10_u128.checked_pow(u32::from(common - scale))?)?;
+        let t2 = t.checked_mul(t)?;
+        let Some(l) = x.checked_sub(y.checked_add(t2)?) else {
+            return Some(core::cmp::Ordering::Less);
+        };
+        let right = t2.checked_mul(y)?.checked_mul(4)?;
+        Some(l.checked_mul(l)?.cmp(&right))
     }
 
     /// The difference rounded to 4 decimals, ties to even, in units of
@@ -1203,6 +1226,16 @@ impl Big {
         Self::from_wide(Wide::from_u128(value))
     }
 
+    /// The value, if it fits 128 bits.
+    fn to_u128(self) -> Option<u128> {
+        match self.0 {
+            [a, b, rest @ ..] if rest.iter().all(|&limb| limb == 0) => {
+                Some(u128::from(a) | (u128::from(b) << 64))
+            }
+            _ => None,
+        }
+    }
+
     /// `self + other`, or `None` past 768 bits.
     fn add(self, other: Self) -> Option<Self> {
         let mut out = [0; BIG_LIMBS];
@@ -1516,6 +1549,23 @@ mod exact_tests {
 
     proptest! {
         #![proptest_config(ProptestConfig::with_cases(20_000))]
+
+        #[test]
+        fn both_widths_compare_alike(
+            a in 0_i64..1_000_000_000,
+            b in 0_i64..1_000_000_000,
+            scale in 0_u8..=9,
+            threshold in 0_u128..1_000_000_000,
+            threshold_scale in 0_u8..=12,
+        ) {
+            let at = |m: i64| Decimal::new(m, scale).unwrap();
+            let zero = Decimal::new(0, 0).unwrap();
+            let square = |m: i64| sum_of_squares([(zero, at(m))].into_iter()).unwrap();
+            let roots = RootDifference::new(&square(a), &square(b)).unwrap();
+            if let Some(small) = roots.compare_small(threshold, threshold_scale) {
+                prop_assert_eq!(Some(small), roots.compare_big(threshold, threshold_scale));
+            }
+        }
 
         #[test]
         fn rounding_agrees_with_integer_roots(
