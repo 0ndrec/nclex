@@ -61,6 +61,9 @@ the nclex behaviour.
 | C-13 | Square roots and `atan2` in path lengths | `Decimal.sqrt` to 28 digits; the C library's `atan2` | Exact square roots; `libm`'s `atan2`; every other float step of an arc is nctab's, in the same order | deliberate | [M-5.3](spec/state.md) | None found; every measured line and the totals are compared |
 | C-14 | `R`, `I`, `J`, `K` over 18 digits | Used as written | The arc is not measured (*range*) | limit | [M-5.1](spec/state.md) | Generated numbers have at most 18 digits |
 | C-15 | `R` arcs whose chord exceeds the diameter | Not measured unless the excess is float noise | Measured as a half circle when the half chord exceeds `\|R\|` by at most the dialect's arc tolerance (0.002 built in); the file key `arc_tolerance` is nclex's own | deliberate | [M-1.5, M-4.5, M-5.5](spec/state.md) | The test sets the tolerance to 0 |
+| C-16 | Lint of an `R` arc with an expression | Goes on as an `I J K` arc with no centre words: the start point is the centre, and it may report `arc-radius-mismatch` | Nothing more on that line | deliberate | [N-6.2](spec/lint.md) | Programs with an `R` expression are left out |
+| C-17 | `arc-r-too-small` | Reported unless the excess is float noise | Not reported when the half chord exceeds `\|R\|` by at most the dialect's arc tolerance (as C-15) | deliberate | [N-6.3](spec/lint.md) | The test sets the tolerance to 0 |
+| C-18 | `arc-radius-mismatch` | Both radii by `Decimal.sqrt` to 28 digits, subtracted, compared and rounded | The exact difference, compared exactly and rounded exactly, ties to even | deliberate | [N-6.4](spec/lint.md) | None found; every finding is compared |
 
 ## Differences of form
 

@@ -62,6 +62,13 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   `ToolNotChanged` (`tool-not-changed`), `MissingProgramEnd`
   (`missing-program-end`), `MissingDelimiter` (`missing-delimiter`) and
   `CycleWithoutCancel` (`cycle-without-cancel`).
+- The arc rule of lint, `ArcProblems` (section 5 of the
+  [lint specification](docs/spec/lint.md)), run by default before
+  `CycleWithoutCancel`: at most one error per arc line, `arc-r-and-ijk`,
+  `arc-no-center`, `arc-r-full-circle`, `arc-r-too-small` or
+  `arc-radius-mismatch`. `R` arcs use the dialect's arc tolerance (N-6.3); the
+  radii of an `I J K` arc are compared with the radius tolerance exactly, and
+  their difference is rounded exactly (N-6.4).
 
 ### Changed
 
