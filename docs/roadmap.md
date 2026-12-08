@@ -91,6 +91,12 @@ Steps in order, each a pull request that lands its tests before its code:
       others from their manufacturers' manuals, including the distance codes
       of Fanuc lathes; codes with source `nctab` reach zero before 0.4.0
       ([research](research/code-dictionaries.md))
+- [ ] Lathe G code systems A, B and C as dialect data: in system A, `G90` is
+      a turning cycle rather than absolute mode and incremental moves use the
+      addresses `U` and `W`; systems B and C keep `G90`/`G91` and differ in
+      other codes. A dialect says which system it follows, and `fanuc-turn`
+      takes system A in a new revision, which settles the difference that
+      revision 1 keeps from 0.3 ([D-5.1](spec/dialect.md))
 - [x] `Rule` trait; rules see the program once, in order, and may stop early;
       order, selection and summary (N-2); the rules of lines and blocks (N-3)
 - [ ] The modal rules (N-4)
@@ -101,6 +107,16 @@ Steps in order, each a pull request that lands its tests before its code:
 - [ ] Block rules beyond nctab's: two G codes of one modal group in a block,
       two G codes that both take axis words, words a code does not accept (an
       `R` without an arc or a cycle), an arc without a plane axis
+- [ ] A number without a decimal point where the control reads it in its
+      least input increment (`X10` is 0.010 mm on a Fanuc control unless
+      decimal-point programming is on): a warning on the words of the
+      addresses a dialect names for it (axes, arc centres, feed), off in a
+      dialect that names none; the lexer already keeps whether a point was
+      written ([L-5.1](spec/lexical.md))
+- [ ] Block limits from dialect data: more M codes in a block than the
+      control accepts (one on many controls), and a work offset (`G54`–`G59`)
+      in the same block as a move, whose order of application differs
+      between controls
 - [ ] Arc rules: an `I J K` arc whose radius at the end differs from the
       radius at the start by more than an absolute and a relative tolerance (a
       spiral the control may refuse), a zero-radius arc, an `R` arc beyond the
@@ -143,6 +159,11 @@ behaviour, written again from nclex's own specification and tests.
 - [ ] Move geometry for viewers: each segment with its start, end, centre,
       plane and turns, not only its length, so that nctab and other tools can
       draw the path from one walk
+- [ ] Program index in `query` (no `sim` needed): the line where each program
+      number (`O…`, or `:` where the dialect allows it) starts, found in one
+      pass, so that a caller finds the target of `M98 P…` or `G65 P…` without
+      scanning the program; calls are found, not executed (executing macro
+      programs stays a non-goal, [goals](goals.md))
 
 ## M5 — Edit (`edit` feature) → 0.5.0
 
