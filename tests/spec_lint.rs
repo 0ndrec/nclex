@@ -272,7 +272,13 @@ fn n2_4_every_built_in_rule_runs_by_default() {
     let codes: Vec<_> = summary.diagnostics().iter().map(Diagnostic::code).collect();
     assert_eq!(
         codes,
-        ["duplicate-address", "unexpected-char", "unknown-code"]
+        [
+            "missing-delimiter",
+            "missing-program-end",
+            "duplicate-address",
+            "unexpected-char",
+            "unknown-code"
+        ]
     );
     assert_eq!(Lint::new().run(&program(ALL)), summary);
     assert_eq!(Lint::default().run(&program(ALL)), summary);
@@ -291,6 +297,16 @@ fn n2_4_the_built_in_codes() {
             "number-out-of-range",
             "duplicate-address",
             "unknown-code",
+            "comp-without-offset",
+            "length-comp-without-offset",
+            "cutting-without-spindle",
+            "speed-without-spindle",
+            "incremental-not-restored",
+            "feed-missing",
+            "tool-not-changed",
+            "missing-program-end",
+            "missing-delimiter",
+            "cycle-without-cancel",
         ]
     );
     assert_eq!(Lint::empty().codes().count(), 0);
@@ -402,16 +418,19 @@ fn n2_5_counts_and_clean() {
     );
     assert!(!summary.is_clean());
 
+    // With the two whole-program warnings of N-4.8 and N-4.9.
     let summary = lint(&program("G77 @\n"));
     assert_eq!(
         (summary.errors(), summary.warnings(), summary.infos()),
-        (0, 2, 0)
+        (0, 4, 0)
     );
     assert!(summary.is_clean());
 
     let summary = lint(&program(""));
-    assert_eq!(summary.diagnostics().len(), 0);
+    assert_eq!(summary.diagnostics().len(), 2);
     assert!(summary.is_clean());
+    let summary = lint(&program("%\nM30\n%\n"));
+    assert_eq!(summary.diagnostics().len(), 0);
     assert_eq!(summary.clone().into_diagnostics(), summary.diagnostics());
 }
 

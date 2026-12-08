@@ -56,7 +56,7 @@ equal in all three keep the order in which their rule reported them.
 
 **N-2.4 Selection.** By default every built-in rule runs. The caller may choose
 the codes to report; a rule none of whose codes is chosen does not run, and a
-rule with several codes (N-4) reports only the chosen ones.
+rule with several codes (N-3.1, N-5.1) reports only the chosen ones.
 
 **N-2.5 Summary.** A lint result gives its diagnostics and the number of
 errors, warnings and infos. A program is *clean* when it has no errors.
@@ -162,7 +162,8 @@ in the program`.
 **N-4.9 `MissingDelimiter`.** If the dialect has program delimiters and no
 header line (L-6.3) contains the first of them in its text, a whole-program
 warning `missing-delimiter`: `program has no % delimiter line` (that
-delimiter); an empty program gets it.
+delimiter); an empty program gets it. The delimiters are a set of characters
+(D-1.1); the first is the lowest.
 
 **N-4.10 `CycleWithoutCancel`.** If the motion mode of the last line's state is
 a canned cycle, the last line gets a warning `cycle-without-cancel`: `canned
@@ -227,6 +228,10 @@ nclex gives no `unknown-code` for it where nctab's dictionary leaves it out.
 
 **N-6.8 Block numbers.** As M-5.4: nctab leaves out words with address `N`,
 nclex the dialect's block-number words.
+
+**N-6.10 First delimiter.** nctab's N-4.9 takes the first delimiter in its
+profile's list, nclex the lowest character of the set. They differ only for a
+dialect with more than one delimiter; the built-in dialects have one.
 
 ## 7. Rules beyond nctab
 
