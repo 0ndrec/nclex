@@ -249,3 +249,17 @@ arc without a plane axis, an `I J K` arc that is a spiral by an absolute and a
 relative tolerance, a zero-radius arc. They are built-in rules and run by
 default (N-2.4), so lint finds more than nctab; a caller that wants nctab's
 findings only, as nctab on nclex (M7), chooses nctab's codes.
+
+**N-7.1 `ModalGroupConflict`.** Two `G` words of a line that have different
+codes, whose effects (D-1.4) include two different effects of one group, get
+a warning `modal-group-conflict` on the line: `G0 and G1 are both in modal
+group motion` (the two words' texts and the group's name from D-1.4). The
+state takes the later word (M-2.5), but controls differ: some take the later
+word too, others refuse the block. One diagnostic per group, for its first
+two words with different effects, in the order of the second word.
+
+A word has its code's effects when it has the code (§ 3) and the dialect
+gives the code effects (M-1.1). `cancel-cycle` conflicts with nothing:
+controls cancel the cycle and then take the motion beside it (`G80 G0 Z50`).
+The same code twice (`G1 G01`), and two codes with the same effect
+(`G28 G30`, both `reference-return`), are no conflict.
