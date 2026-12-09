@@ -84,9 +84,8 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 ### Changed
 
 - Lint is about 2.1 to 2.5 times faster: the rules read each line's words from
-  the walk's own pass over its tokens instead of passes of their own, the
-  unknown-code rule keeps the dialect's answers for whole codes, and radii
-  that clearly differ by less than the tolerance skip the exact comparison.
+  the walk's own pass over its tokens instead of passes of their own, and the
+  unknown-code rule keeps the dialect's answers for whole codes.
   It now takes at most twice the walk on the benchmark programs (N-2.7).
 - A dialect's program delimiters and other sets of characters are listed
   from their bits, without testing every ASCII byte.
