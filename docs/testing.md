@@ -31,6 +31,7 @@ reproduces the bug.
 | Snapshot | `tests/corpus.rs` + `tests/snapshots/*.tokens` | Token dumps of every corpus program stay as reviewed |
 | Differential | `tests/differential/` + CI job | Same tokens, diagnostics, line facts, decodings, query results, modal states, path lengths and lint diagnostics (with their serialised fields) as the nctab reference (G5); differences in [compatibility](compatibility.md) |
 | Fuzz | `fuzz/` (cargo-fuzz) | `lex`: no panics and losslessness on arbitrary bytes; `program`: any sequence of edits leaves the program a fresh build would give; `path`: the state walk and path geometry never panic, every way to a line's state agrees, and the sums are those of the measures; `lint`: lint never panics, its diagnostics are sorted and counted as specified, and choosing codes reports exactly those |
+| Cost | `tests/lint_cost.rs` + CI job, release build | Lint takes at most twice the walk on generated programs (one without delimiter, end or tool, so that no rule is done early), and each built-in rule alone stays within its budget (N-2.7) |
 | Benchmark | `benches/` (criterion) | Throughput and memory targets (G6); not pass/fail in CI, reported in PRs |
 
 ## Corpus
@@ -53,6 +54,7 @@ cargo +nightly fuzz run path fuzz/corpus/path corpus -- -max_total_time=60 -dict
 cargo +nightly fuzz run lint fuzz/corpus/lint corpus -- -max_total_time=60 -dict=fuzz/nc.dict
 uv run --no-project --with nctab==0.2.1 python tests/differential/generate.py   # refresh the reference
 cargo bench
+cargo test --release --features lint --test lint_cost -- --test-threads=1 --nocapture   # lint cost (N-2.7)
 ```
 
 CI fuzzes every change for 60 seconds per target. Longer runs use the *Fuzz* workflow, started
