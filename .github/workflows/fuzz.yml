@@ -29,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [lex, program, path]
+        target: [lex, program, path, lint]
     steps:
       - uses: actions/checkout@v7
       - name: Check the duration

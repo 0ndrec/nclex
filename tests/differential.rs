@@ -592,3 +592,65 @@ fn normal(json: &Json) -> Json {
         json!(text)
     })
 }
+
+/// Lint (lint specification) against nctab's check: every diagnostic of every
+/// program, in order, with the fields of N-2.6.
+#[cfg(feature = "lint")]
+#[test]
+fn lints_agree_with_the_reference() {
+    use nclex::lint::lint;
+    use nclex::program::Program;
+
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/differential/lints.jsonl"
+    );
+    let reference = std::fs::read_to_string(path).unwrap();
+    let (mut programs, mut diagnostics, mut known) = (0, 0, 0);
+    for record in reference
+        .lines()
+        .map(|line| serde_json::from_str::<Json>(line).unwrap())
+    {
+        // nctab has no arc tolerance (N-6.3).
+        let dialect = profile(record["dialect"].as_str().unwrap())
+            .with_arc_tolerance(Decimal::new(0, 0).unwrap())
+            .unwrap();
+        let text = record["text"].as_str().unwrap();
+        let program = Program::new(text, dialect).unwrap();
+        // nctab has no bound on numbers (C-4).
+        let ours: Vec<Json> = lint(&program)
+            .diagnostics()
+            .iter()
+            .filter(|d| d.code() != "number-out-of-range")
+            .map(|d| serde_json::to_value(d.in_program(&program)).unwrap())
+            .collect();
+        // A code with an effect is known (N-6.9), where nctab's dictionary may
+        // leave it out.
+        let expected: Vec<Json> = record["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|d| {
+                let by_effect = d["code"] == "unknown-code" && {
+                    let message = d["message"].as_str().unwrap();
+                    let word = message.split(' ').next().unwrap();
+                    let address = word.chars().next().unwrap().to_ascii_uppercase();
+                    let value: Decimal = word[1..].parse().unwrap();
+                    program
+                        .dialect()
+                        .code(address, value)
+                        .is_some_and(|code| !code.effects().is_empty())
+                };
+                known += usize::from(by_effect);
+                !by_effect
+            })
+            .cloned()
+            .collect();
+        assert_eq!(ours, expected, "{} {text:?}", record["dialect"]);
+        programs += 1;
+        diagnostics += ours.len();
+    }
+    assert!(programs > 600, "{programs} programs");
+    assert!(diagnostics > 4000, "{diagnostics} diagnostics");
+    assert!(known < 300, "{known} codes known by their effect");
+}
