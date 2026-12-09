@@ -94,9 +94,9 @@ Steps in order, each a pull request that lands its tests before its code:
       against nctab's check on the corpus and generated programs; a fuzz
       target; a benchmark that holds lint to 2.5 times the walk (N-2.7)
 - [x] Two G codes of one modal group in a block (N-7.1)
-- [ ] Block rules beyond nctab's, from data the dialects already carry: two
-      `G` codes of a line that both take axis words (motion and reference
-      return, `G0 G28 X0`), and an arc on a line with neither axis of its plane
+- [x] A feed motion and a reference return taking the same axis words
+      (`G1 G28 Z0`, N-7.2); an arc on a line without an axis of its plane
+      needs no rule of its own
 - [ ] A number without a decimal point where the control reads it in its
       least input increment (`X10` is 0.010 mm on a Fanuc control unless
       decimal-point programming is on): a warning on the words of the
