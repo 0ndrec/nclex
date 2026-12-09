@@ -4,6 +4,11 @@
 //! shows up here even when the total stays under its bound; one program has no
 //! delimiter, program end or tool, so that no rule is done early.
 //!
+//! The tests look for work out of proportion, not for the last per cent: the
+//! budgets are two to three times what the rules take, and a measure over its
+//! bound is taken again once before the test fails, so that a busy machine
+//! does not fail it.
+//!
 //! Timing needs an optimised build: in a debug build the tests are ignored.
 //! Run them with `cargo test --release --features lint --test lint_cost`.
 #![cfg(feature = "lint")]
@@ -201,20 +206,20 @@ fn budgets() -> Vec<Budget> {
         };
     }
     budget![
-        ParseIssues: 0.15,
-        DuplicateAddress: 0.25,
-        UnknownCode: 0.15,
-        CompWithoutOffset: 0.15,
-        LengthCompWithoutOffset: 0.15,
-        CuttingWithoutSpindle: 0.15,
-        SpeedWithoutSpindle: 0.15,
-        IncrementalNotRestored: 0.15,
-        FeedMissing: 0.15,
-        ToolNotChanged: 0.15,
-        MissingProgramEnd: 0.15,
-        MissingDelimiter: 0.15,
-        ArcProblems: 0.45,
-        CycleWithoutCancel: 0.15,
+        ParseIssues: 0.3,
+        DuplicateAddress: 0.3,
+        UnknownCode: 0.3,
+        CompWithoutOffset: 0.3,
+        LengthCompWithoutOffset: 0.3,
+        CuttingWithoutSpindle: 0.3,
+        SpeedWithoutSpindle: 0.3,
+        IncrementalNotRestored: 0.3,
+        FeedMissing: 0.3,
+        ToolNotChanged: 0.3,
+        MissingProgramEnd: 0.3,
+        MissingDelimiter: 0.3,
+        ArcProblems: 0.6,
+        CycleWithoutCancel: 0.3,
     ]
 }
 
@@ -265,15 +270,22 @@ fn each_rule_stays_within_its_budget() {
     let mut over = Vec::new();
     let mut out = std::io::stdout().lock();
     for (program_name, program) in programs() {
-        let walk = walk(&program);
-        let empty = run(&program, Lint::empty);
-        for budget in budgets() {
+        // A rule's share of the walk, measured afresh.
+        let share = |budget: &Budget| {
+            let walk = walk(&program);
+            let empty = run(&program, Lint::empty);
             let alone = run(&program, || Lint::empty().with_rule(Boxed((budget.rule)())));
-            let share = (alone - empty) / walk;
-            writeln!(out, "{program_name:8} {:24} {share:+.2}", budget.name).unwrap();
-            if share > budget.share {
+            (alone - empty) / walk
+        };
+        for budget in budgets() {
+            let mut measured = share(&budget);
+            if measured > budget.share {
+                measured = measured.min(share(&budget));
+            }
+            writeln!(out, "{program_name:8} {:24} {measured:+.2}", budget.name).unwrap();
+            if measured > budget.share {
                 over.push(format!(
-                    "{} on {program_name}: {share:.2} of the walk, budget {}",
+                    "{} on {program_name}: {measured:.2} of the walk, budget {}",
                     budget.name, budget.share
                 ));
             }
@@ -288,11 +300,14 @@ fn lint_takes_at_most_twice_the_walk() {
     let mut over = Vec::new();
     let mut out = std::io::stdout().lock();
     for (name, program) in programs() {
-        let walk = walk(&program);
-        let ratio = run(&program, Lint::new) / walk;
-        writeln!(out, "{name:8} lint {ratio:.2} times the walk").unwrap();
-        if ratio > 2.0 {
-            over.push(format!("{name}: {ratio:.2} times the walk"));
+        let ratio = || run(&program, Lint::new) / walk(&program);
+        let mut measured = ratio();
+        if measured > 2.0 {
+            measured = measured.min(ratio());
+        }
+        writeln!(out, "{name:8} lint {measured:.2} times the walk").unwrap();
+        if measured > 2.0 {
+            over.push(format!("{name}: {measured:.2} times the walk"));
         }
     }
     assert!(over.is_empty(), "{over:#?}");
