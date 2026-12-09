@@ -184,6 +184,78 @@ impl Diagnostic {
     pub fn message(&self) -> &str {
         &self.message
     }
+
+    /// The diagnostic with the program it is about, to serialise to nctab's
+    /// fields (N-2.6): `line` (the index plus 1, or 0 for the whole program),
+    /// `severity`, `code`, `message`, `block` (the block number of the line,
+    /// or null) and `text` (the line without its terminator, or `""`).
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::lint::lint;
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("%\nN10 X1 X2\nM30\n%\n", Dialect::fanuc_mill())?;
+    /// let summary = lint(&program);
+    /// let json = serde_json::to_string(&summary.diagnostics()[0].in_program(&program))?;
+    /// assert_eq!(
+    ///     json,
+    ///     r#"{"line":2,"severity":"error","code":"duplicate-address","message":"address X appears 2 times","block":10,"text":"N10 X1 X2"}"#
+    /// );
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[cfg(feature = "serde")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
+    #[must_use]
+    pub const fn in_program<'a>(&'a self, program: &'a Program) -> InProgram<'a> {
+        InProgram {
+            diagnostic: self,
+            program,
+        }
+    }
+}
+
+/// A diagnostic with its program, which serialises to nctab's fields (N-2.6);
+/// made by [`Diagnostic::in_program`].
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::lint::lint;
+/// use nclex::program::Program;
+///
+/// let program = Program::new("G0 X1\n", Dialect::fanuc_mill())?;
+/// let summary = lint(&program);
+/// let records: Vec<_> = summary.diagnostics().iter().map(|d| d.in_program(&program)).collect();
+/// let json = serde_json::to_value(&records)?;
+/// assert_eq!(json[0]["line"], 0);
+/// assert_eq!(json[0]["text"], "");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[cfg(feature = "serde")]
+#[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
+#[derive(Debug, Clone, Copy)]
+pub struct InProgram<'a> {
+    diagnostic: &'a Diagnostic,
+    program: &'a Program,
+}
+
+#[cfg(feature = "serde")]
+impl serde::Serialize for InProgram<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct as _;
+
+        let diagnostic = self.diagnostic;
+        let line = diagnostic.line.and_then(|index| self.program.line(index));
+        let number = diagnostic.line.map_or(0, |index| index.saturating_add(1));
+        let mut record = serializer.serialize_struct("Diagnostic", 6)?;
+        record.serialize_field("line", &number)?;
+        record.serialize_field("severity", diagnostic.severity.as_str())?;
+        record.serialize_field("code", diagnostic.code)?;
+        record.serialize_field("message", &diagnostic.message)?;
+        record.serialize_field("block", &line.and_then(|line| line.facts().block_number()))?;
+        record.serialize_field("text", line.map_or("", |line| line.content()))?;
+        record.end()
+    }
 }
 
 /// A check that lint runs (N-2.2). A rule is shown every line of the program

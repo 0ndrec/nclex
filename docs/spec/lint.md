@@ -65,7 +65,9 @@ errors, warnings and infos. A program is *clean* when it has no errors.
 its program, serialises to nctab's fields: `line` (the index plus 1, or 0 for
 the whole program), `severity` (`"error"`, `"warning"` or `"info"`), `code`,
 `message`, `block` (the block number of the line (L-6.1), or null) and `text`
-(the text of the line without its terminator; `""` for the whole program).
+(the text of the line without its terminator; `""` for the whole program), in
+that order. A diagnostic serialised with a program that does not have its line
+gets the line number, a null `block` and `""`.
 
 **N-2.7 Cost.** Lint is one walk (M-3.4). It allocates nothing per line except
 for the diagnostics it reports, keeps only the rules' own fixed-size state, and

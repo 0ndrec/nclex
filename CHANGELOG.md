@@ -69,6 +69,9 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   `arc-radius-mismatch`. `R` arcs use the dialect's arc tolerance (N-6.3); the
   radii of an `I J K` arc are compared with the radius tolerance exactly, and
   their difference is rounded exactly (N-6.4).
+- With the `serde` feature, `Diagnostic::in_program` pairs a lint diagnostic
+  with its program; the pair (`InProgram`) serialises to nctab's fields
+  `line`, `severity`, `code`, `message`, `block` and `text` (N-2.6).
 
 ### Changed
 
