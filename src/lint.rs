@@ -44,6 +44,7 @@ use alloc::vec::Vec;
 use core::fmt::{self, Write as _};
 
 use crate::dialect::{Dialect, Effects, GROUP_NAMES, GROUPS, ToolChange, WordRole, group};
+use crate::lex::Token;
 use crate::lex::{DiagnosticCode, LineKind, TokenKind, Value};
 use crate::modal::{Distance, Effect, Motion, Spindle};
 use crate::number::Decimal;
@@ -649,6 +650,7 @@ impl Lint {
             .with_rule(ArcProblems::default())
             .with_rule(CycleWithoutCancel::default())
             .with_rule(ModalGroupConflict::default())
+            .with_rule(AxisWordsConflict::default())
     }
 
     /// No rule at all, to run only the rules given with
@@ -721,7 +723,7 @@ impl Lint {
     ///
     /// let codes: Vec<_> = Lint::new().codes().collect();
     /// assert_eq!(codes.first(), Some(&"unclosed-comment"));
-    /// assert_eq!(codes.last(), Some(&"modal-group-conflict"));
+    /// assert_eq!(codes.last(), Some(&"axis-words-conflict"));
     /// ```
     pub fn codes(&self) -> impl Iterator<Item = &'static str> + '_ {
         self.rules
@@ -1977,32 +1979,47 @@ impl Rule for CycleWithoutCancel {
 /// assert_eq!(summary.diagnostics().len(), 1);
 /// # Ok::<(), nclex::program::ProgramError>(())
 /// ```
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 #[non_exhaustive]
 pub struct ModalGroupConflict {
-    /// The effects of the `G` codes 0 to 127, as the dialect gives them, once
-    /// asked. A lint runs under one dialect, so they hold for the whole run.
-    effects: [Option<Effects>; 128],
+    effects: GEffects,
 }
 
-impl Default for ModalGroupConflict {
+/// The effects of the `G` codes 0 to 127, as the dialect gives them, once
+/// asked. A lint runs under one dialect, so they hold for the whole run.
+#[derive(Debug, Clone)]
+struct GEffects([Option<Effects>; 128]);
+
+impl Default for GEffects {
     fn default() -> Self {
-        Self {
-            effects: [None; 128],
-        }
+        Self([None; 128])
     }
 }
 
-impl ModalGroupConflict {
+impl GEffects {
     /// The effects of `G` `code` under `dialect`.
-    fn effects(&mut self, dialect: &Dialect, code: u16) -> Effects {
-        match self.effects.get_mut(usize::from(code)) {
+    fn get(&mut self, dialect: &Dialect, code: u16) -> Effects {
+        match self.0.get_mut(usize::from(code)) {
             Some(Some(effects)) => *effects,
             Some(slot) => *slot.insert(dialect.effects('G', code)),
             None => dialect.effects('G', code),
         }
     }
+}
 
+/// The whole-number code of a `G` word, if it has one that fits a `u16`.
+fn g_code(word: &Token<'_>) -> Option<u16> {
+    let TokenKind::Word {
+        value: Value::Number(code),
+        ..
+    } = word.kind()
+    else {
+        return None;
+    };
+    code.to_i64().and_then(|code| u16::try_from(code).ok())
+}
+
+impl ModalGroupConflict {
     /// Whether some two of `codes` have different effects of one group, by
     /// the line's summary; `None` when it keeps too few of them to tell.
     fn conflicts(&mut self, dialect: &Dialect, words: &LineWords<'_>) -> Option<bool> {
@@ -2014,7 +2031,7 @@ impl ModalGroupConflict {
             else {
                 continue;
             };
-            for effect in self.effects(dialect, code) {
+            for effect in self.effects.get(dialect, code) {
                 if effect == Effect::CancelCycle {
                     continue;
                 }
@@ -2049,17 +2066,10 @@ impl Rule for ModalGroupConflict {
         let mut reported = [false; GROUPS];
         let mut words = line.tokens();
         while let Some(word) = words.next_word(b'G') {
-            let TokenKind::Word {
-                value: Value::Number(code),
-                ..
-            } = word.kind()
-            else {
+            let Some(code) = g_code(&word) else {
                 continue;
             };
-            let Some(code) = code.to_i64().and_then(|code| u16::try_from(code).ok()) else {
-                continue;
-            };
-            for effect in self.effects(dialect, code) {
+            for effect in self.effects.get(dialect, code) {
                 if effect == Effect::CancelCycle {
                     continue;
                 }
@@ -2085,6 +2095,107 @@ impl Rule for ModalGroupConflict {
                     }
                     Some(_) => {}
                 }
+            }
+        }
+    }
+}
+
+/// A line with an axis word and two `G` words, one with a motion other than
+/// rapid and another with a reference return (N-7.2): both take the axis
+/// words, and controls differ in which moves the axes. A warning `axis-words-conflict`, once per
+/// line.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::lint::{AxisWordsConflict, Lint};
+/// use nclex::program::Program;
+///
+/// let program = Program::new("G1 G28 Z0\nG91 G0 G28 Z0\n", Dialect::fanuc_mill())?;
+/// let summary = Lint::empty().with_rule(AxisWordsConflict::default()).run(&program);
+/// let diagnostic = &summary.diagnostics()[0];
+/// assert_eq!(diagnostic.message(), "G1 and G28 both take the axis words");
+/// assert_eq!(summary.diagnostics().len(), 1);
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct AxisWordsConflict {
+    effects: GEffects,
+}
+
+/// What a `G` code takes the axis words for: a motion other than rapid, a
+/// reference return.
+fn takes_axes(effects: Effects) -> (bool, bool) {
+    effects
+        .iter()
+        .fold((false, false), |(motion, back), effect| {
+            (
+                motion || matches!(effect, Effect::Motion(m) if m != Motion::Rapid),
+                back || effect == Effect::ReferenceReturn,
+            )
+        })
+}
+
+impl AxisWordsConflict {
+    /// Whether the line's summary shows a pair; `None` when it keeps too few
+    /// codes to tell.
+    fn pairs(&mut self, dialect: &Dialect, words: &LineWords<'_>) -> Option<bool> {
+        let (mut motion, mut back) = (false, false);
+        for &(address, _, whole) in words.codes()? {
+            let Some(code) = whole
+                .filter(|_| address == b'G')
+                .and_then(|w| u16::try_from(w).ok())
+            else {
+                continue;
+            };
+            let (m, b) = takes_axes(self.effects.get(dialect, code));
+            if (m && back) || (b && motion) {
+                return Some(true);
+            }
+            motion |= m;
+            back |= b;
+        }
+        Some(false)
+    }
+}
+
+impl Rule for AxisWordsConflict {
+    fn codes(&self) -> &'static [&'static str] {
+        &["axis-words-conflict"]
+    }
+
+    fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {
+        let dialect = cx.dialect();
+        let summary = cx.words();
+        if !summary.has_several('G') || !dialect.axes().any(|axis| summary.has(axis)) {
+            return;
+        }
+        if self.pairs(dialect, summary) == Some(false) {
+            return;
+        }
+        // The first word with a motion, and the first with a reference return.
+        let (mut motion, mut back): (Option<&str>, Option<&str>) = (None, None);
+        let mut words = line.tokens();
+        while let Some(word) = words.next_word(b'G') {
+            let Some(code) = g_code(&word) else {
+                continue;
+            };
+            let (m, b) = takes_axes(self.effects.get(dialect, code));
+            let earlier = if m { back } else { None }.or(if b { motion } else { None });
+            if let Some(earlier) = earlier {
+                cx.report(
+                    Some(line.index()),
+                    Severity::Warning,
+                    "axis-words-conflict",
+                    format_args!("{earlier} and {} both take the axis words", word.text()),
+                );
+                return;
+            }
+            if m {
+                motion = motion.or(Some(word.text()));
+            }
+            if b {
+                back = back.or(Some(word.text()));
             }
         }
     }
