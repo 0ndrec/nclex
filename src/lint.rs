@@ -242,9 +242,19 @@ pub struct InProgram<'a> {
 #[cfg(feature = "serde")]
 impl serde::Serialize for InProgram<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        use serde::ser::SerializeMap as _;
+        use serde::ser::SerializeStruct as _;
 
-        serializer.serialize_map(Some(0))?.end()
+        let diagnostic = self.diagnostic;
+        let line = diagnostic.line.and_then(|index| self.program.line(index));
+        let number = diagnostic.line.map_or(0, |index| index.saturating_add(1));
+        let mut record = serializer.serialize_struct("Diagnostic", 6)?;
+        record.serialize_field("line", &number)?;
+        record.serialize_field("severity", diagnostic.severity.as_str())?;
+        record.serialize_field("code", diagnostic.code)?;
+        record.serialize_field("message", &diagnostic.message)?;
+        record.serialize_field("block", &line.and_then(|line| line.facts().block_number()))?;
+        record.serialize_field("text", line.map_or("", |line| line.content()))?;
+        record.end()
     }
 }
 
