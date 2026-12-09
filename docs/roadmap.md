@@ -104,9 +104,10 @@ Steps in order, each a pull request that lands its tests before its code:
 - [x] Diagnostics serialisable with `serde` (N-2.6); the differential test
       against nctab's check on the corpus and generated programs; a fuzz
       target; a benchmark that holds lint to twice the walk (N-2.7)
-- [ ] Block rules beyond nctab's: two G codes of one modal group in a block,
-      two G codes that both take axis words, words a code does not accept (an
-      `R` without an arc or a cycle), an arc without a plane axis
+- [x] Two G codes of one modal group in a block (N-7.1)
+- [ ] Block rules beyond nctab's: two G codes that both take axis words,
+      words a code does not accept (an `R` without an arc or a cycle), an arc
+      without a plane axis
 - [ ] A number without a decimal point where the control reads it in its
       least input increment (`X10` is 0.010 mm on a Fanuc control unless
       decimal-point programming is on): a warning on the words of the

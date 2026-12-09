@@ -77,6 +77,11 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   in order; the only differences are those of C-4 and N-6.9. Fuzz target
   `lint`: lint never panics, sorts and counts as specified, and choosing codes
   reports exactly those; run in CI with the other targets.
+- Lint rule `ModalGroupConflict` (N-7.1), built in: a warning
+  `modal-group-conflict` for two `G` codes of a line with different effects of
+  one modal group (`G0 G1`, `G90 G91`), which controls treat differently;
+  `G80` beside a motion code is no conflict. The first rule beyond nctab; the
+  differential test leaves its code out.
 - Cost test of lint (N-2.7), in CI in a release build: at most twice the
   walk, and each built-in rule alone within its budget, on generated programs
   that include one where no rule is done early.
