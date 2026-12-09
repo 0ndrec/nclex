@@ -100,7 +100,7 @@ Steps in order, each a pull request that lands its tests before its code:
 - [x] `Rule` trait; rules see the program once, in order, and may stop early;
       order, selection and summary (N-2); the rules of lines and blocks (N-3)
 - [x] The modal rules (N-4)
-- [ ] The arc rules (N-5), with exact radii
+- [x] The arc rules (N-5), with exact radii
 - [ ] Diagnostics serialisable with `serde` (N-2.6); the differential test
       against nctab's check on the corpus and generated programs; a fuzz
       target; a benchmark that holds lint to twice the walk (N-2.7)

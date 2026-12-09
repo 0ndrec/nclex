@@ -306,6 +306,11 @@ fn n2_4_the_built_in_codes() {
             "tool-not-changed",
             "missing-program-end",
             "missing-delimiter",
+            "arc-r-and-ijk",
+            "arc-no-center",
+            "arc-r-full-circle",
+            "arc-r-too-small",
+            "arc-radius-mismatch",
             "cycle-without-cancel",
         ]
     );

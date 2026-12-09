@@ -549,13 +549,13 @@ fn arc(
 
 /// The first `R`, `I`, `J` and `K` words of a line, from one pass over it.
 #[derive(Default)]
-struct CentreWords<'a> {
-    radius: Option<Value<'a>>,
+pub(crate) struct CentreWords<'a> {
+    pub(crate) radius: Option<Value<'a>>,
     centre: [Option<Value<'a>>; 3],
 }
 
 impl<'a> CentreWords<'a> {
-    fn of(line: Line<'a>) -> Self {
+    pub(crate) fn of(line: Line<'a>) -> Self {
         let mut words = Self::default();
         let mut tokens = line.tokens();
         while let Some((address, value)) = tokens.next_word_value() {
@@ -572,7 +572,7 @@ impl<'a> CentreWords<'a> {
     }
 
     /// The centre word of an axis: `I`, `J`, `K` for `X`, `Y`, `Z`.
-    fn of_axis(&self, axis: char) -> Option<Value<'a>> {
+    pub(crate) fn of_axis(&self, axis: char) -> Option<Value<'a>> {
         let [i, j, k] = self.centre;
         match axis {
             'X' => i,
@@ -583,7 +583,7 @@ impl<'a> CentreWords<'a> {
 }
 
 /// The centre from the plane's centre words (M-4.6).
-fn centre_from_words(
+pub(crate) fn centre_from_words(
     (first, second): (Option<Value<'_>>, Option<Value<'_>>),
     start: (Decimal, Decimal),
     dialect: &Dialect,
@@ -611,10 +611,6 @@ fn centre_from_words(
 
 /// The centre from `R`, in nctab's floating-point steps (M-4.5).
 #[allow(
-    clippy::float_cmp,
-    reason = "an exact zero chord, as the reference tests it"
-)]
-#[allow(
     clippy::manual_midpoint,
     reason = "the reference's operations, in its order"
 )]
@@ -625,19 +621,16 @@ fn centre_from_radius(
     clockwise: bool,
     tolerance: Decimal,
 ) -> Result<(Decimal, Decimal), Reason> {
+    if !radius_reaches(start, end, radius, tolerance) {
+        return Err(Reason::Centre);
+    }
     let (su, sv) = (start.0.to_f64(), start.1.to_f64());
     let (eu, ev) = (end.0.to_f64(), end.1.to_f64());
     let (mu, mv) = ((su + eu) / 2.0, (sv + ev) / 2.0);
     let (du, dv) = (eu - su, ev - sv);
     let chord2 = du * du + dv * dv;
-    if chord2 == 0.0 {
-        return Err(Reason::Centre);
-    }
     let r = radius.to_f64().abs();
     let h2 = r * r - chord2 / 4.0;
-    if h2 < -1e-9 && !within_tolerance(start, end, radius, tolerance) {
-        return Err(Reason::Centre);
-    }
     let h = h2.max(0.0).sqrt();
     let chord = chord2.sqrt();
     let (nu, nv) = (-dv / chord, du / chord);
@@ -651,6 +644,32 @@ fn centre_from_radius(
         (Some(u), Some(v)) => Ok((u, v)),
         _ => Err(Reason::Range),
     }
+}
+
+/// Whether M-4.5 finds a centre for `radius` in its steps 3 and 4: the chord is
+/// not 0, and the radius reaches half of it within the reference's `1e-9` of
+/// `h²` or, compared exactly, within `tolerance` (N-5.1 step 6).
+#[allow(
+    clippy::float_cmp,
+    reason = "an exact zero chord, as the reference tests it"
+)]
+pub(crate) fn radius_reaches(
+    start: (Decimal, Decimal),
+    end: (Decimal, Decimal),
+    radius: Decimal,
+    tolerance: Decimal,
+) -> bool {
+    let (du, dv) = (
+        end.0.to_f64() - start.0.to_f64(),
+        end.1.to_f64() - start.1.to_f64(),
+    );
+    let chord2 = du * du + dv * dv;
+    if chord2 == 0.0 {
+        return false;
+    }
+    let r = radius.to_f64().abs();
+    let h2 = r * r - chord2 / 4.0;
+    h2 >= -1e-9 || within_tolerance(start, end, radius, tolerance)
 }
 
 /// Whether a tolerance above 0 lets the chord from `start` to `end` be at most
@@ -677,6 +696,142 @@ fn within_tolerance(
     match (chord, limit) {
         (Some(chord), Some(limit)) => chord.at_most(&limit),
         _ => false,
+    }
+}
+
+/// How much the radii of an arc about `centre` differ at `start` and at `end`
+/// (N-5.1 step 8): `None` when by at most `tolerance`, compared exactly;
+/// otherwise the exact difference rounded to 4 decimals, ties to even, in
+/// units of 10^−4. `None` too if a value does not fit, which the range of a
+/// decimal rules out.
+#[cfg(feature = "lint")]
+pub(crate) fn radius_mismatch(
+    start: (Decimal, Decimal),
+    end: (Decimal, Decimal),
+    centre: (Decimal, Decimal),
+    tolerance: Decimal,
+) -> Option<u128> {
+    let r0 = sum_of_squares([(centre.0, start.0), (centre.1, start.1)].into_iter())?;
+    let r1 = sum_of_squares([(centre.0, end.0), (centre.1, end.1)].into_iter())?;
+    let difference = RootDifference::new(&r0, &r1)?;
+    let mantissa = u128::try_from(tolerance.mantissa()).ok()?;
+    match difference.compare(mantissa, tolerance.scale())? {
+        core::cmp::Ordering::Greater => difference.rounded(),
+        _ => None,
+    }
+}
+
+/// `|√x − √y|` for two sums of squares at one scale: `√(sum) × 10^(−scale)`
+/// each, the larger first.
+#[cfg(feature = "lint")]
+struct RootDifference {
+    x: Big,
+    y: Big,
+    scale: u8,
+}
+
+#[cfg(feature = "lint")]
+impl RootDifference {
+    fn new(a: &Squares, b: &Squares) -> Option<Self> {
+        let scale = a.scale.max(b.scale);
+        let at = |squares: &Squares| {
+            Big::from_wide(squares.sum).scaled(2 * u32::from(scale - squares.scale))
+        };
+        let (a, b) = (at(a)?, at(b)?);
+        let (x, y) = if a >= b { (a, b) } else { (b, a) };
+        Some(Self { x, y, scale })
+    }
+
+    /// How `|√x − √y|` compares with `threshold × 10^(−scale)`, exactly.
+    ///
+    /// With all three brought to one scale, √x − √y − t has the sign of
+    /// x − (√y + t)² = L − 2t√y, where L = x − y − t²: negative when L < 0,
+    /// otherwise the sign of L² − 4t²y.
+    fn compare(&self, threshold: u128, scale: u8) -> Option<core::cmp::Ordering> {
+        self.compare_small(threshold, scale)
+            .or_else(|| self.compare_big(threshold, scale))
+    }
+
+    /// [`compare`](Self::compare) in 768 bits.
+    fn compare_big(&self, threshold: u128, scale: u8) -> Option<core::cmp::Ordering> {
+        let common = self.scale.max(scale);
+        let x = self.x.scaled(2 * u32::from(common - self.scale))?;
+        let y = self.y.scaled(2 * u32::from(common - self.scale))?;
+        let t = Big::from_u128(threshold).scaled(u32::from(common - scale))?;
+        let t2 = t.mul(t)?;
+        let Some(l) = x.sub(y.add(t2)?) else {
+            return Some(core::cmp::Ordering::Less);
+        };
+        Some(l.mul(l)?.cmp(&t2.mul(y)?.multiplied(4)?))
+    }
+
+    /// [`compare`](Self::compare) in 128 bits, for the values of most
+    /// programs; `None` when a step does not fit, and the caller goes on in
+    /// 768.
+    fn compare_small(&self, threshold: u128, scale: u8) -> Option<core::cmp::Ordering> {
+        let common = self.scale.max(scale);
+        let factor = 10_u128.checked_pow(2 * u32::from(common - self.scale))?;
+        let x = self.x.to_u128()?.checked_mul(factor)?;
+        let y = self.y.to_u128()?.checked_mul(factor)?;
+        let t = threshold.checked_mul(10_u128.checked_pow(u32::from(common - scale))?)?;
+        let t2 = t.checked_mul(t)?;
+        let Some(l) = x.checked_sub(y.checked_add(t2)?) else {
+            return Some(core::cmp::Ordering::Less);
+        };
+        let right = t2.checked_mul(y)?.checked_mul(4)?;
+        Some(l.checked_mul(l)?.cmp(&right))
+    }
+
+    /// The difference rounded to 4 decimals, ties to even, in units of
+    /// 10^−4: the `k` with `(k − ½) < d·10^4 ≤ (k + ½)`, found from an
+    /// estimate and exact comparisons with the boundaries `(10k + 5)·10^−5`.
+    fn rounded(&self) -> Option<u128> {
+        // Whether the difference is at most k + ½ units, and equal to it.
+        let at_most = |k: u128| -> Option<core::cmp::Ordering> {
+            self.compare(k.checked_mul(10)?.checked_add(5)?, 5)
+        };
+        let below = |k: u128| at_most(k).map(|order| order != core::cmp::Ordering::Greater);
+        let estimate = self.estimate();
+        let margin = estimate / 1_000_000_000 + 2;
+        let mut low = estimate.saturating_sub(margin);
+        let mut high = estimate.saturating_add(margin);
+        while !below(high)? {
+            high = high.checked_mul(2)?.checked_add(1)?;
+        }
+        while low > 0 && below(low - 1)? {
+            low /= 2;
+        }
+        // The smallest k in [low, high] with d ≤ k + ½.
+        while low < high {
+            let middle = low + (high - low) / 2;
+            if below(middle)? {
+                high = middle;
+            } else {
+                low = middle + 1;
+            }
+        }
+        if low % 2 == 1 && at_most(low)? == core::cmp::Ordering::Equal {
+            low += 1;
+        }
+        Some(low)
+    }
+
+    /// `d·10^4` from `f64`s, as (x − y) / (√x + √y): close to it, if not
+    /// exact, and 0 when it is not finite.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "an estimate, saturated, that the exact comparisons correct"
+    )]
+    fn estimate(&self) -> u128 {
+        let difference = self.x.sub(self.y).map_or(0.0, Big::to_f64);
+        let sum = libm::sqrt(self.x.to_f64()) + libm::sqrt(self.y.to_f64());
+        let units = difference / sum * libm::pow(10.0, 4.0 - f64::from(self.scale));
+        if units.is_finite() && units > 0.0 {
+            units as u128
+        } else {
+            0
+        }
     }
 }
 
@@ -1045,6 +1200,146 @@ impl Wide {
     }
 }
 
+/// The limbs of a [`Big`].
+#[cfg(feature = "lint")]
+const BIG_LIMBS: usize = 12;
+
+/// An unsigned 768-bit integer, for exact comparisons of differences of roots
+/// (N-5.1 step 8): twelve 64-bit limbs, least significant first. A sum of two
+/// squares is below 2^244 (see [`sum_of_squares`]), below 2^364 once brought
+/// to a scale of 18 more, and the products of two such sums stay below 2^730.
+#[cfg(feature = "lint")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Big([u64; BIG_LIMBS]);
+
+#[cfg(feature = "lint")]
+impl Big {
+    fn from_wide(value: Wide) -> Self {
+        let mut out = [0; BIG_LIMBS];
+        for (limb, part) in out.iter_mut().zip(value.0) {
+            *limb = part;
+        }
+        Self(out)
+    }
+
+    fn from_u128(value: u128) -> Self {
+        Self::from_wide(Wide::from_u128(value))
+    }
+
+    /// The value, if it fits 128 bits.
+    fn to_u128(self) -> Option<u128> {
+        match self.0 {
+            [a, b, rest @ ..] if rest.iter().all(|&limb| limb == 0) => {
+                Some(u128::from(a) | (u128::from(b) << 64))
+            }
+            _ => None,
+        }
+    }
+
+    /// `self + other`, or `None` past 768 bits.
+    fn add(self, other: Self) -> Option<Self> {
+        let mut out = [0; BIG_LIMBS];
+        let mut carry = 0_u128;
+        for (limb, (a, b)) in out.iter_mut().zip(self.0.into_iter().zip(other.0)) {
+            let sum = u128::from(a) + u128::from(b) + carry;
+            *limb = low(sum);
+            carry = sum >> 64;
+        }
+        (carry == 0).then_some(Self(out))
+    }
+
+    /// `self − other`, or `None` below 0.
+    fn sub(self, other: Self) -> Option<Self> {
+        let mut out = [0; BIG_LIMBS];
+        let mut borrow = false;
+        for (limb, (a, b)) in out.iter_mut().zip(self.0.into_iter().zip(other.0)) {
+            let (difference, first) = a.overflowing_sub(b);
+            let (difference, second) = difference.overflowing_sub(u64::from(borrow));
+            *limb = difference;
+            borrow = first || second;
+        }
+        (!borrow).then_some(Self(out))
+    }
+
+    /// `self × factor`, or `None` past 768 bits.
+    fn multiplied(self, factor: u64) -> Option<Self> {
+        let mut out = [0; BIG_LIMBS];
+        let mut carry = 0_u128;
+        for (limb, a) in out.iter_mut().zip(self.0) {
+            let product = u128::from(a) * u128::from(factor) + carry;
+            *limb = low(product);
+            carry = product >> 64;
+        }
+        (carry == 0).then_some(Self(out))
+    }
+
+    /// `self × other`, or `None` past 768 bits.
+    fn mul(self, other: Self) -> Option<Self> {
+        let mut out = [0; BIG_LIMBS];
+        for (i, a) in self.0.into_iter().enumerate() {
+            if a == 0 {
+                continue;
+            }
+            let mut carry = 0_u128;
+            for (j, b) in other.0.into_iter().enumerate() {
+                let Some(limb) = out.get_mut(i + j) else {
+                    if b != 0 || carry != 0 {
+                        return None;
+                    }
+                    continue;
+                };
+                // At most (2^64 − 1)² + 2(2^64 − 1) = 2^128 − 1.
+                let sum = u128::from(a) * u128::from(b) + u128::from(*limb) + carry;
+                *limb = low(sum);
+                carry = sum >> 64;
+            }
+            if carry != 0 {
+                return None;
+            }
+        }
+        Some(Self(out))
+    }
+
+    /// `self × 10^power`, or `None` past 768 bits.
+    fn scaled(self, power: u32) -> Option<Self> {
+        const STEP: u32 = 19;
+        let mut value = self;
+        let mut left = power;
+        while left > 0 {
+            value = value.multiplied(10_u64.pow(left.min(STEP)))?;
+            left = left.saturating_sub(STEP);
+        }
+        Some(value)
+    }
+
+    /// The nearest `f64`, or close to it.
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "an estimate, that exact comparisons correct"
+    )]
+    fn to_f64(self) -> f64 {
+        const LIMB: f64 = 18_446_744_073_709_551_616.0;
+        self.0
+            .iter()
+            .rev()
+            .fold(0.0, |value, &limb| value.mul_add(LIMB, limb as f64))
+    }
+}
+
+#[cfg(feature = "lint")]
+impl Ord for Big {
+    fn cmp(&self, other: &Self) -> core::cmp::Ordering {
+        self.0.iter().rev().cmp(other.0.iter().rev())
+    }
+}
+
+#[cfg(feature = "lint")]
+impl PartialOrd for Big {
+    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Decimal, Wide, round_binary, round_f64, round_shortest, sum_of_squares};
@@ -1147,6 +1442,149 @@ mod tests {
             let x: f64 = text.parse().unwrap();
             for y in [x, f64::from_bits(x.to_bits() + 1), f64::from_bits(x.to_bits() - 1)] {
                 agrees(y, digits)?;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[cfg(feature = "lint")]
+mod exact_tests {
+    use super::{Big, Decimal, RootDifference, radius_mismatch, sum_of_squares};
+    use core::cmp::Ordering;
+    use proptest::prelude::*;
+
+    fn d(text: &str) -> Decimal {
+        text.parse().unwrap()
+    }
+
+    /// `|√a − √b|` for the squares of `a` and `b` from 0.
+    fn roots(a: &str, b: &str) -> RootDifference {
+        let square = |x: &str| sum_of_squares([(d("0"), d(x))].into_iter()).unwrap();
+        // √(a²) = |a|: a stand-in for any sum of squares.
+        RootDifference::new(&square(a), &square(b)).unwrap()
+    }
+
+    #[test]
+    fn big_arithmetic() {
+        let two64 = Big::from_u128(1 << 64);
+        let mut top = Big::from_u128(1);
+        for _ in 0..11 {
+            top = top.mul(two64).unwrap();
+        }
+        // 2^704 × 2^64 is past 768 bits; 2^704 × (2^64 − 1) is not.
+        assert!(top.mul(two64).is_none());
+        assert!(top.multiplied(u64::MAX).is_some());
+        let max = top
+            .multiplied(u64::MAX)
+            .unwrap()
+            .add(top.sub(Big::from_u128(1)).unwrap());
+        assert!(max.and_then(|max| max.add(Big::from_u128(1))).is_none());
+        assert!(Big::from_u128(3).sub(Big::from_u128(4)).is_none());
+        assert_eq!(
+            Big::from_u128(3).sub(Big::from_u128(3)),
+            Some(Big::from_u128(0))
+        );
+        assert!(Big::from_u128(u128::MAX).scaled(38).is_some());
+        assert!(top < top.add(Big::from_u128(1)).unwrap());
+        assert!(Big::from_u128(10).scaled(229).is_some());
+        assert!(Big::from_u128(10).scaled(231).is_none());
+    }
+
+    #[test]
+    fn root_differences_compare_exactly() {
+        // 3 − 2 = 1 exactly, at scales 0 and 18.
+        assert_eq!(roots("3", "2").compare(1, 0), Some(Ordering::Equal));
+        assert_eq!(
+            roots("3", "2").compare(1_000_000_000_000_000_000, 18),
+            Some(Ordering::Equal)
+        );
+        assert_eq!(roots("2", "3").compare(999, 3), Some(Ordering::Greater));
+        assert_eq!(roots("2", "3").compare(1001, 3), Some(Ordering::Less));
+        // 0.000000000000000001 apart at a scale of 18.
+        let tiny = roots("0.100000000000000001", "0.1");
+        assert_eq!(tiny.compare(1, 18), Some(Ordering::Equal));
+        assert_eq!(tiny.compare(0, 0), Some(Ordering::Greater));
+        assert_eq!(roots("5", "5").compare(0, 0), Some(Ordering::Equal));
+    }
+
+    #[test]
+    fn irrational_radii() {
+        let p = |x: &str, y: &str| (d(x), d(y));
+        // √2 − 1 = 0.41421356237…
+        let mismatch =
+            |tolerance| radius_mismatch(p("1", "1"), p("1", "0"), p("0", "0"), d(tolerance));
+        assert_eq!(mismatch("0.41421356"), Some(4142));
+        assert_eq!(mismatch("0.41421357"), None);
+        // √(2·10^24) − 10^12 = 414213562373.0950488…
+        let far = radius_mismatch(
+            p("1000000000000", "1000000000000"),
+            p("1000000000000", "0"),
+            p("0", "0"),
+            d("0.001"),
+        );
+        assert_eq!(far, Some(4_142_135_623_730_950));
+        // The largest radii: (10^18 − 1)√2 − (10^18 − 1).
+        let huge = radius_mismatch(
+            p("999999999999999999", "999999999999999999"),
+            p("999999999999999999", "0"),
+            p("0", "0"),
+            d("0"),
+        );
+        assert_eq!(huge, Some(4_142_135_623_730_950_483_875));
+    }
+
+    /// `|√x − √y| × 10^4` for small integer squares at scale `s`, from integer
+    /// roots with 6 more digits: `None` within 10^−5 of a rounding boundary.
+    fn reference(x: u128, y: u128, s: u32) -> Option<u128> {
+        let shift = 10_u128.pow(2 * (10 - s));
+        let (rx, ry) = ((x * shift).isqrt(), (y * shift).isqrt());
+        let difference = rx.abs_diff(ry);
+        let (units, rest) = (difference / 1_000_000, difference % 1_000_000);
+        if rest.abs_diff(500_000) <= 10 {
+            return None;
+        }
+        Some(units + u128::from(rest > 500_000))
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(20_000))]
+
+        #[test]
+        fn both_widths_compare_alike(
+            a in 0_i64..1_000_000_000,
+            b in 0_i64..1_000_000_000,
+            scale in 0_u8..=9,
+            threshold in 0_u128..1_000_000_000,
+            threshold_scale in 0_u8..=12,
+        ) {
+            let at = |m: i64| Decimal::new(m, scale).unwrap();
+            let zero = Decimal::new(0, 0).unwrap();
+            let square = |m: i64| sum_of_squares([(zero, at(m))].into_iter()).unwrap();
+            let roots = RootDifference::new(&square(a), &square(b)).unwrap();
+            if let Some(small) = roots.compare_small(threshold, threshold_scale) {
+                prop_assert_eq!(Some(small), roots.compare_big(threshold, threshold_scale));
+            }
+        }
+
+        #[test]
+        fn rounding_agrees_with_integer_roots(
+            u0 in -99_999_i64..100_000,
+            v0 in -99_999_i64..100_000,
+            u1 in -99_999_i64..100_000,
+            v1 in -99_999_i64..100_000,
+            scale in 0_u8..=3,
+        ) {
+            let at = |m: i64| Decimal::new(m, scale).unwrap();
+            let zero = Decimal::new(0, 0).unwrap();
+            let found = radius_mismatch((at(u0), at(v0)), (at(u1), at(v1)), (zero, zero), zero);
+            let square = |a: i64, b: i64| u128::from((a * a + b * b).unsigned_abs());
+            if let Some(expected) = reference(square(u0, v0), square(u1, v1), u32::from(scale)) {
+                if square(u0, v0) == square(u1, v1) {
+                    prop_assert_eq!(found, None);
+                } else {
+                    prop_assert_eq!(found, Some(expected));
+                }
             }
         }
     }

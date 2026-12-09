@@ -46,6 +46,7 @@ use core::fmt::{self, Write as _};
 use crate::dialect::{Dialect, ToolChange, WordRole};
 use crate::lex::{DiagnosticCode, LineKind, TokenKind, Value};
 use crate::modal::{Distance, Effect, Motion, Spindle};
+use crate::path::{CentreWords, centre_from_words, radius_mismatch, radius_reaches};
 use crate::program::{Line, Program};
 use crate::state::{State, states};
 
@@ -566,6 +567,7 @@ impl Lint {
             .with_rule(ToolNotChanged::default())
             .with_rule(MissingProgramEnd::default())
             .with_rule(MissingDelimiter::default())
+            .with_rule(ArcProblems::default())
             .with_rule(CycleWithoutCancel::default())
     }
 
@@ -1545,6 +1547,115 @@ impl Rule for MissingDelimiter {
 
     fn done(&self) -> bool {
         self.found
+    }
+}
+
+/// An arc line whose centre words or radius a control would refuse (N-5.1):
+/// at most one error per line, the first that applies of `arc-r-and-ijk`,
+/// `arc-no-center`, `arc-r-full-circle`, `arc-r-too-small` and
+/// `arc-radius-mismatch`.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::lint::{ArcProblems, Lint};
+/// use nclex::program::Program;
+///
+/// let program = Program::new("G0 X0 Y0\nG2 X10 Y0 I5.1\n", Dialect::fanuc_mill())?;
+/// let summary = Lint::empty().with_rule(ArcProblems::default()).run(&program);
+/// let diagnostic = &summary.diagnostics()[0];
+/// assert_eq!(diagnostic.code(), "arc-radius-mismatch");
+/// assert_eq!(diagnostic.message(), "start and end radii differ by 0.2000");
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct ArcProblems {}
+
+impl Rule for ArcProblems {
+    fn codes(&self) -> &'static [&'static str] {
+        &[
+            "arc-r-and-ijk",
+            "arc-no-center",
+            "arc-r-full-circle",
+            "arc-r-too-small",
+            "arc-radius-mismatch",
+        ]
+    }
+
+    fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, state: &State) {
+        let arc = matches!(
+            state.motion(),
+            Some(Motion::ArcClockwise | Motion::ArcCounterClockwise)
+        );
+        if !arc || line.facts().kind() != LineKind::Motion {
+            return;
+        }
+        let at = Some(line.index());
+        let [u, v, _] = state.plane().axes();
+        let words = CentreWords::of(line);
+        let centre = (words.of_axis(u), words.of_axis(v));
+        let has_centre = centre.0.is_some() || centre.1.is_some();
+        match (&words.radius, has_centre) {
+            (Some(_), true) => {
+                let message = "arc gives both R and I/J/K";
+                return cx.report(at, Severity::Error, "arc-r-and-ijk", message);
+            }
+            (None, false) => {
+                let message = "arc has neither R nor I/J/K";
+                return cx.report(at, Severity::Error, "arc-no-center", message);
+            }
+            _ => {}
+        }
+        let (Some(su), Some(sv), Some(eu), Some(ev)) = (
+            state.start(u),
+            state.start(v),
+            state.position(u),
+            state.position(v),
+        ) else {
+            return;
+        };
+        let (start, end) = ((su, sv), (eu, ev));
+        match words.radius {
+            Some(Value::Number(_)) if start == end => {
+                let message = "R cannot describe a full circle; use I/J/K";
+                cx.report(at, Severity::Error, "arc-r-full-circle", message);
+            }
+            Some(Value::Number(radius)) => {
+                let tolerance = cx.dialect().arc_tolerance();
+                if !radius_reaches(start, end, radius, tolerance) {
+                    let text = line.tokens().next_word(b'R').map_or("", |word| word.text());
+                    cx.report(
+                        at,
+                        Severity::Error,
+                        "arc-r-too-small",
+                        format_args!("chord is longer than 2*{text}"),
+                    );
+                }
+            }
+            Some(_) => {}
+            None => {
+                if !cx.wants("arc-radius-mismatch") {
+                    return;
+                }
+                let dialect = cx.dialect();
+                let Ok(centre) = centre_from_words(centre, start, dialect) else {
+                    return;
+                };
+                if let Some(units) = radius_mismatch(start, end, centre, dialect.radius_tolerance())
+                {
+                    cx.report(
+                        at,
+                        Severity::Error,
+                        "arc-radius-mismatch",
+                        format_args!(
+                            "start and end radii differ by {}.{:04}",
+                            units / 10_000,
+                            units % 10_000
+                        ),
+                    );
+                }
+            }
+        }
     }
 }
 
