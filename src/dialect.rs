@@ -1270,10 +1270,17 @@ impl AsciiSet {
         set
     }
 
+    /// The bytes of the set in ascending order, as characters; each step
+    /// finds the next byte from the bits, without testing the bytes between.
     fn chars(self) -> impl Iterator<Item = char> {
-        (0..128_u8)
-            .filter(move |&b| self.contains(b))
-            .map(char::from)
+        let mut rest = self.0;
+        core::iter::from_fn(move || {
+            let b = u8::try_from(rest.trailing_zeros())
+                .ok()
+                .filter(|&b| b < 128)?;
+            rest &= rest - 1;
+            Some(char::from(b))
+        })
     }
 }
 

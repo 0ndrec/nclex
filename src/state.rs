@@ -34,7 +34,7 @@ use crate::dialect::{Dialect, Effects, WordRole};
 use crate::lex::{LineKind, Value};
 use crate::modal::{Compensation, Distance, Effect, FeedMode, Motion, Plane, Spindle, Units};
 use crate::number::Decimal;
-use crate::program::{Change, Line, LineTokens, Lines, Program};
+use crate::program::{Change, Line, LineTokens, Lines, Program, SeeTokens};
 
 /// The modal state of one line (M-2.1): the values in effect for the line, and
 /// the position of each axis at its start and end.
@@ -402,12 +402,25 @@ impl State {
     /// it has any. `tests::apply_reference` is the same rules over decoded
     /// tokens, and a property test keeps the two equal.
     fn apply(&mut self, line: Line<'_>, words: &Words<'_>) {
+        self.apply_seeing(line, words, &mut ());
+    }
+
+    /// [`apply`](Self::apply), showing `see` every token of the line and
+    /// whether the lexer found a problem in it, from the pass that finds the
+    /// line's kind; gives that kind.
+    #[inline]
+    fn apply_seeing<'p>(
+        &mut self,
+        line: Line<'p>,
+        words: &Words<'_>,
+        see: &mut impl SeeTokens<'p>,
+    ) -> LineKind {
         self.axes.moved = 0;
         self.moves = false;
         let tokens = line.tokens();
-        let kind = tokens.clone().kind(words.dialect);
+        let kind = tokens.clone().kind_seeing(words.dialect, see);
         if matches!(kind, LineKind::Blank | LineKind::Comment | LineKind::Header) {
-            return;
+            return kind;
         }
         let mut reference_return = false;
         let mut has_axis_word = false;
@@ -443,6 +456,7 @@ impl State {
             self.move_axes(tokens, words, reference_return);
         }
         self.moves = kind == LineKind::Motion && self.motion.is_some();
+        kind
     }
 
     /// Applies the effect of a G or M code.
@@ -790,6 +804,19 @@ impl<'p> States<'p> {
         let line = self.lines.next()?;
         self.state.apply(line, &self.words);
         Some(line)
+    }
+
+    /// [`advance`](Self::advance), showing `see` every token of the line and
+    /// whether the lexer found a problem in it; gives the line and its kind.
+    #[cfg(feature = "lint")]
+    #[inline]
+    pub(crate) fn advance_seeing(
+        &mut self,
+        see: &mut impl SeeTokens<'p>,
+    ) -> Option<(Line<'p>, LineKind)> {
+        let line = self.lines.next()?;
+        let kind = self.state.apply_seeing(line, &self.words, see);
+        Some((line, kind))
     }
 
     /// The state of the line [`advance`](Self::advance) last returned; before

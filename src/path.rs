@@ -551,7 +551,7 @@ fn arc(
 #[derive(Default)]
 pub(crate) struct CentreWords<'a> {
     pub(crate) radius: Option<Value<'a>>,
-    centre: [Option<Value<'a>>; 3],
+    pub(crate) centre: [Option<Value<'a>>; 3],
 }
 
 impl<'a> CentreWords<'a> {
@@ -706,6 +706,30 @@ fn within_tolerance(
 /// decimal rules out.
 #[cfg(feature = "lint")]
 pub(crate) fn radius_mismatch(
+    start: (Decimal, Decimal),
+    end: (Decimal, Decimal),
+    centre: (Decimal, Decimal),
+    tolerance: Decimal,
+) -> Option<u128> {
+    // Radii that differ by clearly less than the tolerance in floating point
+    // differ by less exactly: the error of each radius is far below the
+    // margin, which grows with the size of the coordinates.
+    let values = [start.0, start.1, end.0, end.1, centre.0, centre.1].map(Decimal::to_f64);
+    let [sx, sy, ex, ey, cx, cy] = values;
+    let size = values
+        .iter()
+        .fold(1.0_f64, |size, value| size.max(value.abs()));
+    let radius = |x: f64, y: f64| libm::sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy));
+    let difference = (radius(sx, sy) - radius(ex, ey)).abs();
+    if difference + 1e-12 * size < tolerance.to_f64() {
+        return None;
+    }
+    exact_radius_mismatch(start, end, centre, tolerance)
+}
+
+/// [`radius_mismatch`] without its floating-point shortcut.
+#[cfg(feature = "lint")]
+fn exact_radius_mismatch(
     start: (Decimal, Decimal),
     end: (Decimal, Decimal),
     centre: (Decimal, Decimal),
@@ -1450,7 +1474,9 @@ mod tests {
 #[cfg(test)]
 #[cfg(feature = "lint")]
 mod exact_tests {
-    use super::{Big, Decimal, RootDifference, radius_mismatch, sum_of_squares};
+    use super::{
+        Big, Decimal, RootDifference, exact_radius_mismatch, radius_mismatch, sum_of_squares,
+    };
     use core::cmp::Ordering;
     use proptest::prelude::*;
 
@@ -1586,6 +1612,33 @@ mod exact_tests {
                     prop_assert_eq!(found, Some(expected));
                 }
             }
+        }
+
+        /// The floating-point shortcut never changes the answer: radii near the
+        /// tolerance, exactly at it (points on the axes) and far from 0.
+        #[test]
+        fn shortcut_agrees_with_exact(
+            points in proptest::array::uniform6(-2_000_i64..2_000),
+            offset in prop_oneof![Just(0_i64), 0_i64..1_000_000_000_000],
+            scale in 0_u8..=4,
+            tolerance in 0_i64..3_000,
+            tolerance_scale in 0_u8..=4,
+            on_axes in any::<bool>(),
+        ) {
+            let [mut su, mut sv, mut eu, mut ev, cu, cv] = points;
+            if on_axes {
+                // Radii |su| and |ev|: their difference is often the tolerance.
+                (sv, eu) = (0, 0);
+                su = su.abs();
+                ev = ev.abs();
+            }
+            let at = |m: i64| Decimal::new(m + offset, scale).unwrap();
+            let (start, end, centre) = ((at(su), at(sv)), (at(eu), at(ev)), (at(cu), at(cv)));
+            let tolerance = Decimal::new(tolerance, tolerance_scale).unwrap();
+            prop_assert_eq!(
+                radius_mismatch(start, end, centre, tolerance),
+                exact_radius_mismatch(start, end, centre, tolerance)
+            );
         }
     }
 }
