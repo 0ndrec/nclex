@@ -2,7 +2,7 @@
 #![cfg(feature = "lint")]
 
 use nclex::dialect::{Code, Dialect};
-use nclex::lint::{Diagnostic, Lint, ModalGroupConflict, Rule, Severity};
+use nclex::lint::{AxisWordsConflict, Diagnostic, Lint, ModalGroupConflict, Rule, Severity};
 use nclex::modal::{Effect, Spindle};
 use nclex::program::Program;
 
@@ -166,12 +166,121 @@ fn n7_1_many_codes_on_a_line() {
 
 #[test]
 fn n7_rules_run_by_default() {
-    let program = Program::new("%\nG0 G1 X1\nM30\n%\n", Dialect::fanuc_mill()).unwrap();
+    let program = Program::new("%\nG0 G1 X1\nG1 G28 X0\nM30\n%\n", Dialect::fanuc_mill()).unwrap();
     let codes: Vec<_> = nclex::lint::lint(&program)
         .diagnostics()
         .iter()
         .map(Diagnostic::code)
         .collect();
     assert!(codes.contains(&"modal-group-conflict"), "{codes:?}");
-    assert_eq!(Lint::new().codes().last(), Some("modal-group-conflict"));
+    assert!(codes.contains(&"axis-words-conflict"), "{codes:?}");
+    assert_eq!(Lint::new().codes().last(), Some("axis-words-conflict"));
+}
+
+// --------------------------------------------------------------------- N-7.2
+
+/// The messages of `AxisWordsConflict` on `source` under `fanuc-mill`.
+fn axis_conflicts(source: &str) -> Vec<String> {
+    run_in(AxisWordsConflict::default(), Dialect::fanuc_mill(), source)
+        .into_iter()
+        .map(|(.., message)| message)
+        .collect()
+}
+
+#[test]
+fn n7_2_a_motion_and_a_reference_return() {
+    assert_eq!(
+        run_in(
+            AxisWordsConflict::default(),
+            Dialect::fanuc_mill(),
+            "G90\nG1 G28 X0\n"
+        ),
+        vec![(
+            Some(1),
+            Severity::Warning,
+            "axis-words-conflict".to_owned(),
+            "G1 and G28 both take the axis words".to_owned(),
+        )]
+    );
+    // In the order of the line, with the words' own texts.
+    assert_eq!(
+        axis_conflicts("G91 G30 g01 Z0"),
+        ["G30 and g01 both take the axis words"]
+    );
+    assert_eq!(
+        axis_conflicts("G81 G28 Z0 R1"),
+        ["G81 and G28 both take the axis words"]
+    );
+    assert_eq!(
+        axis_conflicts("G2 G28 X0 I1"),
+        ["G2 and G28 both take the axis words"]
+    );
+}
+
+#[test]
+fn n7_2_one_per_line() {
+    assert_eq!(
+        axis_conflicts("G1 G28 G0 G30 X0 Y0"),
+        ["G1 and G28 both take the axis words"]
+    );
+    // The first word that pairs with an earlier one names the pair.
+    assert_eq!(
+        axis_conflicts("G28 G30 G1 X0"),
+        ["G28 and G1 both take the axis words"]
+    );
+}
+
+#[test]
+fn n7_2_no_conflict() {
+    for source in [
+        // Without an axis word.
+        "G1 G28",
+        "G1 G28 F100",
+        // One of the two kinds only.
+        "G91 G28 Z0",
+        "G28 G30 Z0",
+        "G0 G1 X1",
+        "G90 G0 G54 X1 Y1",
+        // A rapid beside a reference return, as posts write it: the return
+        // is at rapid either way.
+        "G91 G0 G28 Z0",
+        "G28 G91 G0 Z0",
+        "G0 G28 X0 Y0",
+        // `cancel-cycle` is no motion here.
+        "G80 G28 Z0",
+        // Words without effects, without a whole number, or not `G`.
+        "G1.5 G28 Z0",
+        "G#1 G28 Z0",
+        "G28 M1 Z0",
+        // A comment is no word.
+        "G28 (G0) Z0",
+    ] {
+        assert_eq!(axis_conflicts(source), Vec::<String>::new(), "{source:?}");
+    }
+}
+
+#[test]
+fn n7_2_the_dialects_axes_and_effects() {
+    // `A` is an axis of `fanuc-mill`, `U` is not.
+    assert_eq!(
+        axis_conflicts("G1 G28 A0"),
+        ["G1 and G28 both take the axis words"]
+    );
+    assert_eq!(axis_conflicts("G1 G28 U0"), Vec::<String>::new());
+    // A code the dialect gives no effects takes nothing.
+    let dialect = Dialect::fanuc_mill()
+        .without_code('G', "28".parse().unwrap())
+        .unwrap();
+    assert_eq!(
+        run_in(AxisWordsConflict::default(), dialect, "G1 G28 X0\n"),
+        Found::new()
+    );
+}
+
+#[test]
+fn n7_2_many_codes_on_a_line() {
+    assert_eq!(
+        axis_conflicts("G17 G21 G40 G49 G80 G90 G94 G98 G54 G1 G28 Z0"),
+        ["G1 and G28 both take the axis words"]
+    );
 }
