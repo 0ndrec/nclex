@@ -23,7 +23,8 @@ use nclex::dialect::Dialect;
 use nclex::lint::{
     ArcProblems, CompWithoutOffset, CuttingWithoutSpindle, CycleWithoutCancel, DuplicateAddress,
     FeedMissing, IncrementalNotRestored, LengthCompWithoutOffset, Lint, MissingDelimiter,
-    MissingProgramEnd, ParseIssues, Rule, SpeedWithoutSpindle, ToolNotChanged, UnknownCode,
+    MissingProgramEnd, ModalGroupConflict, ParseIssues, Rule, SpeedWithoutSpindle, ToolNotChanged,
+    UnknownCode,
 };
 use nclex::program::Program;
 use nclex::state::states;
@@ -220,6 +221,7 @@ fn budgets() -> Vec<Budget> {
         MissingDelimiter: 0.3,
         ArcProblems: 0.6,
         CycleWithoutCancel: 0.3,
+        ModalGroupConflict: 0.3,
     ]
 }
 
