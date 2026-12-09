@@ -86,17 +86,6 @@ Steps in order, each a pull request that lands its tests before its code:
       their CI check, revision 1 as 0.3 plus nctab's dictionaries (D-5); the
       nctab adapter, with the differential test moved onto it (D-6); the
       `convert_dialect` example (D-8)
-- [ ] Sources for the built-in data: `generic-iso` from GOST 20999-83 and
-      NIST RS274NGC (checked against ISO 6983-1:2009 once available), the
-      others from their manufacturers' manuals, including the distance codes
-      of Fanuc lathes; codes with source `nctab` reach zero before 0.4.0
-      ([research](research/code-dictionaries.md))
-- [ ] Lathe G code systems A, B and C as dialect data: in system A, `G90` is
-      a turning cycle rather than absolute mode and incremental moves use the
-      addresses `U` and `W`; systems B and C keep `G90`/`G91` and differ in
-      other codes. A dialect says which system it follows, and `fanuc-turn`
-      takes system A in a new revision, which settles the difference that
-      revision 1 keeps from 0.3 ([D-5.1](spec/dialect.md))
 - [x] `Rule` trait; rules see the program once, in order, and may stop early;
       order, selection and summary (N-2); the rules of lines and blocks (N-3)
 - [x] The modal rules (N-4)
@@ -105,34 +94,24 @@ Steps in order, each a pull request that lands its tests before its code:
       against nctab's check on the corpus and generated programs; a fuzz
       target; a benchmark that holds lint to 2.5 times the walk (N-2.7)
 - [x] Two G codes of one modal group in a block (N-7.1)
-- [ ] Block rules beyond nctab's: two G codes that both take axis words,
-      words a code does not accept (an `R` without an arc or a cycle), an arc
-      without a plane axis
+- [ ] Block rules beyond nctab's, from data the dialects already carry: two
+      `G` codes of a line that both take axis words (motion and reference
+      return, `G0 G28 X0`), and an arc on a line with neither axis of its plane
 - [ ] A number without a decimal point where the control reads it in its
       least input increment (`X10` is 0.010 mm on a Fanuc control unless
       decimal-point programming is on): a warning on the words of the
       addresses a dialect names for it (axes, arc centres, feed), off in a
       dialect that names none; the lexer already keeps whether a point was
       written ([L-5.1](spec/lexical.md))
-- [ ] Block limits from dialect data: more M codes in a block than the
-      control accepts (one on many controls), and a work offset (`G54`–`G59`)
-      in the same block as a move, whose order of application differs
-      between controls
-- [ ] Arc rules: an `I J K` arc whose radius at the end differs from the
-      radius at the start by more than an absolute and a relative tolerance (a
-      spiral the control may refuse), a zero-radius arc, an `R` arc beyond the
-      arc tolerance; today path lengths take the start radius and say nothing
+- [ ] More `M` codes in a block than the dialect allows (one on many
+      controls), from dialect data; no limit in a dialect that gives none
+- [ ] A zero-radius arc (`I J K` all zero, start and end equal), the one arc
+      that N-5 lets through; `R` arcs beyond the arc tolerance and spirals are
+      already judged (N-5.1, steps 6 and 8)
 
-Geometry that path lengths get wrong today:
-
-- [ ] Arcs of several turns: `G2`/`G3` with a turn count (`P` on LinuxCNC)
-      add that many full circles. The address is dialect data, off in the
-      built-in dialects so that they keep agreeing with nctab; without it a
-      helix for thread milling is measured as one turn
-
-Units, which rules and path lengths both need. A program's units stay its own
-(`G20`/`G21`, already in the state); a dialect does not fix them, it only says
-what the control assumes before them:
+Units, which rules need. A program's units stay its own (`G20`/`G21`, already
+in the state); a dialect does not fix them, it only says what the control
+assumes before them:
 
 - [ ] `default_units` in dialects (`"mm"` or `"inch"`): the units of the lines
       before the first `G20`/`G21`, unknown today
@@ -141,9 +120,45 @@ what the control assumes before them:
       program units, so 0.002 is coarser in an inch program. LinuxCNC, for
       comparison, accepts 0.00005 in or 0.00127 mm for `R` and about 0.028 mm
       (configurable) for the radius difference of `I J K` arcs
-- [ ] Path totals in units the caller chooses, so a program that switches
-      between `G20` and `G21` adds up correctly; rotary axes stay out of lengths
 - [ ] 0.4.0 published on crates.io by the release workflow
+
+Not in 0.4.0. Nothing of it is stubbed: format 2 refuses keys it does not know
+and lint takes any set of rules, so each item comes later without a breaking
+change, while a key or a rule that is there but does nothing would make lint
+less predictable.
+
+- Sources for the built-in data, and lathe G code systems: to
+  [dialect data after 0.4.0](#dialect-data--after-040-in-any-release). All 359
+  codes have source `nctab` today; their sources are paid standards or
+  manuals that are not public, which should not hold back the release
+- Words a code does not accept (an `R` without an arc or a cycle): to the same
+  section; it needs a table of the words of each code, with a source
+- A work offset (`G54`–`G59`) in a block with a move: to the
+  [machine model](#machine-model-sim--after-m4-before-10), with work offsets
+- Arcs of several turns (`P` on LinuxCNC) and path totals in units the caller
+  chooses: to the machine model, with move geometry
+- A tolerance relative to the radius for `I J K` arcs: dropped; N-5.1 judges
+  the radius difference with the dialect's tolerance, and a tolerance per unit
+  system covers the scale of a program
+
+## Dialect data — after 0.4.0, in any release
+
+New data revisions and new keys of format 2: a program linted under an older
+revision keeps its results (D-5.1), so none of this needs a breaking release.
+
+- [ ] Sources for the built-in data: `generic-iso` from GOST 20999-83 and
+      NIST RS274NGC (checked against ISO 6983-1:2009 once available), the
+      others from their manufacturers' manuals, including the distance codes
+      of Fanuc lathes; codes with source `nctab` reach zero before 1.0
+      ([research](research/code-dictionaries.md))
+- [ ] Lathe G code systems A, B and C as dialect data: in system A, `G90` is
+      a turning cycle rather than absolute mode and incremental moves use the
+      addresses `U` and `W`; systems B and C keep `G90`/`G91` and differ in
+      other codes. A dialect says which system it follows, and `fanuc-turn`
+      takes system A in a new revision, which settles the difference that
+      revision 1 keeps from 0.3 ([D-5.1](spec/dialect.md))
+- [ ] The words each code accepts, with a source, and a lint rule for words a
+      code does not accept (an `R` without an arc or a cycle)
 
 ## Machine model (`sim`) — after M4, before 1.0
 
@@ -156,10 +171,17 @@ behaviour, written again from nclex's own specification and tests.
       *cycle*
 - [ ] Work offsets: `G54`–`G59.3`, `G92` and `G53`, so that a move between two
       coordinate systems is measured in machine coordinates; today positions
-      are program coordinates
+      are program coordinates; with them, a lint warning for a work offset in
+      a block with a move, whose order of application differs between controls
 - [ ] Move geometry for viewers: each segment with its start, end, centre,
       plane and turns, not only its length, so that nctab and other tools can
       draw the path from one walk
+- [ ] Arcs of several turns: `G2`/`G3` with a turn count (`P` on LinuxCNC)
+      add that many full circles. The address is dialect data, off in the
+      built-in dialects so that they keep agreeing with nctab; without it a
+      helix for thread milling is measured as one turn
+- [ ] Path totals in units the caller chooses, so a program that switches
+      between `G20` and `G21` adds up correctly; rotary axes stay out of lengths
 - [ ] Program index in `query` (no `sim` needed): the line where each program
       number (`O…`, or `:` where the dialect allows it) starts, found in one
       pass, so that a caller finds the target of `M98 P…` or `G65 P…` without
