@@ -1,5 +1,6 @@
-"""Write the reference tokens, line facts, decodings, query results and modal
-states that tests/differential.rs compares nclex with.
+"""Write the reference tokens, line facts, decodings, query results, modal
+states, path lengths and lint diagnostics that tests/differential.rs compares
+nclex with.
 
 Run with the nctab version pinned in .github/workflows/ci.yml:
 
@@ -405,6 +406,63 @@ def path_records() -> list:
     return records
 
 
+LINTS_OUTPUT = ROOT / "tests" / "differential" / "lints.jsonl"
+LINT_PROGRAMS_PER_DIALECT = 120
+
+# Lines that the whole-program and modal rules of lint look at.
+LINT_LINES = ["%", "M30", "M02", "/M30", "T1", "T2 M6", "M06", "S1000", "M3 S800", "M5", "F150"]
+
+
+def lint_program(rng: random.Random) -> str:
+    """Modal words, arcs and lexical pieces, with or without delimiters and an
+    end. Inputs stay inside the documented deviations of lint (section 6 of
+    its specification): numbers of at most 18 digits, no `R` with an
+    expression, ASCII only."""
+    lines = []
+    for _ in range(rng.randint(1, 14)):
+        roll = rng.random()
+        if roll < 0.3:
+            words = [rng.choice(STATE_WORDS) for _ in range(rng.randint(1, 5))]
+            lines.append(" ".join(words))
+        elif roll < 0.6:
+            lines.append(path_line(rng).replace("R#2", "R2"))
+        elif roll < 0.8:
+            lines.append(rng.choice(LINT_LINES))
+        else:
+            lines.append("".join(rng.choice(PIECES) for _ in range(rng.randint(0, 10))))
+    if rng.random() < 0.5:
+        lines = ["%"] + lines + ["M30", "%"]
+    ending = rng.choice(["\n", "\r\n"])
+    return ending.join(lines) + rng.choice(["", ending])
+
+
+def lint_record(dialect: str, text: str) -> dict:
+    from nctab.check.model import CheckReport
+    from nctab.check.rules import check_program
+    from nctab.core.parse import parse_text
+
+    profile = load_profile(dialect)
+    found = check_program(parse_text(text, profile), profile)
+    # N-2.3: line, rank of severity, code; a stable sort keeps the rule order.
+    report = CheckReport.build(found, profile=dialect, lines=0)
+    return {
+        "dialect": dialect,
+        "text": text,
+        "diagnostics": [d.model_dump(mode="json") for d in report.diagnostics],
+    }
+
+
+def lint_records() -> list:
+    rng = random.Random(SEED)
+    records = []
+    for path in sorted((ROOT / "corpus").glob("*.nc")):
+        records.append(lint_record("fanuc-mill", path.read_bytes().decode("utf-8")))
+    for dialect in ("fanuc-mill", "haas-mill", "siemens-iso", "fanuc-turn", "generic-iso"):
+        for _ in range(LINT_PROGRAMS_PER_DIALECT):
+            records.append(lint_record(dialect, lint_program(rng)))
+    return records
+
+
 def jsonl(records: list) -> bytes:
     return "".join(
         json.dumps(r, ensure_ascii=True, separators=(",", ":")) + "\n" for r in records
@@ -416,6 +474,7 @@ def main() -> None:
     QUERIES_OUTPUT.write_bytes(jsonl(query_records()))
     STATES_OUTPUT.write_bytes(jsonl(state_records()))
     PATHS_OUTPUT.write_bytes(jsonl(path_records()))
+    LINTS_OUTPUT.write_bytes(jsonl(lint_records()))
     records = []
     for path in sorted((ROOT / "corpus").glob("*.nc")):
         records.append(record("fanuc-mill", path.read_bytes().decode("utf-8")))
