@@ -43,7 +43,7 @@ use alloc::string::{String, ToString as _};
 use alloc::vec::Vec;
 use core::fmt::{self, Write as _};
 
-use crate::dialect::{Dialect, ToolChange, WordRole};
+use crate::dialect::{Dialect, Effects, GROUP_NAMES, GROUPS, ToolChange, WordRole, group};
 use crate::lex::{DiagnosticCode, LineKind, TokenKind, Value};
 use crate::modal::{Distance, Effect, Motion, Spindle};
 use crate::number::Decimal;
@@ -648,6 +648,7 @@ impl Lint {
             .with_rule(MissingDelimiter::default())
             .with_rule(ArcProblems::default())
             .with_rule(CycleWithoutCancel::default())
+            .with_rule(ModalGroupConflict::default())
     }
 
     /// No rule at all, to run only the rules given with
@@ -720,7 +721,7 @@ impl Lint {
     ///
     /// let codes: Vec<_> = Lint::new().codes().collect();
     /// assert_eq!(codes.first(), Some(&"unclosed-comment"));
-    /// assert_eq!(codes.last(), Some(&"cycle-without-cancel"));
+    /// assert_eq!(codes.last(), Some(&"modal-group-conflict"));
     /// ```
     pub fn codes(&self) -> impl Iterator<Item = &'static str> + '_ {
         self.rules
@@ -1308,6 +1309,13 @@ impl LineWords<'_> {
         letter(address)
             .and_then(|index| self.counts.get(index))
             .is_some_and(|&count| count > 0)
+    }
+
+    /// Whether the line has two words or more with `address`.
+    fn has_several(&self, address: char) -> bool {
+        letter(address)
+            .and_then(|index| self.counts.get(index))
+            .is_some_and(|&count| count > 1)
     }
 
     /// Whether some address that `counted` keeps has two words or more.
@@ -1950,6 +1958,135 @@ impl Rule for CycleWithoutCancel {
 
     fn done(&self) -> bool {
         true
+    }
+}
+
+/// Two `G` words of a line whose codes have two different effects of one
+/// modal group (N-7.1): a warning `modal-group-conflict` per group, naming its
+/// first two such words. `cancel-cycle` conflicts with nothing.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::lint::{Lint, ModalGroupConflict};
+/// use nclex::program::Program;
+///
+/// let program = Program::new("G0 G1 X1\nG80 G0 Z50\n", Dialect::fanuc_mill())?;
+/// let summary = Lint::empty().with_rule(ModalGroupConflict::default()).run(&program);
+/// let diagnostic = &summary.diagnostics()[0];
+/// assert_eq!(diagnostic.message(), "G0 and G1 are both in modal group motion");
+/// assert_eq!(summary.diagnostics().len(), 1);
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct ModalGroupConflict {
+    /// The effects of the `G` codes 0 to 127, as the dialect gives them, once
+    /// asked. A lint runs under one dialect, so they hold for the whole run.
+    effects: [Option<Effects>; 128],
+}
+
+impl Default for ModalGroupConflict {
+    fn default() -> Self {
+        Self {
+            effects: [None; 128],
+        }
+    }
+}
+
+impl ModalGroupConflict {
+    /// The effects of `G` `code` under `dialect`.
+    fn effects(&mut self, dialect: &Dialect, code: u16) -> Effects {
+        match self.effects.get_mut(usize::from(code)) {
+            Some(Some(effects)) => *effects,
+            Some(slot) => *slot.insert(dialect.effects('G', code)),
+            None => dialect.effects('G', code),
+        }
+    }
+
+    /// Whether some two of `codes` have different effects of one group, by
+    /// the line's summary; `None` when it keeps too few of them to tell.
+    fn conflicts(&mut self, dialect: &Dialect, words: &LineWords<'_>) -> Option<bool> {
+        let mut seen: [Option<Effect>; GROUPS] = [None; GROUPS];
+        for &(address, _, whole) in words.codes()? {
+            let Some(code) = whole
+                .filter(|_| address == b'G')
+                .and_then(|w| u16::try_from(w).ok())
+            else {
+                continue;
+            };
+            for effect in self.effects(dialect, code) {
+                if effect == Effect::CancelCycle {
+                    continue;
+                }
+                match seen.get_mut(group(effect)) {
+                    Some(Some(earlier)) if *earlier != effect => return Some(true),
+                    Some(slot) => *slot = Some(effect),
+                    None => {}
+                }
+            }
+        }
+        Some(false)
+    }
+}
+
+impl Rule for ModalGroupConflict {
+    fn codes(&self) -> &'static [&'static str] {
+        &["modal-group-conflict"]
+    }
+
+    fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {
+        if !cx.words().has_several('G') {
+            return;
+        }
+        let dialect = cx.dialect();
+        // Most lines are settled by their summary; the words are read again
+        // only to name a conflict.
+        if self.conflicts(dialect, cx.words()) == Some(false) {
+            return;
+        }
+        // Per group: the first word with an effect in it, and that effect.
+        let mut first: [Option<(&str, Effect)>; GROUPS] = [None; GROUPS];
+        let mut reported = [false; GROUPS];
+        let mut words = line.tokens();
+        while let Some(word) = words.next_word(b'G') {
+            let TokenKind::Word {
+                value: Value::Number(code),
+                ..
+            } = word.kind()
+            else {
+                continue;
+            };
+            let Some(code) = code.to_i64().and_then(|code| u16::try_from(code).ok()) else {
+                continue;
+            };
+            for effect in self.effects(dialect, code) {
+                if effect == Effect::CancelCycle {
+                    continue;
+                }
+                let index = group(effect);
+                let (Some(slot), Some(done)) = (first.get_mut(index), reported.get_mut(index))
+                else {
+                    continue;
+                };
+                match *slot {
+                    None => *slot = Some((word.text(), effect)),
+                    Some((earlier, seen)) if seen != effect && !*done => {
+                        *done = true;
+                        let name = GROUP_NAMES.get(index).copied().unwrap_or_default();
+                        cx.report(
+                            Some(line.index()),
+                            Severity::Warning,
+                            "modal-group-conflict",
+                            format_args!(
+                                "{earlier} and {} are both in modal group {name}",
+                                word.text()
+                            ),
+                        );
+                    }
+                    Some(_) => {}
+                }
+            }
+        }
     }
 }
 

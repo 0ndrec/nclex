@@ -2,7 +2,7 @@
 #![cfg(feature = "lint")]
 
 use nclex::dialect::{Code, Dialect};
-use nclex::lint::{Lint, ModalGroupConflict, Rule, Severity};
+use nclex::lint::{Diagnostic, Lint, ModalGroupConflict, Rule, Severity};
 use nclex::modal::{Effect, Spindle};
 use nclex::program::Program;
 
@@ -150,7 +150,10 @@ fn n7_1_the_dialects_effects() {
     let dialect = Dialect::fanuc_mill()
         .without_code('G', "1".parse().unwrap())
         .unwrap();
-    assert!(run_in(ModalGroupConflict::default(), dialect, "G0 G1 X1\n").is_empty());
+    assert_eq!(
+        run_in(ModalGroupConflict::default(), dialect, "G0 G1 X1\n"),
+        Found::new()
+    );
 }
 
 #[test]
@@ -167,7 +170,7 @@ fn n7_rules_run_by_default() {
     let codes: Vec<_> = nclex::lint::lint(&program)
         .diagnostics()
         .iter()
-        .map(|d| d.code())
+        .map(Diagnostic::code)
         .collect();
     assert!(codes.contains(&"modal-group-conflict"), "{codes:?}");
     assert_eq!(Lint::new().codes().last(), Some("modal-group-conflict"));

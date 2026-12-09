@@ -114,12 +114,13 @@ fn bare() -> String {
 
 /// Lines dense in words: several `G` and `M` codes on every line, offsets,
 /// expressions and comments; one line in twenty has something lint reports
-/// (a repeated address, an unknown code, a character the lexer rejects).
+/// (a repeated address, an unknown code, a character the lexer rejects, two
+/// motion codes); the codes otherwise never conflict.
 fn dense() -> String {
     const CODES: [&str; 10] = [
-        "G0", "G1", "G17", "G40", "G43 H1", "G90", "G94", "M3", "M8", "M9",
+        "G0", "G21", "G17", "G40", "G43 H1", "G90", "G94", "M3", "M8", "M9",
     ];
-    const PROBLEMS: [&str; 3] = ["X1", "G77", "@"];
+    const PROBLEMS: [&str; 4] = ["X1", "G77", "@", "G1"];
     let mut text = String::from("%\nO2000\nT1 M6\n");
     let mut sequence = Sequence(42);
     for n in 0..LINES {
@@ -133,7 +134,7 @@ fn dense() -> String {
         text.push_str(" Z#1 F200 (NOTE)");
         if n % 20 == 0 {
             text.push(' ');
-            text.push_str(PROBLEMS[usize::try_from(sequence.below(3)).unwrap()]);
+            text.push_str(PROBLEMS[usize::try_from(sequence.below(4)).unwrap()]);
         }
         text.push('\n');
     }
@@ -221,7 +222,8 @@ fn budgets() -> Vec<Budget> {
         MissingDelimiter: 0.3,
         ArcProblems: 0.6,
         CycleWithoutCancel: 0.3,
-        ModalGroupConflict: 0.3,
+        // Its work grows with the G codes of a line.
+        ModalGroupConflict: 0.5,
     ]
 }
 
