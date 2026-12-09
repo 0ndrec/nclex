@@ -72,6 +72,11 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 - With the `serde` feature, `Diagnostic::in_program` pairs a lint diagnostic
   with its program; the pair (`InProgram`) serialises to nctab's fields
   `line`, `severity`, `code`, `message`, `block` and `text` (N-2.6).
+- Lint in the differential test: nctab's check on the corpus and 600 generated
+  programs under five profiles, every diagnostic with its serialised fields,
+  in order; the only differences are those of C-4 and N-6.9. Fuzz target
+  `lint`: lint never panics, sorts and counts as specified, and choosing codes
+  reports exactly those; run in CI with the other targets.
 
 ### Changed
 
