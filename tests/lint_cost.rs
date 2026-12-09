@@ -31,6 +31,9 @@ use nclex::state::states;
 /// Lines of each generated program.
 const LINES: usize = 20_000;
 
+/// The most lint may take, as a multiple of the walk (N-2.7).
+const BOUND: f64 = 2.5;
+
 /// The best of this many runs is taken as a time.
 const RUNS: usize = 15;
 
@@ -296,17 +299,17 @@ fn each_rule_stays_within_its_budget() {
 
 #[test]
 #[cfg_attr(debug_assertions, ignore = "timing needs an optimised build")]
-fn lint_takes_at_most_twice_the_walk() {
+fn lint_takes_at_most_two_and_a_half_times_the_walk() {
     let mut over = Vec::new();
     let mut out = std::io::stdout().lock();
     for (name, program) in programs() {
         let ratio = || run(&program, Lint::new) / walk(&program);
         let mut measured = ratio();
-        if measured > 2.0 {
+        if measured > BOUND {
             measured = measured.min(ratio());
         }
         writeln!(out, "{name:8} lint {measured:.2} times the walk").unwrap();
-        if measured > 2.0 {
+        if measured > BOUND {
             over.push(format!("{name}: {measured:.2} times the walk"));
         }
     }

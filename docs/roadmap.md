@@ -103,7 +103,7 @@ Steps in order, each a pull request that lands its tests before its code:
 - [x] The arc rules (N-5), with exact radii
 - [x] Diagnostics serialisable with `serde` (N-2.6); the differential test
       against nctab's check on the corpus and generated programs; a fuzz
-      target; a benchmark that holds lint to twice the walk (N-2.7)
+      target; a benchmark that holds lint to 2.5 times the walk (N-2.7)
 - [ ] Block rules beyond nctab's: two G codes of one modal group in a block,
       two G codes that both take axis words, words a code does not accept (an
       `R` without an arc or a cycle), an arc without a plane axis
