@@ -52,49 +52,9 @@ use crate::path::{CentreWords, centre_from_words, radius_mismatch, radius_reache
 use crate::program::{Line, Program, SeeTokens};
 use crate::state::{State, states};
 
-/// How serious a [`Diagnostic`] is (N-2.1). The order of rank is error,
-/// warning, info; `Ord` follows it, the most serious being the greatest.
-///
-/// ```
-/// use nclex::lint::Severity;
-///
-/// assert!(Severity::Error > Severity::Warning && Severity::Warning > Severity::Info);
-/// assert_eq!(Severity::Warning.as_str(), "warning");
-/// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Severity {
-    /// Worth knowing; nothing is wrong with the program.
-    Info,
-    /// Probably a mistake.
-    Warning,
-    /// What a control would refuse. A program with an error is not clean.
-    Error,
-}
-
-impl Severity {
-    /// The severity's name: `"error"`, `"warning"` or `"info"`.
-    ///
-    /// ```
-    /// use nclex::lint::Severity;
-    ///
-    /// assert_eq!(Severity::Info.as_str(), "info");
-    /// assert_eq!(Severity::Error.to_string(), "error");
-    /// ```
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Info => "info",
-            Self::Warning => "warning",
-            Self::Error => "error",
-        }
-    }
-}
-
-impl fmt::Display for Severity {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
+/// How serious a [`Diagnostic`] is (N-2.1): the severity of the lexer's
+/// diagnostics too, one type for both.
+pub use crate::lex::Severity;
 
 /// What a [`Rule`] needs to judge a line (N-2.8), and so the category of
 /// every code it reports. There are three, in this order, and no others.

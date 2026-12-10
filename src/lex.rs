@@ -649,21 +649,51 @@ impl fmt::Display for Diagnostic {
     }
 }
 
-/// How serious a [`Diagnostic`] is.
+/// How serious a diagnostic is: one of the lexer ([`Diagnostic`]), which
+/// reports only warnings, or one of lint (feature `lint`). There are three,
+/// and no others; the order of rank is error, warning, info, and `Ord`
+/// follows it, the most serious being the greatest.
 ///
 /// ```
 /// use nclex::lex::{DiagnosticCode, Severity};
 ///
-/// assert!(Severity::Error > Severity::Warning);
+/// assert!(Severity::Error > Severity::Warning && Severity::Warning > Severity::Info);
 /// assert_eq!(DiagnosticCode::UnexpectedChar.severity(), Severity::Warning);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[non_exhaustive]
 pub enum Severity {
+    /// Worth knowing; nothing is wrong with the text.
+    Info,
     /// The text is unusual or probably wrong, but has a reading.
     Warning,
-    /// The text cannot mean what it appears to mean.
+    /// The text cannot mean what it appears to mean; for lint, what a
+    /// control would refuse. A program with an error is not clean.
     Error,
+}
+
+impl Severity {
+    /// The severity's name: `"error"`, `"warning"` or `"info"`.
+    ///
+    /// ```
+    /// use nclex::lex::Severity;
+    ///
+    /// assert_eq!(Severity::Info.as_str(), "info");
+    /// assert_eq!(Severity::Error.to_string(), "error");
+    /// ```
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Info => "info",
+            Self::Warning => "warning",
+            Self::Error => "error",
+        }
+    }
+}
+
+impl fmt::Display for Severity {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
 }
 
 /// The kinds of problem the lexer reports.
