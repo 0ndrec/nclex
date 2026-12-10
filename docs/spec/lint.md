@@ -41,8 +41,9 @@ describe what the control accepts, and the per-unit tolerances planned in the
 
 **N-2.1 Diagnostic.** A diagnostic has a line (an index into the program, or
 none for a finding about the whole program), a severity (error, warning or
-info, in that order of rank), a code (a stable kebab-case identifier) and a
-message (English text, for people; programs read the code).
+info, in that order of rank), a code (a stable kebab-case identifier), a
+category (N-2.8) and a message (English text, for people; programs read the
+code).
 
 **N-2.2 One pass.** Lint walks the states of the program in order
 (M-3.1) and shows each rule the line and its state. After the last line every
@@ -56,7 +57,11 @@ equal in all three keep the order in which their rule reported them.
 
 **N-2.4 Selection.** By default every built-in rule runs. The caller may choose
 the codes to report; a rule none of whose codes is chosen does not run, and a
-rule with several codes (N-3.1, N-5.1) reports only the chosen ones.
+rule with several codes (N-3.1, N-5.1) reports only the chosen ones. The caller
+may also choose categories (N-2.8); a rule whose category is not chosen does
+not run. With both choices, a diagnostic is reported when its code and its
+category are both chosen. A later choice of codes replaces an earlier one, and
+so does a later choice of categories.
 
 **N-2.5 Summary.** A lint result gives its diagnostics and the number of
 errors, warnings and infos. A program is *clean* when it has no errors.
@@ -79,6 +84,35 @@ benchmark programs are those of `tests/lint_cost.rs`, measured in one process
 in a build with the default release profile; there each built-in rule alone
 also stays within its budget, a share of the walk, so that no rule hides work
 per line behind the total.
+
+**N-2.8 Categories.** Every rule has one category, and every code it reports
+has that category: a diagnostic has the category of its rule. There are three
+categories, in this order, and no others:
+
+- **syntax**: how a line is written: what the lexer finds (N-3.1) and the
+  written form of a word;
+- **structure**: what the words of one block mean together, and which blocks
+  the program has, from the dialect's data (codes and their effects,
+  addresses, program delimiters), without the modal state;
+- **modal**: the modal state of lines (M-2), positions and arcs included.
+
+A rule's category is the last of these whose data it needs: a rule that reads
+the modal state is *modal*, also when it reads the words of a block as well. A
+check that needs more than the modal state, such as machine coordinates or the
+time a move takes, is not a rule of nclex (see the non-goals in
+[goals](../goals.md#non-goals)). A category's name is its word in lower case:
+`syntax`, `structure`, `modal`. The built-in codes have these categories:
+
+| Category | Codes |
+|---|---|
+| syntax | `unclosed-comment`, `word-no-value`, `bad-macro`, `unexpected-char`, `number-out-of-range` (N-3.1) |
+| structure | `duplicate-address` (N-3.2), `unknown-code` (N-3.3), `length-comp-without-offset` (N-4.2), `missing-program-end` (N-4.8), `missing-delimiter` (N-4.9), `modal-group-conflict` (N-7.1), `axis-words-conflict` (N-7.2) |
+| modal | `comp-without-offset` (N-4.1), `cutting-without-spindle` (N-4.3), `speed-without-spindle` (N-4.4), `incremental-not-restored` (N-4.5), `feed-missing` (N-4.6), `tool-not-changed` (N-4.7), `cycle-without-cancel` (N-4.10) and the five codes of `ArcProblems` (N-5.1) |
+
+The sections of this specification follow where the rules come from (nctab's
+rules in sections 3 to 5, nclex's own in section 7); they do not give the
+categories. The serialised form (N-2.6) keeps nctab's fields: the category
+follows from the code.
 
 ## 3. Lines and blocks
 
