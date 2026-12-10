@@ -621,7 +621,14 @@ fn lints_agree_with_the_reference() {
         let ours: Vec<Json> = lint(&program)
             .diagnostics()
             .iter()
-            .filter(|d| !["number-out-of-range", "modal-group-conflict"].contains(&d.code()))
+            .filter(|d| {
+                ![
+                    "number-out-of-range",
+                    "modal-group-conflict",
+                    "axis-words-conflict",
+                ]
+                .contains(&d.code())
+            })
             .map(|d| serde_json::to_value(d.in_program(&program)).unwrap())
             .collect();
         // A code with an effect is known (N-6.9), where nctab's dictionary may

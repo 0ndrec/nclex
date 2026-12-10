@@ -313,6 +313,7 @@ fn n2_4_the_built_in_codes() {
             "arc-radius-mismatch",
             "cycle-without-cancel",
             "modal-group-conflict",
+            "axis-words-conflict",
         ]
     );
     assert_eq!(Lint::empty().codes().count(), 0);

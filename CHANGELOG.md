@@ -82,6 +82,11 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   one modal group (`G0 G1`, `G90 G91`), which controls treat differently;
   `G80` beside a motion code is no conflict. The first rule beyond nctab; the
   differential test leaves its code out.
+- Lint rule `AxisWordsConflict` (N-7.2), built in: a warning
+  `axis-words-conflict` for a feed motion or a canned cycle and a reference
+  return in one block with axis words (`G1 G28 Z0`), where controls differ in
+  which code moves the axes. A rapid beside a reference return
+  (`G91 G0 G28 Z0`, as posts write it) is no conflict.
 - Cost test of lint (N-2.7), in CI in a release build: at most 2.5 times the
   walk, and each built-in rule alone within its budget, on generated programs
   that include one where no rule is done early.

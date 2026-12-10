@@ -21,10 +21,10 @@ use std::time::Instant;
 
 use nclex::dialect::Dialect;
 use nclex::lint::{
-    ArcProblems, CompWithoutOffset, CuttingWithoutSpindle, CycleWithoutCancel, DuplicateAddress,
-    FeedMissing, IncrementalNotRestored, LengthCompWithoutOffset, Lint, MissingDelimiter,
-    MissingProgramEnd, ModalGroupConflict, ParseIssues, Rule, SpeedWithoutSpindle, ToolNotChanged,
-    UnknownCode,
+    ArcProblems, AxisWordsConflict, CompWithoutOffset, CuttingWithoutSpindle, CycleWithoutCancel,
+    DuplicateAddress, FeedMissing, IncrementalNotRestored, LengthCompWithoutOffset, Lint,
+    MissingDelimiter, MissingProgramEnd, ModalGroupConflict, ParseIssues, Rule,
+    SpeedWithoutSpindle, ToolNotChanged, UnknownCode,
 };
 use nclex::program::Program;
 use nclex::state::states;
@@ -227,6 +227,7 @@ fn budgets() -> Vec<Budget> {
         CycleWithoutCancel: 0.3,
         // Its work grows with the G codes of a line.
         ModalGroupConflict: 0.5,
+        AxisWordsConflict: 0.3,
     ]
 }
 

@@ -244,13 +244,10 @@ dialect with more than one delimiter; the built-in dialects have one.
 
 ## 7. Rules beyond nctab
 
-Specified in their own steps of milestone M4 ([roadmap](../roadmap.md)), each
-with its own codes, before they are written: two G codes of one modal group in a
-block, two G codes that both take axis words, words a code does not accept, an
-arc without a plane axis, an `I J K` arc that is a spiral by an absolute and a
-relative tolerance, a zero-radius arc. They are built-in rules and run by
-default (N-2.4), so lint finds more than nctab; a caller that wants nctab's
-findings only, as nctab on nclex (M7), chooses nctab's codes.
+Specified in their own steps of the [roadmap](../roadmap.md), each with its own
+codes, before they are written. They are built-in rules and run by default
+(N-2.4), so lint finds more than nctab; a caller that wants nctab's findings
+only, as nctab on nclex (M7), chooses nctab's codes.
 
 **N-7.1 `ModalGroupConflict`.** Two `G` words of a line that have different
 codes, whose effects (D-1.4) include two different effects of one group, get
@@ -265,3 +262,20 @@ gives the code effects (M-1.1). `cancel-cycle` conflicts with nothing:
 controls cancel the cycle and then take the motion beside it (`G80 G0 Z50`).
 The same code twice (`G1 G01`), and two codes with the same effect
 (`G28 G30`, both `reference-return`), are no conflict.
+
+**N-7.2 `AxisWordsConflict`.** A line with an axis word (L-6.3) and two `G`
+words, one whose effects include a motion other than `rapid` and
+`cancel-cycle` and another whose effects include `reference-return`, gets a
+warning `axis-words-conflict`: `G1 and G28 both take the axis words`. Both
+codes take the line's axis words: the state gives them to the reference return
+(M-2.6) and keeps the motion mode, while controls differ in which code moves
+the axes, and at which feed. A rapid beside a reference return is no conflict:
+posts write `G91 G0 G28 Z0` to set the motion mode, and the return is at rapid
+either way.
+The words are the first word that pairs so with an earlier word, and that
+earlier word, in the order of the line. One diagnostic per line; words have
+effects as in N-7.1.
+
+An arc on a line without an axis of its plane needs no rule of its own: with
+centre words it is a full circle, which controls accept, and without them it is
+`arc-no-center` or, with `R`, `arc-r-full-circle` (N-5.1).
