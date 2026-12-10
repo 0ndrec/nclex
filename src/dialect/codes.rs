@@ -7,12 +7,26 @@ use super::{DialectError, DialectErrorKind};
 use crate::modal::Effect;
 
 /// The number of effect groups (D-1.4).
-const GROUPS: usize = 9;
+pub(crate) const GROUPS: usize = 9;
+
+/// The names of the effect groups, in the order of D-1.4.
+#[cfg(feature = "lint")]
+pub(crate) const GROUP_NAMES: [&str; GROUPS] = [
+    "motion",
+    "plane",
+    "distance",
+    "compensation",
+    "units",
+    "feed mode",
+    "reference return",
+    "spindle",
+    "coolant",
+];
 
 /// The group of an effect, as an index in the order of D-1.4: motion, plane,
 /// distance, compensation, units, feed mode, reference return, spindle,
 /// coolant.
-const fn group(effect: Effect) -> usize {
+pub(crate) const fn group(effect: Effect) -> usize {
     match effect {
         Effect::Motion(_) | Effect::CancelCycle => 0,
         Effect::Plane(_) => 1,

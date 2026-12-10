@@ -23,6 +23,8 @@ mod file;
 pub mod nctab;
 
 pub use codes::{Code, Effects, ToolChange};
+#[cfg(feature = "lint")]
+pub(crate) use codes::{GROUP_NAMES, GROUPS, group};
 
 /// The syntax of one family of NC controls.
 ///

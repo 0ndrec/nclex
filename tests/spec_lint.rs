@@ -312,6 +312,7 @@ fn n2_4_the_built_in_codes() {
             "arc-r-too-small",
             "arc-radius-mismatch",
             "cycle-without-cancel",
+            "modal-group-conflict",
         ]
     );
     assert_eq!(Lint::empty().codes().count(), 0);

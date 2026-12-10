@@ -617,11 +617,11 @@ fn lints_agree_with_the_reference() {
             .unwrap();
         let text = record["text"].as_str().unwrap();
         let program = Program::new(text, dialect).unwrap();
-        // nctab has no bound on numbers (C-4).
+        // nctab has no bound on numbers (C-4), nor the rules of N-7.
         let ours: Vec<Json> = lint(&program)
             .diagnostics()
             .iter()
-            .filter(|d| d.code() != "number-out-of-range")
+            .filter(|d| !["number-out-of-range", "modal-group-conflict"].contains(&d.code()))
             .map(|d| serde_json::to_value(d.in_program(&program)).unwrap())
             .collect();
         // A code with an effect is known (N-6.9), where nctab's dictionary may

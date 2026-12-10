@@ -1,0 +1,177 @@
+//! Lint specification, section 7: rules beyond nctab (N-7).
+#![cfg(feature = "lint")]
+
+use nclex::dialect::{Code, Dialect};
+use nclex::lint::{Diagnostic, Lint, ModalGroupConflict, Rule, Severity};
+use nclex::modal::{Effect, Spindle};
+use nclex::program::Program;
+
+/// `(line, severity, code, message)` of every diagnostic, by value.
+type Found = Vec<(Option<usize>, Severity, String, String)>;
+
+fn run_in(rule: impl Rule + 'static, dialect: Dialect, source: &str) -> Found {
+    let program = Program::new(source, dialect).unwrap();
+    Lint::empty()
+        .with_rule(rule)
+        .run(&program)
+        .diagnostics()
+        .iter()
+        .map(|d| {
+            (
+                d.line(),
+                d.severity(),
+                d.code().to_owned(),
+                d.message().to_owned(),
+            )
+        })
+        .collect()
+}
+
+/// The messages of `ModalGroupConflict` on `source` under `fanuc-mill`.
+fn conflicts(source: &str) -> Vec<String> {
+    run_in(ModalGroupConflict::default(), Dialect::fanuc_mill(), source)
+        .into_iter()
+        .map(|(.., message)| message)
+        .collect()
+}
+
+// --------------------------------------------------------------------- N-7.1
+
+#[test]
+fn n7_1_two_codes_of_one_group() {
+    assert_eq!(
+        run_in(
+            ModalGroupConflict::default(),
+            Dialect::fanuc_mill(),
+            "G90 X1\nG0 G1 X1\n"
+        ),
+        vec![(
+            Some(1),
+            Severity::Warning,
+            "modal-group-conflict".to_owned(),
+            "G0 and G1 are both in modal group motion".to_owned(),
+        )]
+    );
+    assert_eq!(
+        conflicts("G90 G91 X1"),
+        ["G90 and G91 are both in modal group distance"]
+    );
+    assert_eq!(
+        conflicts("G17 G18"),
+        ["G17 and G18 are both in modal group plane"]
+    );
+    assert_eq!(
+        conflicts("G41 G42 D1"),
+        ["G41 and G42 are both in modal group compensation"]
+    );
+    assert_eq!(
+        conflicts("G20 G21"),
+        ["G20 and G21 are both in modal group units"]
+    );
+    assert_eq!(
+        conflicts("G94 G95"),
+        ["G94 and G95 are both in modal group feed mode"]
+    );
+    assert_eq!(
+        conflicts("G81 G83 Z-1 R1"),
+        ["G81 and G83 are both in modal group motion"]
+    );
+    // The words' own texts.
+    assert_eq!(
+        conflicts("g00 G01.0 X1"),
+        ["g00 and G01.0 are both in modal group motion"]
+    );
+}
+
+#[test]
+fn n7_1_one_per_group_in_the_order_of_the_second_word() {
+    assert_eq!(
+        conflicts("G90 G0 G17 G1 G2 G91 G18 X1"),
+        [
+            "G0 and G1 are both in modal group motion",
+            "G90 and G91 are both in modal group distance",
+            "G17 and G18 are both in modal group plane",
+        ]
+    );
+}
+
+#[test]
+fn n7_1_no_conflict() {
+    for source in [
+        // Different groups.
+        "G90 G0 G17 G40 G21 G94 X1",
+        "G91 G28 Z0",
+        // `cancel-cycle` conflicts with nothing.
+        "G80 G0 Z50",
+        "G0 G80 Z50",
+        "G81 G80",
+        // The same code, and the same effect.
+        "G1 G01 X1",
+        "G1 G1.0 X1",
+        "G28 G30 Z0",
+        // Codes without effects, unknown codes, and words without a number.
+        "G4 G65 P1",
+        "G1 G77 X1",
+        "G1 G#1 X1",
+        "G1 G1.5 X1",
+        // `M` words are not judged here.
+        "M3 M5",
+        // A comment is no word.
+        "G0 (G1) X1",
+    ] {
+        assert_eq!(conflicts(source), Vec::<String>::new(), "{source:?}");
+    }
+}
+
+#[test]
+fn n7_1_the_dialects_effects() {
+    // A `G` code given a spindle effect conflicts with another one.
+    let dialect = Dialect::fanuc_mill()
+        .with_code(
+            'G',
+            "200".parse().unwrap(),
+            Code::new()
+                .with_effect(Effect::Spindle(Spindle::Clockwise))
+                .unwrap(),
+        )
+        .unwrap()
+        .with_code(
+            'G',
+            "201".parse().unwrap(),
+            Code::new()
+                .with_effect(Effect::Spindle(Spindle::Stopped))
+                .unwrap(),
+        )
+        .unwrap();
+    let found = run_in(ModalGroupConflict::default(), dialect, "G200 G201\n");
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].3, "G200 and G201 are both in modal group spindle");
+    // Without its effects a code conflicts with nothing.
+    let dialect = Dialect::fanuc_mill()
+        .without_code('G', "1".parse().unwrap())
+        .unwrap();
+    assert_eq!(
+        run_in(ModalGroupConflict::default(), dialect, "G0 G1 X1\n"),
+        Found::new()
+    );
+}
+
+#[test]
+fn n7_1_many_codes_on_a_line() {
+    assert_eq!(
+        conflicts("G17 G21 G40 G49 G54 G80 G90 G94 G98 G0 G43 H1 G1 Z5"),
+        ["G0 and G1 are both in modal group motion"]
+    );
+}
+
+#[test]
+fn n7_rules_run_by_default() {
+    let program = Program::new("%\nG0 G1 X1\nM30\n%\n", Dialect::fanuc_mill()).unwrap();
+    let codes: Vec<_> = nclex::lint::lint(&program)
+        .diagnostics()
+        .iter()
+        .map(Diagnostic::code)
+        .collect();
+    assert!(codes.contains(&"modal-group-conflict"), "{codes:?}");
+    assert_eq!(Lint::new().codes().last(), Some("modal-group-conflict"));
+}
