@@ -96,8 +96,67 @@ impl fmt::Display for Severity {
     }
 }
 
-/// One finding of lint (N-2.1): a line, a severity, a stable code and a
-/// message for people.
+/// What a [`Rule`] needs to judge a line (N-2.8), and so the category of
+/// every code it reports. There are three, in this order, and no others.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::lint::{Category, lint};
+/// use nclex::program::Program;
+///
+/// let program = Program::new("%\nG0 X1 X2 @\nG1 X3\nM30\n%\n", Dialect::fanuc_mill())?;
+/// let found: Vec<_> = lint(&program)
+///     .diagnostics()
+///     .iter()
+///     .map(|d| (d.code(), d.category()))
+///     .collect();
+/// assert_eq!(found, [
+///     ("duplicate-address", Category::Structure),
+///     ("unexpected-char", Category::Syntax),
+///     ("feed-missing", Category::Modal),
+///     ("cutting-without-spindle", Category::Modal),
+/// ]);
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Category {
+    /// How a line is written: what the lexer finds and the written form of a
+    /// word.
+    Syntax,
+    /// What the words of one block mean together, and which blocks the
+    /// program has, from the dialect's data, without the modal state.
+    Structure,
+    /// The modal state of lines, positions and arcs included.
+    Modal,
+}
+
+impl Category {
+    /// The category's name: `"syntax"`, `"structure"` or `"modal"`.
+    ///
+    /// ```
+    /// use nclex::lint::Category;
+    ///
+    /// assert_eq!(Category::Structure.as_str(), "structure");
+    /// assert_eq!(Category::Modal.to_string(), "modal");
+    /// ```
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Syntax => "syntax",
+            Self::Structure => "structure",
+            Self::Modal => "modal",
+        }
+    }
+}
+
+impl fmt::Display for Category {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// One finding of lint (N-2.1): a line, a severity, a stable code, its
+/// category and a message for people.
 ///
 /// ```
 /// use nclex::dialect::Dialect;
@@ -118,6 +177,7 @@ pub struct Diagnostic {
     line: Option<usize>,
     severity: Severity,
     code: &'static str,
+    category: Category,
     message: String,
 }
 
@@ -169,6 +229,22 @@ impl Diagnostic {
     #[must_use]
     pub const fn code(&self) -> &'static str {
         self.code
+    }
+
+    /// The category of the code, that of the rule that reported it (N-2.8).
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::lint::{Category, lint};
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("%\nG0 X1 @\nM30\n%\n", Dialect::fanuc_mill())?;
+    /// assert_eq!(lint(&program).diagnostics()[0].category(), Category::Syntax);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
+    #[must_use]
+    pub const fn category(&self) -> Category {
+        self.category
     }
 
     /// The message, English text for people.
@@ -268,7 +344,7 @@ impl serde::Serialize for InProgram<'_> {
 ///
 /// ```
 /// use nclex::dialect::Dialect;
-/// use nclex::lint::{Context, Lint, Rule, Severity};
+/// use nclex::lint::{Category, Context, Lint, Rule, Severity};
 /// use nclex::program::{Line, Program};
 /// use nclex::state::State;
 ///
@@ -278,6 +354,10 @@ impl serde::Serialize for InProgram<'_> {
 /// impl Rule for Moves {
 ///     fn codes(&self) -> &'static [&'static str] {
 ///         &["moves"]
+///     }
+///
+///     fn category(&self) -> Category {
+///         Category::Modal
 ///     }
 ///
 ///     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, state: &State) {
@@ -304,11 +384,24 @@ pub trait Rule {
     /// ```
     fn codes(&self) -> &'static [&'static str];
 
+    /// The rule's category, which every code it reports has (N-2.8): what it
+    /// needs to judge a line. A selection of categories
+    /// ([`Lint::only_in`]) can leave the rule out (N-2.4).
+    ///
+    /// ```
+    /// use nclex::lint::{ArcProblems, Category, DuplicateAddress, ParseIssues, Rule};
+    ///
+    /// assert_eq!(ParseIssues::default().category(), Category::Syntax);
+    /// assert_eq!(DuplicateAddress::default().category(), Category::Structure);
+    /// assert_eq!(ArcProblems::default().category(), Category::Modal);
+    /// ```
+    fn category(&self) -> Category;
+
     /// Shows the rule one line and its state.
     ///
     /// ```
     /// use nclex::dialect::Dialect;
-    /// use nclex::lint::{Context, Lint, Rule, Severity};
+    /// use nclex::lint::{Category, Context, Lint, Rule, Severity};
     /// use nclex::program::{Line, Program};
     /// use nclex::state::State;
     ///
@@ -318,6 +411,10 @@ pub trait Rule {
     /// impl Rule for Long {
     ///     fn codes(&self) -> &'static [&'static str] {
     ///         &["long-line"]
+    ///     }
+    ///
+    ///     fn category(&self) -> Category {
+    ///         Category::Syntax
     ///     }
     ///
     ///     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {
@@ -343,7 +440,7 @@ pub trait Rule {
     ///
     /// ```
     /// use nclex::dialect::Dialect;
-    /// use nclex::lint::{Context, Lint, Rule, Severity};
+    /// use nclex::lint::{Category, Context, Lint, Rule, Severity};
     /// use nclex::modal::Distance;
     /// use nclex::program::{Line, Program};
     /// use nclex::state::State;
@@ -354,6 +451,10 @@ pub trait Rule {
     /// impl Rule for EndsIncremental {
     ///     fn codes(&self) -> &'static [&'static str] {
     ///         &["ends-incremental"]
+    ///     }
+    ///
+    ///     fn category(&self) -> Category {
+    ///         Category::Modal
     ///     }
     ///
     ///     fn line(&mut self, _: &mut Context<'_>, _: Line<'_>, _: &State) {}
@@ -380,7 +481,7 @@ pub trait Rule {
     ///
     /// ```
     /// use nclex::dialect::Dialect;
-    /// use nclex::lint::{Context, Lint, Rule, Severity};
+    /// use nclex::lint::{Category, Context, Lint, Rule, Severity};
     /// use nclex::program::{Line, Program};
     /// use nclex::state::State;
     ///
@@ -393,6 +494,10 @@ pub trait Rule {
     /// impl Rule for FirstMove {
     ///     fn codes(&self) -> &'static [&'static str] {
     ///         &["first-move"]
+    ///     }
+    ///
+    ///     fn category(&self) -> Category {
+    ///         Category::Modal
     ///     }
     ///
     ///     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, state: &State) {
@@ -422,7 +527,7 @@ pub trait Rule {
 ///
 /// ```
 /// use nclex::dialect::Dialect;
-/// use nclex::lint::{Context, Lint, Rule, Severity};
+/// use nclex::lint::{Category, Context, Lint, Rule, Severity};
 /// use nclex::program::{Line, Program};
 /// use nclex::state::State;
 ///
@@ -432,6 +537,10 @@ pub trait Rule {
 /// impl Rule for Name {
 ///     fn codes(&self) -> &'static [&'static str] {
 ///         &["name"]
+///     }
+///
+///     fn category(&self) -> Category {
+///         Category::Structure
 ///     }
 ///
 ///     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {
@@ -451,6 +560,7 @@ pub struct Context<'a> {
     dialect: &'a Dialect,
     words: &'a LineWords<'a>,
     chosen: Option<&'a BTreeSet<String>>,
+    category: Category,
     found: &'a mut Vec<Diagnostic>,
 }
 
@@ -459,6 +569,7 @@ impl fmt::Debug for Context<'_> {
         f.debug_struct("Context")
             .field("dialect", &self.dialect.name())
             .field("chosen", &self.chosen)
+            .field("category", &self.category)
             .field("found", &self.found.len())
             .finish()
     }
@@ -474,7 +585,7 @@ impl<'a> Context<'a> {
     ///
     /// ```
     /// use nclex::dialect::{Dialect, WordRole};
-    /// use nclex::lint::{Context, Lint, Rule, Severity};
+    /// use nclex::lint::{Category, Context, Lint, Rule, Severity};
     /// use nclex::program::{Line, Program};
     /// use nclex::state::State;
     ///
@@ -484,6 +595,10 @@ impl<'a> Context<'a> {
     /// impl Rule for Tools {
     ///     fn codes(&self) -> &'static [&'static str] {
     ///         &["tool"]
+    ///     }
+    ///
+    ///     fn category(&self) -> Category {
+    ///         Category::Structure
     ///     }
     ///
     ///     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {
@@ -510,7 +625,7 @@ impl<'a> Context<'a> {
     ///
     /// ```
     /// use nclex::dialect::Dialect;
-    /// use nclex::lint::{Context, Lint, Rule, Severity};
+    /// use nclex::lint::{Category, Context, Lint, Rule, Severity};
     /// use nclex::program::{Line, Program};
     /// use nclex::state::State;
     ///
@@ -519,6 +634,10 @@ impl<'a> Context<'a> {
     /// impl Rule for Both {
     ///     fn codes(&self) -> &'static [&'static str] {
     ///         &["first", "second"]
+    ///     }
+    ///
+    ///     fn category(&self) -> Category {
+    ///         Category::Structure
     ///     }
     ///
     ///     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {
@@ -540,12 +659,13 @@ impl<'a> Context<'a> {
     }
 
     /// Reports a finding: about the line with index `line`, or about the
-    /// whole program for `None`. The message is formatted only when the code
-    /// is [wanted](Self::wants).
+    /// whole program for `None`, in the category of the rule
+    /// ([`Rule::category`]). The message is formatted only when the code is
+    /// [wanted](Self::wants).
     ///
     /// ```
     /// use nclex::dialect::Dialect;
-    /// use nclex::lint::{Context, Lint, Rule, Severity};
+    /// use nclex::lint::{Category, Context, Lint, Rule, Severity};
     /// use nclex::program::{Line, Program};
     /// use nclex::state::State;
     ///
@@ -556,6 +676,10 @@ impl<'a> Context<'a> {
     /// impl Rule for Count {
     ///     fn codes(&self) -> &'static [&'static str] {
     ///         &["lines"]
+    ///     }
+    ///
+    ///     fn category(&self) -> Category {
+    ///         Category::Structure
     ///     }
     ///
     ///     fn line(&mut self, _: &mut Context<'_>, _: Line<'_>, _: &State) {
@@ -585,13 +709,14 @@ impl<'a> Context<'a> {
                 line,
                 severity,
                 code,
+                category: self.category,
                 message: message.to_string(),
             });
         }
     }
 }
 
-/// A run of lint: the rules to run and the codes to report.
+/// A run of lint: the rules to run, and the codes and categories to report.
 ///
 /// ```
 /// use nclex::dialect::Dialect;
@@ -607,6 +732,7 @@ impl<'a> Context<'a> {
 pub struct Lint {
     rules: Vec<Box<dyn Rule>>,
     chosen: Option<BTreeSet<String>>,
+    categories: Option<BTreeSet<Category>>,
 }
 
 impl fmt::Debug for Lint {
@@ -614,6 +740,7 @@ impl fmt::Debug for Lint {
         f.debug_struct("Lint")
             .field("codes", &self.codes().collect::<Vec<_>>())
             .field("chosen", &self.chosen)
+            .field("categories", &self.categories)
             .finish_non_exhaustive()
     }
 }
@@ -672,6 +799,7 @@ impl Lint {
         Self {
             rules: Vec::new(),
             chosen: None,
+            categories: None,
         }
     }
 
@@ -716,6 +844,28 @@ impl Lint {
         self
     }
 
+    /// Reports only the categories given, in place of any chosen before
+    /// (N-2.4, N-2.8). A rule whose category is not chosen does not run.
+    /// With [`only`](Self::only) as well, a diagnostic is reported when its
+    /// code and its category are both chosen.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::lint::{Category, Lint};
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("G0 X1 X2 @\nG77\n", Dialect::fanuc_mill())?;
+    /// let summary = Lint::new().only_in([Category::Syntax]).run(&program);
+    /// assert_eq!(summary.diagnostics().len(), 1);
+    /// assert_eq!(summary.diagnostics()[0].code(), "unexpected-char");
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
+    #[must_use]
+    pub fn only_in(mut self, categories: impl IntoIterator<Item = Category>) -> Self {
+        self.categories = Some(categories.into_iter().collect());
+        self
+    }
+
     /// The codes of the rules, rule by rule, each rule's in its own order.
     ///
     /// ```
@@ -752,15 +902,23 @@ impl Lint {
     #[must_use]
     pub fn run(self, program: &Program) -> Summary {
         let chosen = self.chosen;
-        let mut rules: Vec<(Box<dyn Rule>, Vec<Diagnostic>)> = self
+        let categories = self.categories;
+        // Each rule with its category, asked once, and what it found.
+        let mut rules: Vec<(Box<dyn Rule>, Category, Vec<Diagnostic>)> = self
             .rules
             .into_iter()
-            .filter(|rule| {
+            .map(|rule| {
+                let category = rule.category();
+                (rule, category, Vec::new())
+            })
+            .filter(|(rule, category, _)| {
                 chosen
                     .as_ref()
                     .is_none_or(|chosen| rule.codes().iter().any(|&code| chosen.contains(code)))
+                    && categories
+                        .as_ref()
+                        .is_none_or(|categories| categories.contains(category))
             })
-            .map(|rule| (rule, Vec::new()))
             .collect();
         let dialect = program.dialect();
         let chosen = chosen.as_ref();
@@ -774,12 +932,13 @@ impl Lint {
             };
             words.line = Some(line);
             words.kind = kind;
-            for (rule, found) in &mut rules {
+            for (rule, category, found) in &mut rules {
                 if !rule.done() {
                     let mut cx = Context {
                         dialect,
                         words: &words,
                         chosen,
+                        category: *category,
                         found,
                     };
                     rule.line(&mut cx, line, walk.state());
@@ -790,18 +949,19 @@ impl Lint {
         // A program has at least one line (P-2.1).
         if let Some(last) = last {
             words.clear();
-            for (rule, found) in &mut rules {
+            for (rule, category, found) in &mut rules {
                 let mut cx = Context {
                     dialect,
                     words: &words,
                     chosen,
+                    category: *category,
                     found,
                 };
                 rule.end(&mut cx, last, walk.state());
             }
         }
         let mut diagnostics: Vec<Diagnostic> =
-            rules.into_iter().flat_map(|(_, found)| found).collect();
+            rules.into_iter().flat_map(|(.., found)| found).collect();
         diagnostics.sort_by(|a, b| {
             a.line
                 .cmp(&b.line)
@@ -1003,6 +1163,10 @@ impl Rule for ParseIssues {
         ]
     }
 
+    fn category(&self) -> Category {
+        Category::Syntax
+    }
+
     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {
         if !cx.words().issues {
             return;
@@ -1079,6 +1243,10 @@ fn letter(address: char) -> Option<usize> {
 impl Rule for DuplicateAddress {
     fn codes(&self) -> &'static [&'static str] {
         &["duplicate-address"]
+    }
+
+    fn category(&self) -> Category {
+        Category::Structure
     }
 
     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {
@@ -1182,6 +1350,10 @@ impl UnknownCode {
 impl Rule for UnknownCode {
     fn codes(&self) -> &'static [&'static str] {
         &["unknown-code"]
+    }
+
+    fn category(&self) -> Category {
+        Category::Structure
     }
 
     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {
@@ -1389,6 +1561,10 @@ impl Rule for CompWithoutOffset {
         &["comp-without-offset"]
     }
 
+    fn category(&self) -> Category {
+        Category::Modal
+    }
+
     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, state: &State) {
         if !cx.words().has_code('G', 41) && !cx.words().has_code('G', 42) {
             return;
@@ -1426,6 +1602,10 @@ pub struct LengthCompWithoutOffset {}
 impl Rule for LengthCompWithoutOffset {
     fn codes(&self) -> &'static [&'static str] {
         &["length-comp-without-offset"]
+    }
+
+    fn category(&self) -> Category {
+        Category::Structure
     }
 
     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {
@@ -1470,6 +1650,10 @@ impl Rule for CuttingWithoutSpindle {
         &["cutting-without-spindle"]
     }
 
+    fn category(&self) -> Category {
+        Category::Modal
+    }
+
     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, state: &State) {
         if !state.moves() || state.motion() == Some(Motion::Rapid) {
             return;
@@ -1511,6 +1695,10 @@ pub struct SpeedWithoutSpindle {}
 impl Rule for SpeedWithoutSpindle {
     fn codes(&self) -> &'static [&'static str] {
         &["speed-without-spindle"]
+    }
+
+    fn category(&self) -> Category {
+        Category::Modal
     }
 
     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, state: &State) {
@@ -1567,6 +1755,10 @@ fn lowest_distance_code(dialect: &Dialect, mode: Distance) -> Option<String> {
 impl Rule for IncrementalNotRestored {
     fn codes(&self) -> &'static [&'static str] {
         &["incremental-not-restored"]
+    }
+
+    fn category(&self) -> Category {
+        Category::Modal
     }
 
     fn line(&mut self, _: &mut Context<'_>, _: Line<'_>, _: &State) {}
@@ -1629,6 +1821,10 @@ impl Rule for FeedMissing {
         &["feed-missing"]
     }
 
+    fn category(&self) -> Category {
+        Category::Modal
+    }
+
     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, state: &State) {
         let feeds = matches!(
             state.motion(),
@@ -1680,6 +1876,10 @@ pub struct ToolNotChanged {
 impl Rule for ToolNotChanged {
     fn codes(&self) -> &'static [&'static str] {
         &["tool-not-changed"]
+    }
+
+    fn category(&self) -> Category {
+        Category::Modal
     }
 
     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, state: &State) {
@@ -1735,6 +1935,10 @@ impl Rule for MissingProgramEnd {
         &["missing-program-end"]
     }
 
+    fn category(&self) -> Category {
+        Category::Structure
+    }
+
     fn line(&mut self, cx: &mut Context<'_>, _: Line<'_>, _: &State) {
         self.found |= cx.words().has_code('M', 2) || cx.words().has_code('M', 30);
     }
@@ -1781,6 +1985,10 @@ pub struct MissingDelimiter {
 impl Rule for MissingDelimiter {
     fn codes(&self) -> &'static [&'static str] {
         &["missing-delimiter"]
+    }
+
+    fn category(&self) -> Category {
+        Category::Structure
     }
 
     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {
@@ -1842,6 +2050,10 @@ impl Rule for ArcProblems {
             "arc-r-too-small",
             "arc-radius-mismatch",
         ]
+    }
+
+    fn category(&self) -> Category {
+        Category::Modal
     }
 
     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, state: &State) {
@@ -1943,6 +2155,10 @@ pub struct CycleWithoutCancel {}
 impl Rule for CycleWithoutCancel {
     fn codes(&self) -> &'static [&'static str] {
         &["cycle-without-cancel"]
+    }
+
+    fn category(&self) -> Category {
+        Category::Modal
     }
 
     fn line(&mut self, _: &mut Context<'_>, _: Line<'_>, _: &State) {}
@@ -2049,6 +2265,10 @@ impl ModalGroupConflict {
 impl Rule for ModalGroupConflict {
     fn codes(&self) -> &'static [&'static str] {
         &["modal-group-conflict"]
+    }
+
+    fn category(&self) -> Category {
+        Category::Structure
     }
 
     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {
@@ -2162,6 +2382,10 @@ impl AxisWordsConflict {
 impl Rule for AxisWordsConflict {
     fn codes(&self) -> &'static [&'static str] {
         &["axis-words-conflict"]
+    }
+
+    fn category(&self) -> Category {
+        Category::Structure
     }
 
     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {

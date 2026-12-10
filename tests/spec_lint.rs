@@ -479,9 +479,8 @@ fn n2_4_a_rule_whose_category_is_not_chosen_does_not_run() {
 
 #[test]
 fn n2_4_codes_and_categories_both_chosen() {
-    let both = |lint: Lint| codes_of(lint);
     assert_eq!(
-        both(
+        codes_of(
             Lint::new()
                 .only(["unknown-code", "unexpected-char"])
                 .only_in([Category::Structure])
@@ -489,7 +488,7 @@ fn n2_4_codes_and_categories_both_chosen() {
         ["unknown-code"]
     );
     assert_eq!(
-        both(
+        codes_of(
             Lint::new()
                 .only_in([Category::Structure])
                 .only(["unknown-code", "unexpected-char"])
@@ -497,7 +496,7 @@ fn n2_4_codes_and_categories_both_chosen() {
         ["unknown-code"]
     );
     assert_eq!(
-        both(
+        codes_of(
             Lint::new()
                 .only(["unexpected-char"])
                 .only_in([Category::Modal])
@@ -677,6 +676,23 @@ fn n2_8_every_built_in_code_has_its_category() {
     assert_eq!(table, codes);
 }
 
+/// A rule of a caller's own, in the given category: an info on every line.
+struct Own(Category);
+
+impl Rule for Own {
+    fn codes(&self) -> &'static [&'static str] {
+        &["own"]
+    }
+
+    fn category(&self) -> Category {
+        self.0
+    }
+
+    fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {
+        cx.report(Some(line.index()), Severity::Info, "own", "own");
+    }
+}
+
 #[test]
 fn n2_8_a_diagnostic_has_the_category_of_its_rule() {
     let summary = lint(&program("G0 X1 X2 @\nG77\nG1 X3\n"));
@@ -693,18 +709,6 @@ fn n2_8_a_diagnostic_has_the_category_of_its_rule() {
     }
 
     // A rule of a caller's own gives its category to what it reports.
-    struct Own(Category);
-    impl Rule for Own {
-        fn codes(&self) -> &'static [&'static str] {
-            &["own"]
-        }
-        fn category(&self) -> Category {
-            self.0
-        }
-        fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {
-            cx.report(Some(line.index()), Severity::Info, "own", "own");
-        }
-    }
     for category in [Category::Syntax, Category::Structure, Category::Modal] {
         let summary = Lint::empty().with_rule(Own(category)).run(&program("A\n"));
         assert_eq!(summary.diagnostics()[0].category(), category);
