@@ -1,7 +1,8 @@
 //! Lint never panics, whatever the text (feature `lint`). Its diagnostics are
 //! about lines the program has, sorted as N-2.3 sorts them, counted as N-2.5
-//! counts them, each with a code of the built-in rules; and choosing codes
-//! (N-2.4) reports exactly the diagnostics of those codes.
+//! counts them, each with a code of the built-in rules and its category
+//! (N-2.8); and choosing codes or categories (N-2.4) reports exactly the
+//! diagnostics of those codes or categories.
 //!
 //! Input: a dialect byte, an arc tolerance byte, a selection byte, then the
 //! source. Text that is not UTF-8 is decoded lossily.
@@ -9,7 +10,7 @@
 
 use libfuzzer_sys::fuzz_target;
 use nclex::dialect::Dialect;
-use nclex::lint::{Lint, Severity, lint};
+use nclex::lint::{Category, Lint, Severity, lint};
 use nclex::number::Decimal;
 use nclex::program::Program;
 
@@ -37,7 +38,13 @@ fuzz_target!(|data: &[u8]| {
     let summary = lint(&program);
     let found = summary.diagnostics();
     let codes: Vec<_> = Lint::new().codes().collect();
+    // N-2.8: one category per code.
+    let mut categories = std::collections::BTreeMap::new();
     for diagnostic in found {
+        let category = *categories
+            .entry(diagnostic.code())
+            .or_insert(diagnostic.category());
+        assert_eq!(diagnostic.category(), category, "{}", diagnostic.code());
         assert!(diagnostic.line().is_none_or(|line| line < program.line_count()));
         assert!(codes.contains(&diagnostic.code()), "{}", diagnostic.code());
         assert!(!diagnostic.message().is_empty());
@@ -70,4 +77,17 @@ fuzz_target!(|data: &[u8]| {
         .filter(|d| chosen.contains(&d.code()))
         .collect();
     assert!(only.diagnostics().iter().eq(expected));
+    // N-2.4 and N-2.8: a selection of the categories, by the three high bits.
+    let chosen: Vec<Category> = [Category::Syntax, Category::Structure, Category::Modal]
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| selection >> (5 + i) & 1 == 1)
+        .map(|(_, category)| category)
+        .collect();
+    let only_in = Lint::new().only_in(chosen.iter().copied()).run(&program);
+    let expected: Vec<_> = found
+        .iter()
+        .filter(|d| chosen.contains(&d.category()))
+        .collect();
+    assert!(only_in.diagnostics().iter().eq(expected));
 });
