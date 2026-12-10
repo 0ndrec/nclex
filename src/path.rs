@@ -551,7 +551,7 @@ fn arc(
 #[derive(Default)]
 pub(crate) struct CentreWords<'a> {
     pub(crate) radius: Option<Value<'a>>,
-    centre: [Option<Value<'a>>; 3],
+    pub(crate) centre: [Option<Value<'a>>; 3],
 }
 
 impl<'a> CentreWords<'a> {

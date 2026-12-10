@@ -891,6 +891,14 @@ impl<'p> LineTokens<'p> {
     #[cfg(feature = "sim")]
     #[inline]
     pub(crate) fn next_kind(&mut self) -> Option<TokenKind<'p>> {
+        self.next_kind_flagged().map(|(kind, _)| kind)
+    }
+
+    /// The next token's kind, as [`next_kind`](Self::next_kind) gives it, and
+    /// whether the lexer found a problem in the token.
+    #[cfg(feature = "sim")]
+    #[inline]
+    pub(crate) fn next_kind_flagged(&mut self) -> Option<(TokenKind<'p>, bool)> {
         let (record, rest) = self.slots.split_first()?;
         let [start, meta] = record.0;
         let meta = Meta(meta);
@@ -907,7 +915,7 @@ impl<'p> LineTokens<'p> {
         } else {
             ""
         };
-        Some(meta.kind(text, value))
+        Some((meta.kind(text, value), meta.has_diagnostic()))
     }
 
     /// The line's kind (L-6.3), from the tokens not yet read: all of them on a
@@ -916,6 +924,29 @@ impl<'p> LineTokens<'p> {
     #[inline]
     pub(crate) fn kind(mut self, dialect: &Dialect) -> LineKind {
         line_kind(core::iter::from_fn(|| self.next_kind()), dialect)
+    }
+
+    /// The line's kind, as [`kind`](Self::kind) gives it, from the same pass
+    /// that shows `see` each token. Without a [`SeeTokens::ACTIVE`] watcher it
+    /// is that pass alone, so that the walk pays nothing for one.
+    #[cfg(feature = "sim")]
+    #[inline]
+    pub(crate) fn kind_seeing<S: SeeTokens<'p>>(
+        mut self,
+        dialect: &Dialect,
+        see: &mut S,
+    ) -> LineKind {
+        if !S::ACTIVE {
+            return self.kind(dialect);
+        }
+        line_kind(
+            core::iter::from_fn(|| {
+                let (kind, issue) = self.next_kind_flagged()?;
+                see.see(kind, issue);
+                Some(kind)
+            }),
+            dialect,
+        )
     }
 
     /// The next word's address and value, stepping over other tokens without
@@ -950,6 +981,25 @@ impl<'p> LineTokens<'p> {
             }
         }
     }
+}
+
+/// What watches the tokens of the lines a walk reads (N-2.7): each token's
+/// kind, and whether the lexer found a problem in it.
+#[cfg(feature = "sim")]
+pub(crate) trait SeeTokens<'p> {
+    /// Whether it watches at all; `()` does not.
+    const ACTIVE: bool;
+
+    /// Takes in one token.
+    fn see(&mut self, kind: TokenKind<'p>, issue: bool);
+}
+
+#[cfg(feature = "sim")]
+impl SeeTokens<'_> for () {
+    const ACTIVE: bool = false;
+
+    #[inline]
+    fn see(&mut self, _: TokenKind<'_>, _: bool) {}
 }
 
 /// The lines an edit changed (P-5.4): the lines
@@ -1132,6 +1182,12 @@ impl Meta {
             },
             _ => TokenKind::Other,
         }
+    }
+
+    /// Whether the lexer found a problem in the token.
+    #[cfg(feature = "sim")]
+    const fn has_diagnostic(self) -> bool {
+        self.0.to_le_bytes()[2] != 0
     }
 
     fn diagnostic(self) -> Option<DiagnosticCode> {

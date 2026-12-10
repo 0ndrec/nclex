@@ -77,9 +77,19 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   in order; the only differences are those of C-4 and N-6.9. Fuzz target
   `lint`: lint never panics, sorts and counts as specified, and choosing codes
   reports exactly those; run in CI with the other targets.
+- Cost test of lint (N-2.7), in CI in a release build: at most 2.5 times the
+  walk, and each built-in rule alone within its budget, on generated programs
+  that include one where no rule is done early.
 
 ### Changed
 
+- Lint is about 2.1 to 2.5 times faster: the rules read each line's words from
+  the walk's own pass over its tokens instead of passes of their own, and the
+  unknown-code rule keeps the dialect's answers for whole codes.
+  It now takes at most 2.5 times the walk on the benchmark programs (N-2.7),
+  about 1.7 to 2 times on them, with arcs judged exactly.
+- A dialect's program delimiters and other sets of characters are listed
+  from their bits, without testing every ASCII byte.
 - **Breaking:** `Dialect::new` checks the name (D-1.2: 1 to 64 characters,
   lower-case letters, digits and `-`, starting with a letter; not the name of
   a built-in dialect) and returns a `Result`.

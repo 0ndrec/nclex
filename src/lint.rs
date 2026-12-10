@@ -46,8 +46,9 @@ use core::fmt::{self, Write as _};
 use crate::dialect::{Dialect, ToolChange, WordRole};
 use crate::lex::{DiagnosticCode, LineKind, TokenKind, Value};
 use crate::modal::{Distance, Effect, Motion, Spindle};
+use crate::number::Decimal;
 use crate::path::{CentreWords, centre_from_words, radius_mismatch, radius_reaches};
-use crate::program::{Line, Program};
+use crate::program::{Line, Program, SeeTokens};
 use crate::state::{State, states};
 
 /// How serious a [`Diagnostic`] is (N-2.1). The order of rank is error,
@@ -447,6 +448,7 @@ pub trait Rule {
 /// ```
 pub struct Context<'a> {
     dialect: &'a Dialect,
+    words: &'a LineWords<'a>,
     chosen: Option<&'a BTreeSet<String>>,
     found: &'a mut Vec<Diagnostic>,
 }
@@ -462,6 +464,11 @@ impl fmt::Debug for Context<'_> {
 }
 
 impl<'a> Context<'a> {
+    /// The line's words, read once for every rule.
+    pub(crate) const fn words(&self) -> &'a LineWords<'a> {
+        self.words
+    }
+
     /// The dialect of the program.
     ///
     /// ```
@@ -755,12 +762,20 @@ impl Lint {
         let dialect = program.dialect();
         let chosen = chosen.as_ref();
         let mut walk = states(program);
+        let mut words = LineWords::new();
         let mut last = None;
-        while let Some(line) = walk.advance() {
+        loop {
+            words.clear();
+            let Some((line, kind)) = walk.advance_seeing(&mut words) else {
+                break;
+            };
+            words.line = Some(line);
+            words.kind = kind;
             for (rule, found) in &mut rules {
                 if !rule.done() {
                     let mut cx = Context {
                         dialect,
+                        words: &words,
                         chosen,
                         found,
                     };
@@ -771,9 +786,11 @@ impl Lint {
         }
         // A program has at least one line (P-2.1).
         if let Some(last) = last {
+            words.clear();
             for (rule, found) in &mut rules {
                 let mut cx = Context {
                     dialect,
+                    words: &words,
                     chosen,
                     found,
                 };
@@ -984,6 +1001,9 @@ impl Rule for ParseIssues {
     }
 
     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {
+        if !cx.words().issues {
+            return;
+        }
         let at = Some(line.index());
         for token in line.tokens() {
             let Some(code) = token.code() else {
@@ -1061,6 +1081,9 @@ impl Rule for DuplicateAddress {
     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {
         let block = cx.dialect().block_address();
         let counted = |address: char| address != block && address != 'G' && address != 'M';
+        if !cx.words().repeats(counted) {
+            return;
+        }
         let mut counts = [0_usize; 26];
         let mut repeated = false;
         let mut words = line.tokens();
@@ -1110,9 +1133,48 @@ impl Rule for DuplicateAddress {
 /// assert_eq!(summary.diagnostics().len(), 1);
 /// # Ok::<(), nclex::program::ProgramError>(())
 /// ```
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 #[non_exhaustive]
-pub struct UnknownCode {}
+pub struct UnknownCode {
+    /// Whether the dialect knows the whole codes 0 to 127 of `G` (first half)
+    /// and `M` (second half): 0 not asked yet, 1 known, 2 unknown. A lint
+    /// runs under one dialect, so an answer holds for the whole run.
+    known: [u8; 256],
+}
+
+impl Default for UnknownCode {
+    fn default() -> Self {
+        Self { known: [0; 256] }
+    }
+}
+
+impl UnknownCode {
+    /// Whether `dialect` knows `code` of `address`, `whole` being its whole
+    /// number if it is one.
+    fn knows(
+        &mut self,
+        dialect: &Dialect,
+        address: char,
+        code: Decimal,
+        whole: Option<i64>,
+    ) -> bool {
+        let half = usize::from(address == 'M') * 128;
+        let slot = whole
+            .and_then(|whole| usize::try_from(whole).ok())
+            .filter(|&whole| whole < 128)
+            .and_then(|whole| self.known.get_mut(half + whole));
+        match slot {
+            Some(&mut 1) => true,
+            Some(&mut 2) => false,
+            Some(slot) => {
+                let known = dialect.code(address, code).is_some();
+                *slot = if known { 1 } else { 2 };
+                known
+            }
+            None => dialect.code(address, code).is_some(),
+        }
+    }
+}
 
 impl Rule for UnknownCode {
     fn codes(&self) -> &'static [&'static str] {
@@ -1129,6 +1191,16 @@ impl Rule for UnknownCode {
         };
         if !judged('G') && !judged('M') {
             return;
+        }
+        if let Some(codes) = cx.words().codes() {
+            let mut unknown = false;
+            for &(address, code, whole) in codes {
+                let address = char::from(address);
+                unknown |= judged(address) && !self.knows(dialect, address, code, whole);
+            }
+            if !unknown {
+                return;
+            }
         }
         for token in line.tokens() {
             if let TokenKind::Word {
@@ -1149,9 +1221,117 @@ impl Rule for UnknownCode {
     }
 }
 
-/// Whether the line has a word with `address`, whatever its value.
-fn has_word(line: Line<'_>, address: char) -> bool {
-    u8::try_from(address).is_ok_and(|address| line.tokens().next_word(address).is_some())
+/// What the built-in rules ask of a line, seen in the walk's own pass over
+/// its tokens (N-2.7): how many words each address has, the `G` and `M` codes,
+/// the first `R`, `I`, `J` and `K` words, whether the lexer found a problem,
+/// and the line's kind. In [`Rule::end`] it holds nothing.
+pub(crate) struct LineWords<'p> {
+    line: Option<Line<'p>>,
+    kind: LineKind,
+    counts: [u8; 26],
+    /// Address, value and, for a whole number, that number.
+    codes: [(u8, Decimal, Option<i64>); LineWords::CODES],
+    len: usize,
+    centre: CentreWords<'p>,
+    issues: bool,
+}
+
+impl LineWords<'_> {
+    /// The codes kept; a line with more is asked its tokens again.
+    const CODES: usize = 8;
+
+    fn new() -> Self {
+        Self {
+            line: None,
+            kind: LineKind::Blank,
+            counts: [0; 26],
+            codes: [(0, Decimal::from_valid_parts(0, 0), None); Self::CODES],
+            len: 0,
+            centre: CentreWords::default(),
+            issues: false,
+        }
+    }
+
+    /// Forgets the last line.
+    fn clear(&mut self) {
+        self.line = None;
+        self.kind = LineKind::Blank;
+        self.counts = [0; 26];
+        self.len = 0;
+        self.centre = CentreWords::default();
+        self.issues = false;
+    }
+}
+
+impl<'p> SeeTokens<'p> for LineWords<'p> {
+    const ACTIVE: bool = true;
+
+    #[inline]
+    fn see(&mut self, token: TokenKind<'p>, issue: bool) {
+        self.issues |= issue;
+        let TokenKind::Word { address, value } = token else {
+            return;
+        };
+        if let Some(count) = letter(address).and_then(|index| self.counts.get_mut(index)) {
+            *count = count.saturating_add(1);
+        }
+        match (address, value) {
+            ('G' | 'M', Value::Number(number)) => {
+                if let Some(slot) = self.codes.get_mut(self.len) {
+                    *slot = (u8::try_from(address).unwrap_or(0), number, number.to_i64());
+                }
+                self.len = self.len.saturating_add(1);
+            }
+            ('R', _) => {
+                self.centre.radius.get_or_insert(value);
+            }
+            ('I' | 'J' | 'K', _) => {
+                let axis = match address {
+                    'I' => 0,
+                    'J' => 1,
+                    _ => 2,
+                };
+                if let Some(slot) = self.centre.centre.get_mut(axis) {
+                    slot.get_or_insert(value);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+impl LineWords<'_> {}
+
+impl LineWords<'_> {
+    /// Whether the line has a word with `address`, whatever its value.
+    fn has(&self, address: char) -> bool {
+        letter(address)
+            .and_then(|index| self.counts.get(index))
+            .is_some_and(|&count| count > 0)
+    }
+
+    /// Whether some address that `counted` keeps has two words or more.
+    fn repeats(&self, counted: impl Fn(char) -> bool) -> bool {
+        (b'A'..=b'Z')
+            .zip(self.counts)
+            .any(|(address, count)| count > 1 && counted(char::from(address)))
+    }
+
+    /// Whether the line has the code `code` (N-3): a word with `address`
+    /// whose value is a number equal to `code`.
+    fn has_code(&self, address: char, code: i64) -> bool {
+        match self.codes() {
+            Some(codes) => codes
+                .iter()
+                .any(|&(a, _, whole)| char::from(a) == address && whole == Some(code)),
+            None => self.line.is_some_and(|line| has_code(line, address, code)),
+        }
+    }
+
+    /// The `G` and `M` codes with a number, when there are few enough to keep.
+    fn codes(&self) -> Option<&[(u8, Decimal, Option<i64>)]> {
+        self.codes.get(..self.len)
+    }
 }
 
 /// Whether the line has the code `code`: a word with `address` whose value is
@@ -1200,11 +1380,11 @@ impl Rule for CompWithoutOffset {
     }
 
     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, state: &State) {
-        if !has_code(line, 'G', 41) && !has_code(line, 'G', 42) {
+        if !cx.words().has_code('G', 41) && !cx.words().has_code('G', 42) {
             return;
         }
         let offset = cx.dialect().address(WordRole::RadiusOffset);
-        if !has_word(line, offset) && state.radius_offset().is_none() {
+        if !cx.words().has(offset) && state.radius_offset().is_none() {
             cx.report(
                 Some(line.index()),
                 Severity::Warning,
@@ -1239,11 +1419,11 @@ impl Rule for LengthCompWithoutOffset {
     }
 
     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {
-        if !has_code(line, 'G', 43) && !has_code(line, 'G', 44) {
+        if !cx.words().has_code('G', 43) && !cx.words().has_code('G', 44) {
             return;
         }
         let offset = cx.dialect().address(WordRole::LengthOffset);
-        if !has_word(line, offset) {
+        if !cx.words().has(offset) {
             cx.report(
                 Some(line.index()),
                 Severity::Warning,
@@ -1325,10 +1505,10 @@ impl Rule for SpeedWithoutSpindle {
 
     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, state: &State) {
         let speed = cx.dialect().address(WordRole::Speed);
-        if has_word(line, speed)
+        if cx.words().has(speed)
             && state.spindle() == Spindle::Stopped
-            && !has_code(line, 'M', 3)
-            && !has_code(line, 'M', 4)
+            && !cx.words().has_code('M', 3)
+            && !cx.words().has_code('M', 4)
         {
             cx.report(
                 Some(line.index()),
@@ -1498,9 +1678,9 @@ impl Rule for ToolNotChanged {
             self.off = true;
             return;
         }
-        if has_code(line, 'M', 6) {
+        if cx.words().has_code('M', 6) {
             self.pending = None;
-        } else if has_word(line, dialect.address(WordRole::Tool)) {
+        } else if cx.words().has(dialect.address(WordRole::Tool)) {
             self.pending = Some(line.index());
         } else if state.moves() {
             if let Some(pending) = self.pending.take() {
@@ -1545,8 +1725,8 @@ impl Rule for MissingProgramEnd {
         &["missing-program-end"]
     }
 
-    fn line(&mut self, _: &mut Context<'_>, line: Line<'_>, _: &State) {
-        self.found |= has_code(line, 'M', 2) || has_code(line, 'M', 30);
+    fn line(&mut self, cx: &mut Context<'_>, _: Line<'_>, _: &State) {
+        self.found |= cx.words().has_code('M', 2) || cx.words().has_code('M', 30);
     }
 
     fn end(&mut self, cx: &mut Context<'_>, _: Line<'_>, _: &State) {
@@ -1599,7 +1779,7 @@ impl Rule for MissingDelimiter {
             .program_delimiters()
             .next()
             .is_none_or(|delimiter| {
-                line.content().contains(delimiter) && line.facts().kind() == LineKind::Header
+                cx.words().kind == LineKind::Header && line.content().contains(delimiter)
             });
     }
 
@@ -1659,12 +1839,12 @@ impl Rule for ArcProblems {
             state.motion(),
             Some(Motion::ArcClockwise | Motion::ArcCounterClockwise)
         );
-        if !arc || line.facts().kind() != LineKind::Motion {
+        if !arc || cx.words().kind != LineKind::Motion {
             return;
         }
         let at = Some(line.index());
         let [u, v, _] = state.plane().axes();
-        let words = CentreWords::of(line);
+        let words = &cx.words().centre;
         let centre = (words.of_axis(u), words.of_axis(v));
         let has_centre = centre.0.is_some() || centre.1.is_some();
         match (&words.radius, has_centre) {

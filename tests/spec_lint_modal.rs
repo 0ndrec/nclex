@@ -421,6 +421,39 @@ fn n4_8_a_program_without_m2_or_m30() {
     }
 }
 
+/// A code is found wherever it stands on its line, however many codes come
+/// before it, and on a line of any kind.
+#[test]
+fn n4_codes_after_many_others_and_on_any_line() {
+    let many = "G17 G90 G94 G21 G40 G49 G80 G54 G98 G0 M8 M9 ";
+    assert_eq!(
+        lines(CompWithoutOffset::default(), &format!("{many}G41 X1\n")),
+        [Some(0)]
+    );
+    assert_eq!(
+        lines(
+            LengthCompWithoutOffset::default(),
+            &format!("{many}G43 Z1\n")
+        ),
+        [Some(0)]
+    );
+    assert_eq!(
+        lines(SpeedWithoutSpindle::default(), &format!("{many}M3 S100\n")),
+        NONE
+    );
+    assert_eq!(
+        lines(ToolNotChanged::default(), &format!("T1 {many}M6\nG0 X1\n")),
+        NONE
+    );
+    for ends in [
+        format!("{many}M30\n"),
+        "% M30\n".to_owned(),
+        "O1 M30\n".to_owned(),
+    ] {
+        assert_eq!(lines(MissingProgramEnd::default(), &ends), NONE, "{ends:?}");
+    }
+}
+
 // --------------------------------------------------------------------- N-4.9
 
 #[test]

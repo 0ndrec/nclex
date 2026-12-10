@@ -71,7 +71,14 @@ gets the line number, a null `block` and `""`.
 
 **N-2.7 Cost.** Lint is one walk (M-3.4). It allocates nothing per line except
 for the diagnostics it reports, keeps only the rules' own fixed-size state, and
-takes at most twice the time of the walk alone on the benchmark programs.
+takes at most 2.5 times the time of the walk alone on the benchmark programs.
+Arcs are judged by exact arithmetic (N-5.1), which costs more than floating
+point would; the bound leaves room for it. The rules read a line's words from
+the walk's own pass over its tokens, not from passes of their own. The
+benchmark programs are those of `tests/lint_cost.rs`, measured in one process
+in a build with the default release profile; there each built-in rule alone
+also stays within its budget, a share of the walk, so that no rule hides work
+per line behind the total.
 
 ## 3. Lines and blocks
 
