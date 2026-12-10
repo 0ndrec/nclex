@@ -18,9 +18,9 @@
 
 > **Status: 0.3.** The lexer (milestone 1), the program store with edits,
 > streaming and queries (milestone 2), and modal state with path lengths
-> (milestone 3, feature `sim`) are released. Lint and the later milestones are
-> in progress, and the API may change between 0.x versions. See the
-> [roadmap](docs/roadmap.md).
+> (milestone 3, feature `sim`) are released. Lint and dialect files (0.4) are in
+> progress, and the API may change between 0.x versions. 1.0 freezes these
+> parts and adds no others: see the [roadmap](docs/roadmap.md).
 
 ## Why
 
@@ -299,13 +299,16 @@ assert_eq!((lengths.measured(), lengths.unmeasured()), (5, 2));
 
 ## Scope
 
-nclex covers lexing, program storage, modal state, analysis (lint), transforms and
-diff for **CNC machine-tool dialects** (Fanuc/ISO, Haas, Siemens ISO mode and
-similar), each layer behind a cargo feature. See [goals](docs/goals.md) for what
-is deliberately out of scope.
+nclex covers lexing, program storage, dialects, queries, modal state, path
+lengths and lint for **CNC machine-tool dialects** (Fanuc/ISO, Haas, Siemens ISO
+mode and similar); modal state, path lengths and lint sit behind cargo
+features. It does not execute, transform or compare programs, and has no
+language server: see [goals](docs/goals.md) for what is deliberately out of
+scope. Reliability and simplicity come before features.
 
-Python bindings (`pip install nclex`) are planned; the first consumer is
-[nctab](https://github.com/0ndrec/nctab), a terminal NC editor and toolkit.
+nclex grew out of [nctab](https://github.com/0ndrec/nctab), a terminal NC editor
+and toolkit, which serves as its reference implementation. Python bindings may
+follow after 1.0.
 
 ## Documentation
 

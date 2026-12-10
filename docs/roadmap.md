@@ -7,6 +7,26 @@ Goals referred to as G1–G8 are defined in [goals.md](goals.md).
 Versions are 0.x until [1.0](#10--api-freeze): minor versions may break the API, and
 each break is listed in the changelog with a migration note.
 
+## How scope is decided
+
+Reliability and simplicity come before features. An item is on this roadmap
+only if 1.0 needs it; when in doubt, it is left out. Nothing is stubbed: a key,
+a rule or a type exists only once it does what it says. What 1.0 does not need
+is either a [possibility after 1.0](#future-possibilities--after-10) or a
+[non-goal](goals.md#non-goals).
+
+nclex 1.0 is seven parts, and nothing more:
+
+| Part | Modules | Feature |
+|---|---|---|
+| Lossless lexer | `text`, `number`, `lex`, `stream` | |
+| Program store | `program` | |
+| Dialect system | `dialect`, `modal` | `serde` for files |
+| Queries | `query` | |
+| Modal state | `state` | `sim` (`state` from 0.7) |
+| Basic geometry | `path`: positions, arc centres, lengths | `sim` (`state` from 0.7) |
+| Basic diagnostics | the lexer's diagnostics, `lint` | `lint` |
+
 ## M0 — Foundations
 
 Repository, policies and tooling, so that every later change lands test-first and
@@ -68,7 +88,7 @@ Whole programs in one buffer, queried without per-line objects.
 - [x] Fuzz target for the state walk and path geometry
 - [x] 0.3.0 published on crates.io by the release workflow
 
-## M4 — Lint (`lint` feature) → 0.4.0
+## M4 — Lint and dialect files (`lint` feature) → 0.4.0
 
 Steps in order, each a pull request that lands its tests before its code:
 
@@ -97,150 +117,158 @@ Steps in order, each a pull request that lands its tests before its code:
 - [x] A feed motion and a reference return taking the same axis words
       (`G1 G28 Z0`, N-7.2); an arc on a line without an axis of its plane
       needs no rule of its own
-- [ ] A number without a decimal point where the control reads it in its
-      least input increment (`X10` is 0.010 mm on a Fanuc control unless
-      decimal-point programming is on): a warning on the words of the
-      addresses a dialect names for it (axes, arc centres, feed), off in a
-      dialect that names none; the lexer already keeps whether a point was
-      written ([L-5.1](spec/lexical.md))
-- [ ] More `M` codes in a block than the dialect allows (one on many
-      controls), from dialect data; no limit in a dialect that gives none
-- [ ] A zero-radius arc (`I J K` all zero, start and end equal), the one arc
-      that N-5 lets through; `R` arcs beyond the arc tolerance and spirals are
-      already judged (N-5.1, steps 6 and 8)
 
-Units, which rules need. A program's units stay its own (`G20`/`G21`, already
-in the state); a dialect does not fix them, it only says what the control
-assumes before them:
+0.4.0 publishes lint and dialect files of format 2 for the first time. Their
+contracts are settled before it, so that later releases only add to them:
 
-- [ ] `default_units` in dialects (`"mm"` or `"inch"`): the units of the lines
-      before the first `G20`/`G21`, unknown today
-- [ ] Arc tolerance per unit system (`arc_tolerance = { mm = "0.002", inch =
-      "0.0001" }`), chosen by the units of the line; in 0.3 it is one value in
-      program units, so 0.002 is coarser in an inch program. LinuxCNC, for
-      comparison, accepts 0.00005 in or 0.00127 mm for `R` and about 0.028 mm
-      (configurable) for the radius difference of `I J K` arcs
+- [ ] Three lint categories, and no others. Every code has one, from what its
+      rule needs to judge a line:
+  - **syntax**: how a word is written, from the lexer alone:
+    `unclosed-comment`, `word-no-value`, `bad-macro`, `unexpected-char`,
+    `number-out-of-range`;
+  - **structure**: one block, or the frame of the program, with the dialect's
+    data and no modal state: `duplicate-address`, `unknown-code`,
+    `length-comp-without-offset`, `missing-program-end`, `missing-delimiter`,
+    `modal-group-conflict`, `axis-words-conflict`;
+  - **modal**: the modal state across lines, positions and arcs included:
+    `comp-without-offset`, `cutting-without-spindle`, `speed-without-spindle`,
+    `incremental-not-restored`, `feed-missing`, `tool-not-changed`,
+    `cycle-without-cancel` and the five arc codes.
+
+  A rule of a caller's own gives the category of each code it reports, and a
+  caller chooses the codes to report by category as well as by code. A check
+  that fits none of the three is not a rule of nclex
+- [ ] One `Severity` for the diagnostics of the lexer and of lint, with `Info`
+- [ ] Meaning from the dialect only. Effects for the tool change, the program
+      end and tool length compensation join those of M-1.1; lint's rules, line
+      kinds and the motion-mode query read effects and never a G or M code by
+      its number, and messages name the dialect's own codes. The tool change
+      is no longer named after `M6`. A test renumbers the codes of a dialect
+      and of a program together and requires the same states, diagnostics and
+      query results (G4), so a control of a user's own needs data, never a
+      change to nclex
+- [ ] Initial modes in dialects: the units (`default_units`, `"mm"` or
+      `"inch"`) and the plane of the lines before the first code that sets
+      them; today the units are unknown there and the plane is that of `G17`,
+      read by its number, also on a lathe
+- [ ] Arc and radius tolerances per unit system (`arc_tolerance = { mm =
+      "0.002", inch = "0.0001" }`), chosen by the units of the line; in 0.3 the
+      arc tolerance is one value in program units, so 0.002 is coarser in an
+      inch program. LinuxCNC, for comparison, accepts 0.00005 in or 0.00127 mm
+      for `R` and about 0.028 mm (configurable) for the radius difference of
+      `I J K` arcs
 - [ ] 0.4.0 published on crates.io by the release workflow
 
-Not in 0.4.0. Nothing of it is stubbed: format 2 refuses keys it does not know
-and lint takes any set of rules, so each item comes later without a breaking
-change, while a key or a rule that is there but does nothing would make lint
-less predictable.
+## M5 — Dialect data → 0.5.0
 
-- Sources for the built-in data, and lathe G code systems: to
-  [dialect data after 0.4.0](#dialect-data--after-040-in-any-release). All 359
-  codes have source `nctab` today; their sources are paid standards or
-  manuals that are not public, which should not hold back the release
-- Words a code does not accept (an `R` without an arc or a cycle): to the same
-  section; it needs a table of the words of each code, with a source
-- A work offset (`G54`–`G59`) in a block with a move: to the
-  [machine model](#machine-model-sim--after-m4-before-10), with work offsets
-- Arcs of several turns (`P` on LinuxCNC) and path totals in units the caller
-  chooses: to the machine model, with move geometry
-- A tolerance relative to the radius for `I J K` arcs: dropped; N-5.1 judges
-  the radius difference with the dialect's tolerance, and a tolerance per unit
-  system covers the scale of a program
+Built-in data that the controls agree with, and dialects of a user's own that
+need nothing from nclex but data. Every change to built-in data in this
+milestone lands in one new revision of each built-in dialect, so a file based
+on one of them has to follow at most once.
 
-## Dialect data — after 0.4.0, in any release
+- [ ] Fanuc lathes' G code system A in `fanuc-turn`: `G90` is a turning cycle
+      rather than absolute mode, and `U` and `W` are incremental moves of `X`
+      and `Z`, given as dialect data; systems B and C, which keep `G90`/`G91`,
+      are dialects of a user's own ([D-5.1](spec/dialect.md))
+- [ ] A dialect file based on any dialect value, not only a built-in one: the
+      caller finds the base (nclex reads no files), so a shop derives each
+      machine from a dialect of its own
+- [ ] `generic-iso` sourced from public documents, GOST 20999-83 and NIST
+      RS274NGC ([research](research/code-dictionaries.md)); in the other
+      dialects the codes with source `nctab` only go down in number (D-5.2),
+      and do not hold back a release
+- [ ] Syntax: a number without a decimal point where the control reads it in
+      its least input increment (`X10` is 0.010 mm on a Fanuc control unless
+      decimal-point programming is on), on the addresses a dialect names for
+      it, off in a dialect that names none; the lexer already keeps whether a
+      point was written ([L-5.1](spec/lexical.md))
+- [ ] Structure: more `M` codes in a block than the dialect allows, with no
+      limit in a dialect that gives none
+- [ ] Modal: a zero-radius arc (`I J K` all zero, start and end equal), the
+      one arc that N-5 lets through
+- [ ] 0.5.0 published on crates.io by the release workflow
 
-New data revisions and new keys of format 2: a program linted under an older
-revision keeps its results (D-5.1), so none of this needs a breaking release.
+## M6 — Foundations for tools → 0.6.0
 
-- [ ] Sources for the built-in data: `generic-iso` from GOST 20999-83 and
-      NIST RS274NGC (checked against ISO 6983-1:2009 once available), the
-      others from their manufacturers' manuals, including the distance codes
-      of Fanuc lathes; codes with source `nctab` reach zero before 1.0
-      ([research](research/code-dictionaries.md))
-- [ ] Lathe G code systems A, B and C as dialect data: in system A, `G90` is
-      a turning cycle rather than absolute mode and incremental moves use the
-      addresses `U` and `W`; systems B and C keep `G90`/`G91` and differ in
-      other codes. A dialect says which system it follows, and `fanuc-turn`
-      takes system A in a new revision, which settles the difference that
-      revision 1 keeps from 0.3 ([D-5.1](spec/dialect.md))
-- [ ] The words each code accepts, with a source, and a lint rule for words a
-      code does not accept (an `R` without an arc or a cycle)
+What editors, checkers and viewers built on nclex need around the program
+store, with no server or user interface of nclex's own.
 
-## Machine model (`sim`) — after M4, before 1.0
+- [ ] Source helpers: a byte offset to its line and column and back, with
+      columns in characters and in UTF-16 code units, as editors count them;
+      tokens and query matches with spans in the program's own coordinates;
+      the token at an offset
+- [ ] Incremental state: a state index notices a program it was not built
+      for, or one changed without `update`; after an edit it keeps the
+      snapshots past the line where the new state equals the old one; a walk
+      starts from the nearest snapshot
+- [ ] Program index in `query`: the line where each program number (`O…`, or
+      `:` where the dialect allows it) starts, found in one pass, so that a
+      caller finds the target of `M98 P…` or `G65 P…` without scanning the
+      program; calls are found, not executed
+- [ ] Statistics in one pass, as plain values: lines by kind and by
+      terminator, the codes used, the tools, the range of feeds and speeds;
+      with the modal state, the extent of each axis and the path totals
+- [ ] 0.6.0 published on crates.io by the release workflow
 
-Ideas from LinuxCNC's interpreter (`src/emc/rs274ngc`), whose behaviour is a
-useful reference. LinuxCNC is GPL-2.0: nclex takes no code from it, only
-behaviour, written again from nclex's own specification and tests.
+## M7 — Release candidate → 0.7.0
 
-- [ ] Canned cycles measured: `G73`, `G81`–`G89` expanded into their moves
-      (initial and `R` plane, `G98`/`G99` retract, peck depth `Q`) instead of
-      *cycle*
-- [ ] Work offsets: `G54`–`G59.3`, `G92` and `G53`, so that a move between two
-      coordinate systems is measured in machine coordinates; today positions
-      are program coordinates; with them, a lint warning for a work offset in
-      a block with a move, whose order of application differs between controls
-- [ ] Move geometry for viewers: each segment with its start, end, centre,
-      plane and turns, not only its length, so that nctab and other tools can
-      draw the path from one walk
-- [ ] Arcs of several turns: `G2`/`G3` with a turn count (`P` on LinuxCNC)
-      add that many full circles. The address is dialect data, off in the
-      built-in dialects so that they keep agreeing with nctab; without it a
-      helix for thread milling is measured as one turn
-- [ ] Path totals in units the caller chooses, so a program that switches
-      between `G20` and `G21` adds up correctly; rotary axes stay out of lengths
-- [ ] Program index in `query` (no `sim` needed): the line where each program
-      number (`O…`, or `:` where the dialect allows it) starts, found in one
-      pass, so that a caller finds the target of `M98 P…` or `G65 P…` without
-      scanning the program; calls are found, not executed (executing macro
-      programs stays a non-goal, [goals](goals.md))
+Nothing new: the API as 1.0 will freeze it.
 
-## M5 — Edit (`edit` feature) → 0.5.0
-
-- [ ] Number formatting with rounding modes and "preserve original" style
-- [ ] Transforms: shift, scale, mirror, rotate, renumber, strip block numbers,
-      case, feed scaling, address arithmetic, find/replace
-- [ ] Output as changed lines only, so untouched bytes are never rewritten (G1)
-
-## M6 — Diff (`diff` feature) → 0.6.0
-
-- [ ] NC-aware normalisation (block numbers, whitespace, comments, case, numeric value)
-- [ ] Line diff that stays near-linear on repetitive programs
-
-## M7 — Python bindings → 0.7.0
-
-- [ ] `nclex` on PyPI (PyO3 + maturin, abi3 wheels for Linux, Windows, macOS on
-      x86_64 and arm64)
-- [ ] nctab uses nclex when a wheel exists and keeps its Python reference otherwise
+- [ ] Feature `sim` renamed `state`: it gives the modal state and path
+      lengths, not a simulation
+- [ ] Dialect files without `format` (the form of 0.3, deprecated in 0.4) are
+      no longer read as dialects; nctab's profiles keep loading through
+      `dialect::nctab`
+- [ ] Every public enum and struct that may grow is `#[non_exhaustive]`;
+      `cargo semver-checks` runs in CI
+- [ ] README, specifications and examples describe 0.7 and nothing else
+- [ ] 0.7.0 published on crates.io by the release workflow
 
 ## 1.0 — API freeze
 
-- [ ] nctab has run on nclex for a full release cycle without API changes
+- [ ] No breaking change for at least four weeks after 0.7.0
 - [ ] 24 h fuzzing without findings; `cargo semver-checks` clean
 - [ ] Every public item has a runnable example
+- [ ] The differential test against nctab passes, with every difference
+      listed in [compatibility](compatibility.md)
 
-## Toolchain after 1.0 — Rust 1.100 and nalgebra
+## Future possibilities — after 1.0
 
-The 0.x series keeps MSRV 1.85. Modal-state geometry (`sim`: positions, arc
-centres, lengths) stays on its own exact integer arithmetic plus `libm`
-([geometry libraries](research/geometry-libraries.md)) in every series. The
-stable 1.x series moves to a newer toolchain and uses a maintained
-linear-algebra crate for the coordinate transforms of M5 only:
+Not needed for 1.0, and none may break the 1.x API. Each starts with an issue
+that shows its use, and is weighed by the same rule: reliability and
+simplicity before features.
 
-- [ ] MSRV raised to Rust 1.100 (stable since 2026-11-09), announced in the
-      changelog of the release that raises it
-- [ ] Rotate, mirror and scale (`edit`) built on
-      [nalgebra](https://crates.io/crates/nalgebra) (0.35 needs Rust 1.89);
-      nothing else depends on it
-- [ ] nalgebra stays an implementation detail: no nalgebra type in the public API,
-      so its 0.x releases cannot break nclex 1.x
-- [ ] Results stay identical on every platform: nalgebra with its `libm-force`
-      feature, checked by the same tests on Linux, Windows and macOS
-- [ ] Licence policy reviewed: nalgebra and simba are Apache-2.0 only, while
-      `deny.toml` asks for dependencies usable under both MIT and Apache-2.0
-- [ ] No regression: the differential test against nctab and the benchmarks give
-      the same results for rotate, mirror and scale as before the move
+- Python bindings: a separate crate, `nclex-python`, on PyPI (PyO3 and
+  maturin, abi3 wheels for Linux, Windows and macOS on x86_64 and arm64);
+  nctab runs on nclex where a wheel exists and keeps its Python reference
+  otherwise
+- Incremental lint: the diagnostics of an edited program from the changed
+  lines on, with the state index
+- Move geometry for viewers: each segment's start, end, centre and plane,
+  not only its length
+- Arcs of several turns (`P` on LinuxCNC), and path totals across a change of
+  units (`G20`/`G21`); today lengths are added as written, whatever the units
+  of their lines
+- The words each code accepts, with a source, and a structure rule for words
+  a code does not accept (an `R` without an arc or a cycle)
+- Vendor dialects sourced from the manufacturers' manuals, as new data
+  revisions
+- Lint's syntax and structure rules without the modal state, in builds
+  without the `state` feature
 
-## 2.0 and later — cycle time
+## Removed
 
-Out of scope for 0.x and 1.x (see the non-goals in [goals](goals.md)): a large
-task of its own, which would need machine data that dialects do not carry and
-an API of its own.
+Removed on 2026-12-10, when the roadmap was narrowed to what 1.0 needs. They
+are [non-goals](goals.md#non-goals) for 0.x and 1.x:
 
-- [ ] Cycle time: feed and rapid limits, acceleration per axis and a
-      look-ahead over trapezoid profiles, as machine data; a time per line that
-      sums to the program's, clearly an estimate (overrides and dwell waits
-      left out)
+- **Machine model:** canned cycles expanded into their moves, work offsets
+  (`G54`–`G59.3`, `G92`, `G53`) and machine coordinates, and with them a lint
+  warning for a work offset in a block with a move
+- **Edit** (formerly M5): number formatting and transforms (shift, scale,
+  mirror, rotate, renumber, find and replace). `Program::replace` and
+  `replace_lines` are the lossless primitives that callers build them on
+- **Diff** (formerly M6): NC-aware normalisation and line diff
+- **Toolchain after 1.0:** MSRV 1.100 and nalgebra, which only the transforms
+  needed
+- **Cycle time** (formerly 2.0 and later): machine data, acceleration and
+  look-ahead are machine kinematics

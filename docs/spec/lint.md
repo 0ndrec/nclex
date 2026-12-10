@@ -247,7 +247,7 @@ dialect with more than one delimiter; the built-in dialects have one.
 Specified in their own steps of the [roadmap](../roadmap.md), each with its own
 codes, before they are written. They are built-in rules and run by default
 (N-2.4), so lint finds more than nctab; a caller that wants nctab's findings
-only, as nctab on nclex (M7), chooses nctab's codes.
+only, as nctab would on nclex, chooses nctab's codes.
 
 **N-7.1 `ModalGroupConflict`.** Two `G` words of a line that have different
 codes, whose effects (D-1.4) include two different effects of one group, get
