@@ -3,6 +3,7 @@
 #![cfg(feature = "sim")]
 
 use nclex::dialect::Dialect;
+use nclex::modal::Units;
 use nclex::number::Decimal;
 use nclex::path::{Measure, Reason, path_lengths, segments};
 use nclex::program::Program;
@@ -190,10 +191,11 @@ fn m_4_5_no_centre_from_r() {
     assert_eq!(last("G0 X0 Y0 Z0\nG2 X10 R0"), none);
 }
 
-/// The measure of the last motion line of `text` with an arc tolerance.
+/// The measure of the last motion line of `text`, in millimetres, with an
+/// arc tolerance.
 fn last_with_tolerance(text: &str, tolerance: &str) -> Measure {
     let dialect = Dialect::fanuc_mill()
-        .with_arc_tolerance(decimal(tolerance))
+        .with_arc_tolerance(Units::Millimetre, decimal(tolerance))
         .unwrap();
     last_in(&Program::new(text, dialect).unwrap(), 3)
 }
@@ -232,6 +234,18 @@ fn m_4_5_a_chord_beyond_the_arc_tolerance_has_no_centre() {
         last_with_tolerance("G0 X-24.5 Y-50 Z0\nG3 X-17.5 Y-49.992 R-3.5", "0"),
         none
     );
+}
+
+#[test]
+fn m_4_5_the_arc_tolerance_of_the_lines_units() {
+    let none = Measure::Unmeasured(Reason::Centre);
+    // 0.0002 in inches: |R| exceeded by exactly that is a half circle.
+    assert_eq!(last("G20 G0 X0 Y0 Z0\nG2 X7.0004 R3.5"), arc("10.996"));
+    // An excess of 0.001, within 0.002 in millimetres, is not in inches.
+    assert_eq!(last("G20 G0 X0 Y0 Z0\nG2 X7.002 R3.5"), none);
+    assert_eq!(last("G21 G0 X0 Y0 Z0\nG2 X7.002 R3.5"), arc("10.999"));
+    // The units a code sets on the arc's own line.
+    assert_eq!(last("G0 X0 Y0 Z0\nG20 G2 X7.002 R3.5"), none);
 }
 
 #[test]

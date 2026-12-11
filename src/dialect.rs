@@ -101,8 +101,8 @@ pub struct Dialect {
     complete: u8,
     addresses: WordAddresses,
     absolute_arc_centres: bool,
-    arc_tolerance: Decimal,
-    radius_tolerance: Decimal,
+    arc_tolerance: Tolerance,
+    radius_tolerance: Tolerance,
     /// The units and the plane before a code sets them (M-2.2).
     default_units: Units,
     default_plane: Plane,
@@ -193,7 +193,7 @@ impl Dialect {
     /// ```
     /// use nclex::dialect::Dialect;
     ///
-    /// assert_eq!(Dialect::built_in_revision("fanuc-mill"), Some(3));
+    /// assert_eq!(Dialect::built_in_revision("fanuc-mill"), Some(4));
     /// assert_eq!(Dialect::built_in_revision("shop"), None);
     /// ```
     #[must_use]
@@ -301,8 +301,8 @@ impl Dialect {
             complete: data.complete,
             addresses: WordAddresses::ISO,
             absolute_arc_centres: false,
-            arc_tolerance: Self::ARC_TOLERANCE,
-            radius_tolerance: Self::RADIUS_TOLERANCE,
+            arc_tolerance: ARC_TOLERANCE,
+            radius_tolerance: RADIUS_TOLERANCE,
             default_units: data.units,
             default_plane: data.plane,
         }
@@ -964,28 +964,27 @@ impl Dialect {
         self
     }
 
-    /// The arc tolerance of the built-in dialects: 0.002, which covers end
-    /// points rounded to 3 decimals.
-    pub const ARC_TOLERANCE: Decimal = Decimal::from_valid_parts(2, 3);
-
-    /// How far the half chord of an arc given by `R` may exceed `|R|`, in
-    /// program units (state specification, M-1.5). Within it the arc is
-    /// measured as a half circle; 0 accepts no excess, as nctab.
+    /// How far the half chord of an arc given by `R` may exceed `|R|` in a
+    /// line in `units` (state specification, M-1.5). Within it the arc is
+    /// measured as a half circle; 0 accepts no excess, as nctab. The built-in
+    /// dialects have 0.002 mm and 0.0002 in, which cover end points rounded to
+    /// 3 decimals in millimetres and to 4 in inches.
     ///
     /// ```
     /// use nclex::dialect::Dialect;
+    /// use nclex::modal::Units;
     ///
-    /// assert_eq!(Dialect::fanuc_mill().arc_tolerance().to_string(), "0.002");
-    /// let exact = Dialect::fanuc_mill().with_arc_tolerance("0".parse()?)?;
-    /// assert_eq!(exact.arc_tolerance().to_string(), "0");
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// let mill = Dialect::fanuc_mill();
+    /// assert_eq!(mill.arc_tolerance(Units::Millimetre).to_string(), "0.002");
+    /// assert_eq!(mill.arc_tolerance(Units::Inch).to_string(), "0.0002");
     /// ```
     #[must_use]
-    pub const fn arc_tolerance(&self) -> Decimal {
-        self.arc_tolerance
+    pub const fn arc_tolerance(&self, units: Units) -> Decimal {
+        self.arc_tolerance.of(units)
     }
 
-    /// Sets the arc tolerance (M-1.5).
+    /// Sets the arc tolerance in `units` (M-1.5); the other unit system keeps
+    /// its own.
     ///
     /// # Errors
     ///
@@ -994,46 +993,58 @@ impl Dialect {
     ///
     /// ```
     /// use nclex::dialect::{Dialect, DialectErrorKind};
+    /// use nclex::modal::Units;
     ///
-    /// let loose = Dialect::new("shop")?.with_arc_tolerance("0.01".parse()?)?;
-    /// assert_eq!(loose.arc_tolerance().to_string(), "0.01");
-    /// let error = Dialect::new("shop")?.with_arc_tolerance("-1".parse()?).unwrap_err();
+    /// let loose = Dialect::new("shop")?.with_arc_tolerance(Units::Inch, "0.001".parse()?)?;
+    /// assert_eq!(loose.arc_tolerance(Units::Inch).to_string(), "0.001");
+    /// assert_eq!(loose.arc_tolerance(Units::Millimetre).to_string(), "0.002");
+    /// let error = Dialect::new("shop")?
+    ///     .with_arc_tolerance(Units::Millimetre, "-1".parse()?)
+    ///     .unwrap_err();
     /// assert!(matches!(error.kind(), DialectErrorKind::InvalidArcTolerance(_)));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
-    pub fn with_arc_tolerance(mut self, tolerance: Decimal) -> Result<Self, DialectError> {
+    pub fn with_arc_tolerance(
+        mut self,
+        units: Units,
+        tolerance: Decimal,
+    ) -> Result<Self, DialectError> {
         if tolerance.mantissa() < 0 {
             return Err(DialectError::new(DialectErrorKind::InvalidArcTolerance(
                 tolerance,
             )));
         }
-        self.arc_tolerance = tolerance;
+        *self.arc_tolerance.of_mut(units) = tolerance;
         Ok(self)
     }
 
-    /// The radius tolerance of the built-in dialects: 0.001.
-    pub const RADIUS_TOLERANCE: Decimal = Decimal::from_valid_parts(1, 3);
-
     /// How far the radius of an `I J K` arc at its end may differ from its
-    /// radius at the start, in program units (lint specification, N-1.4).
+    /// radius at the start in a line in `units` (lint specification, N-1.4).
+    /// The built-in dialects have 0.001 mm and 0.0001 in.
     ///
     /// ```
     /// use nclex::dialect::Dialect;
+    /// use nclex::modal::Units;
     ///
-    /// assert_eq!(Dialect::fanuc_mill().radius_tolerance().to_string(), "0.001");
+    /// let mill = Dialect::fanuc_mill();
+    /// assert_eq!(mill.radius_tolerance(Units::Millimetre).to_string(), "0.001");
+    /// assert_eq!(mill.radius_tolerance(Units::Inch).to_string(), "0.0001");
     /// ```
     #[must_use]
-    pub const fn radius_tolerance(&self) -> Decimal {
-        self.radius_tolerance
+    pub const fn radius_tolerance(&self, units: Units) -> Decimal {
+        self.radius_tolerance.of(units)
     }
 
-    /// Sets the radius tolerance (N-1.4).
+    /// Sets the radius tolerance in `units` (N-1.4); the other unit system
+    /// keeps its own.
     ///
     /// ```
     /// use nclex::dialect::Dialect;
+    /// use nclex::modal::Units;
     ///
-    /// let loose = Dialect::new("shop")?.with_radius_tolerance("0.01".parse()?)?;
-    /// assert_eq!(loose.radius_tolerance().to_string(), "0.01");
+    /// let loose = Dialect::new("shop")?.with_radius_tolerance(Units::Millimetre, "0.01".parse()?)?;
+    /// assert_eq!(loose.radius_tolerance(Units::Millimetre).to_string(), "0.01");
+    /// assert_eq!(loose.radius_tolerance(Units::Inch).to_string(), "0.0001");
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
@@ -1041,13 +1052,17 @@ impl Dialect {
     ///
     /// [`InvalidRadiusTolerance`](DialectErrorKind::InvalidRadiusTolerance) if
     /// it is negative.
-    pub fn with_radius_tolerance(mut self, tolerance: Decimal) -> Result<Self, DialectError> {
+    pub fn with_radius_tolerance(
+        mut self,
+        units: Units,
+        tolerance: Decimal,
+    ) -> Result<Self, DialectError> {
         if tolerance.mantissa() < 0 {
             return Err(DialectError::new(DialectErrorKind::InvalidRadiusTolerance(
                 tolerance,
             )));
         }
-        self.radius_tolerance = tolerance;
+        *self.radius_tolerance.of_mut(units) = tolerance;
         Ok(self)
     }
 
@@ -1241,6 +1256,46 @@ struct Builtin {
     plane: Plane,
     codes: &'static [Row],
 }
+
+/// A tolerance for each unit system (M-1.5, N-1.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct Tolerance {
+    mm: Decimal,
+    inch: Decimal,
+}
+
+impl Tolerance {
+    /// The tolerance in `units`.
+    const fn of(self, units: Units) -> Decimal {
+        match units {
+            Units::Millimetre => self.mm,
+            Units::Inch => self.inch,
+        }
+    }
+
+    /// The tolerance in `units`, to set.
+    const fn of_mut(&mut self, units: Units) -> &mut Decimal {
+        match units {
+            Units::Millimetre => &mut self.mm,
+            Units::Inch => &mut self.inch,
+        }
+    }
+}
+
+/// The arc tolerance of the built-in dialects: 0.002 mm and 0.0002 in, which
+/// cover end points rounded to 3 decimals in millimetres and to 4 in inches
+/// (M-1.5).
+const ARC_TOLERANCE: Tolerance = Tolerance {
+    mm: Decimal::from_valid_parts(2, 3),
+    inch: Decimal::from_valid_parts(2, 4),
+};
+
+/// The radius tolerance of the built-in dialects: 0.001 mm, nctab's default,
+/// and 0.0001 in, one decimal more (N-1.4).
+const RADIUS_TOLERANCE: Tolerance = Tolerance {
+    mm: Decimal::from_valid_parts(1, 3),
+    inch: Decimal::from_valid_parts(1, 4),
+};
 
 /// A row of a built-in code table.
 const fn row(

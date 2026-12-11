@@ -66,11 +66,15 @@ A file with the key `format` is written for a later dialect file form (format
 names the key and the version it needs, rather than read as this form with its
 other keys ignored.
 
-**M-1.5 Arc tolerance.** A dialect has an arc tolerance `t`, a decimal of at
-least 0 in program units: how far the half chord of an arc given by `R` may
-exceed `|R|` (M-4.5), as a control accepts end points that CAM output rounded.
-The built-in dialects have `t = 0.002`, which covers end points rounded to 3
-decimals; `t = 0` accepts no excess, as nctab.
+**M-1.5 Arc tolerance.** A dialect has an arc tolerance `t` for each unit
+system, a decimal of at least 0 in those units: how far the half chord of an
+arc given by `R` may exceed `|R|` (M-4.5) in a line in those units (M-2.1), as
+a control accepts end points that CAM output rounded. The built-in dialects
+have `t = 0.002` in millimetres and `t = 0.0002` in inches, which cover end
+points rounded to 3 decimals in millimetres and to 4 in inches: rounding the
+end points and `R` changes the excess by at most 1.21 steps of the last
+decimal.
+`t = 0` accepts no excess, as nctab.
 
 ## 2. State of a line
 
@@ -184,7 +188,8 @@ which is nctab's, so that the result is the same bit for bit:
 2. `mu = (su + eu) / 2`, `mv = (sv + ev) / 2`; `du = eu − su`, `dv = ev − sv`.
 3. `c² = du·du + dv·dv`. If it is 0, there is no centre (*centre*).
 4. `h² = r·r − c²/4`. If it is below `−10⁻⁹`, there is no centre (*centre*),
-   unless the dialect's arc tolerance `t` (M-1.5) is above 0 and the chord is
+   unless the dialect's arc tolerance `t` for the line's units (M-1.5) is
+   above 0 and the chord is
    at most `2(|R| + t)`, compared exactly from the decimals of the start, end,
    `R` and `t`; then the arc is a half circle. `h = √max(h², 0)`, `c = √c²`.
 5. `nu = −dv / c`, `nv = du / c` (the unit normal to the chord, to the left of
@@ -270,9 +275,10 @@ built-in dialect.
 
 **M-5.5 Arc tolerance.** nctab has no arc tolerance: an `R` arc whose chord
 exceeds `2|R|` by more than float noise is not measured. nclex accepts an excess
-of the half chord up to the dialect's arc tolerance (M-1.5), 0.002 in the
-built-in dialects, and measures such an arc as a half circle. With a tolerance
-of 0 nclex measures what nctab measures; the differential test uses 0.
+of the half chord up to the dialect's arc tolerance for the line's units
+(M-1.5), 0.002 mm or 0.0002 in in the built-in dialects, and measures such an
+arc as a half circle. With a tolerance of 0 nclex measures what nctab
+measures; the differential test uses 0 in both units.
 
 **M-5.6 Initial units.** nctab's state has no units until a code sets them;
 nclex's has the dialect's default units from the first line (M-2.2). Under the

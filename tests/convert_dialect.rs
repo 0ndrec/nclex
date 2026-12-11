@@ -56,7 +56,7 @@ fn a_based_file_is_frozen_in_the_complete_form() {
     let original = write(
         &dir,
         "vmc.toml",
-        "format = 2\nname = \"shop-vmc\"\nbase = \"fanuc-mill\"\nbase_revision = 3\n",
+        "format = 2\nname = \"shop-vmc\"\nbase = \"fanuc-mill\"\nbase_revision = 4\n",
     );
     let written = example::convert(&original).unwrap();
     let text = fs::read_to_string(&written).unwrap();

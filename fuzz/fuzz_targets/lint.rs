@@ -11,6 +11,7 @@
 use libfuzzer_sys::fuzz_target;
 use nclex::dialect::Dialect;
 use nclex::lint::{Category, Lint, Severity, lint};
+use nclex::modal::Units;
 use nclex::number::Decimal;
 use nclex::program::Program;
 
@@ -25,13 +26,18 @@ fuzz_target!(|data: &[u8]| {
         3 => Dialect::siemens_iso(),
         _ => Dialect::generic_iso(),
     };
-    // 0 to 0.255 in steps of 0.001, so that both arc rules' tolerances vary.
-    let tolerance = Decimal::new(i64::from(*tolerance), 3).unwrap();
-    let dialect = dialect
-        .with_arc_tolerance(tolerance)
-        .unwrap()
-        .with_radius_tolerance(tolerance)
-        .unwrap();
+    // 0 to 0.255 mm in steps of 0.001, and the same digits one decimal
+    // further in inches, so that both arc rules' tolerances vary in both
+    // unit systems.
+    let mut dialect = dialect;
+    for (units, scale) in [(Units::Millimetre, 3), (Units::Inch, 4)] {
+        let tolerance = Decimal::new(i64::from(*tolerance), scale).unwrap();
+        dialect = dialect
+            .with_arc_tolerance(units, tolerance)
+            .unwrap()
+            .with_radius_tolerance(units, tolerance)
+            .unwrap();
+    }
     let source = String::from_utf8_lossy(source).into_owned();
     let program = Program::new(source, dialect).unwrap();
 

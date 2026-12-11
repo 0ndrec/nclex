@@ -9,9 +9,9 @@ use crate::modal::{
     Units,
 };
 
-/// `fanuc-mill`, revision 3.
+/// `fanuc-mill`, revision 4.
 pub(super) const FANUC_MILL: Builtin = Builtin {
-    revision: 3,
+    revision: 4,
     complete: 3,
     units: Units::Millimetre,
     plane: Plane::XY,
@@ -92,9 +92,9 @@ pub(super) const FANUC_MILL: Builtin = Builtin {
     ],
 };
 
-/// `fanuc-turn`, revision 3.
+/// `fanuc-turn`, revision 4.
 pub(super) const FANUC_TURN: Builtin = Builtin {
-    revision: 3,
+    revision: 4,
     complete: 3,
     units: Units::Millimetre,
     plane: Plane::ZX,
@@ -172,9 +172,9 @@ pub(super) const FANUC_TURN: Builtin = Builtin {
     ],
 };
 
-/// `haas-mill`, revision 3.
+/// `haas-mill`, revision 4.
 pub(super) const HAAS_MILL: Builtin = Builtin {
-    revision: 3,
+    revision: 4,
     complete: 3,
     units: Units::Millimetre,
     plane: Plane::XY,
@@ -277,9 +277,9 @@ pub(super) const HAAS_MILL: Builtin = Builtin {
     ],
 };
 
-/// `siemens-iso`, revision 3.
+/// `siemens-iso`, revision 4.
 pub(super) const SIEMENS_ISO: Builtin = Builtin {
-    revision: 3,
+    revision: 4,
     complete: 3,
     units: Units::Millimetre,
     plane: Plane::XY,
@@ -360,9 +360,9 @@ pub(super) const SIEMENS_ISO: Builtin = Builtin {
     ],
 };
 
-/// `generic-iso`, revision 3.
+/// `generic-iso`, revision 4.
 pub(super) const GENERIC_ISO: Builtin = Builtin {
-    revision: 3,
+    revision: 4,
     complete: 3,
     units: Units::Millimetre,
     plane: Plane::XY,

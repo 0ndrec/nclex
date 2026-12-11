@@ -25,18 +25,20 @@ has the effect `tool-change` (D-1.4): `M6`, after a `T` word, in the built-in
 milling dialects and `generic-iso`. In `fanuc-turn` no code has it: the `T`
 word alone selects a tool and its offset (`T0101`).
 
-**N-1.3 File form.** The keys `codes`, `complete_codes` and
-`radius_tolerance` of D-3; nctab's `gcodes`, `mcodes` and
-`toolchange_patterns` are read by the adapter (D-6).
+**N-1.3 File form.** The keys `codes`, `complete_codes`,
+`radius_tolerance_mm` and `radius_tolerance_inch` of D-3; nctab's `gcodes`,
+`mcodes` and `toolchange_patterns` are read by the adapter (D-6).
 
-**N-1.4 Radius tolerance.** A dialect has a radius tolerance `r_t`, a decimal
-of at least 0 in program units: how much the radius of an `I J K` arc at its
-end point may differ from its radius at its start point (N-5.1, step 8), as a
-control accepts centres that CAM output rounded. The built-in dialects have
-`r_t = 0.001`, the value of nctab's default, kept until the per-unit
-tolerances are chosen. It sits next to the arc tolerance (M-1.5): both
-describe what the control accepts, and the per-unit tolerances planned in the
-[roadmap](../roadmap.md) cover both.
+**N-1.4 Radius tolerance.** A dialect has a radius tolerance `r_t` for each
+unit system, a decimal of at least 0 in those units: how much the radius of an
+`I J K` arc at its end point may differ from its radius at its start point in
+a line in those units (N-5.1, step 8), as a control accepts centres that CAM
+output rounded. The built-in dialects have `r_t = 0.001` in millimetres,
+nctab's default, and `r_t = 0.0001` in inches. Programs in inches are written
+with one decimal more than in millimetres, 4 against 3, so each built-in
+tolerance in inches is the one in millimetres with one decimal more, as for
+the arc tolerance (M-1.5), which sits next to it: both describe what the
+control accepts.
 
 **N-1.5 Codes by their effects.** Rules know a code by its effects (D-1.4),
 never by its number. The *codes of* an effect are the codes of the dialect
@@ -249,13 +251,15 @@ applies:
 5. `R` with start and end equal in `u` and `v`: error `arc-r-full-circle`,
    `R cannot describe a full circle; use I/J/K`.
 6. `R` for which M-4.5 finds no centre in its steps 3 and 4, with the dialect's
-   arc tolerance (M-1.5): error `arc-r-too-small`, `chord is longer than 2*R5.`
+   arc tolerance for the line's units (M-1.5): error `arc-r-too-small`,
+   `chord is longer than 2*R5.`
    (the `R` word's text).
 7. A centre word without a number: nothing more.
 8. Otherwise the centre comes from the centre words as in M-4.6 (a missing word
    is 0; a sum that does not fit a decimal: nothing more). With `r₀` the
    distance from the start to the centre and `r₁` from the end, if
-   `|r₀ − r₁| > r_t` (N-1.4), compared exactly, an error `arc-radius-mismatch`:
+   `|r₀ − r₁| > r_t`, the radius tolerance for the line's units (N-1.4),
+   compared exactly, an error `arc-radius-mismatch`:
    `start and end radii differ by 0.0123`, the exact difference rounded to 4
    decimals, ties to even.
 
@@ -268,9 +272,10 @@ word is not judged by N-3.3, and such an `R` or centre word ends N-5.1.
 words missing, takes the start point as the centre and may report
 `arc-radius-mismatch`; nclex stops at step 4.
 
-**N-6.3 Arc tolerance.** nctab has none: with the built-in tolerance 0.002 an
-`R` arc whose half chord exceeds `|R|` by up to 0.002 is not `arc-r-too-small`
-in nclex (M-5.5). With a tolerance of 0 the result is nctab's.
+**N-6.3 Arc tolerance.** nctab has none: with the built-in tolerances an `R`
+arc whose half chord exceeds `|R|` by up to 0.002 mm or 0.0002 in is not
+`arc-r-too-small` in nclex (M-5.5). With a tolerance of 0 the result is
+nctab's.
 
 **N-6.4 Exact radii.** nctab takes both radii with `Decimal.sqrt` (28
 significant digits), subtracts and rounds; nclex compares and rounds the exact
@@ -285,8 +290,10 @@ characters Python does not print (format characters, separators, unassigned
 ones); nclex escapes only control characters.
 
 **N-6.7 Radius tolerance.** In nctab the radius tolerance is an option of the
-check (`--arc-tolerance`, default 0.001); in nclex it is the dialect's
-(N-1.4), with the same default.
+check (`--arc-tolerance`, default 0.001), one value whatever the units; in
+nclex it is the dialect's for each unit system (N-1.4): the same default in
+millimetres, one decimal more in inches. The differential test gives inches
+nctab's 0.001.
 
 **N-6.9 Codes with effects.** As D-7.2: a code with an effect is known, so
 nclex gives no `unknown-code` for it where nctab's dictionary leaves it out.
