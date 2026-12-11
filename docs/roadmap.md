@@ -180,9 +180,14 @@ on one of them has to follow at most once.
 - [ ] A dialect file based on any dialect value, not only a built-in one: the
       caller finds the base (nclex reads no files), so a shop derives each
       machine from a dialect of its own
+- [x] A code with no document behind it has no `source` in the data files,
+      instead of the identifier `nctab` on 359 codes, and the test counts
+      those codes (D-5.2); a revision rises once a release and only when the
+      dialect changes, not its sources or layout, and CI compares the data
+      files with the last release (D-5.3)
 - [ ] `generic-iso` sourced from public documents, GOST 20999-83 and NIST
       RS274NGC ([research](research/code-dictionaries.md)); in the other
-      dialects the codes with source `nctab` only go down in number (D-5.2),
+      dialects the codes without a source only go down in number (D-5.2),
       and do not hold back a release
 - [ ] Syntax: a number without a decimal point where the control reads it in
       its least input increment (`X10` is 0.010 mm on a Fanuc control unless
