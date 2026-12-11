@@ -38,8 +38,8 @@ Three principles decide every rule below:
 | axes | the addresses of axis words | L-3 |
 | word addresses | tool, radius offset, length offset, feed, speed | [M-1.2](state.md) |
 | arc centres | `I J K` as offsets from the start point, or absolute | M-1.3 |
-| arc tolerance | how far an `R` arc's half chord may exceed `\|R\|` | M-1.5 |
-| radius tolerance | how far an `I J K` arc's end radius may differ from its start radius | [N-1.4](lint.md) |
+| arc tolerances | for each unit system, how far an `R` arc's half chord may exceed `\|R\|` | M-1.5 |
+| radius tolerances | for each unit system, how far an `I J K` arc's end radius may differ from its start radius | [N-1.4](lint.md) |
 | default units | millimetres or inches: the units of the lines before the first code that sets them | M-2.2 |
 | default plane | XY, ZX or YZ: the plane of the lines before the first code that sets it | M-2.2 |
 | codes | the G and M codes the control knows (D-1.3) | |
@@ -107,7 +107,8 @@ are pairwise different letters; the block skip, the program delimiters and the
 characters of its comment forms (`;`, or `(` and `)`) are pairwise different and none is a letter
 or a digit. A list (axes, delimiters, comment forms) has no repeated item.
 
-**D-2.2 Tolerances.** The arc and radius tolerances are decimals of at least 0.
+**D-2.2 Tolerances.** The arc and radius tolerances, one of each for
+millimetres and one for inches, are decimals of at least 0.
 
 **D-2.3 Everywhere.** These rules hold for every dialect value, however it was
 made: a builder method (`with_axes`, `with_address`, `with_code`, …) that would
@@ -133,8 +134,10 @@ block_skip = "/"                 # "" for none
 block_number = "N"
 axes = ["X", "Z", "C"]
 arc_centres = "incremental"      # or "absolute"
-arc_tolerance = "0.002"
-radius_tolerance = "0.001"
+arc_tolerance_mm = "0.002"
+arc_tolerance_inch = "0.0002"
+radius_tolerance_mm = "0.001"
+radius_tolerance_inch = "0.0001"
 default_units = "mm"             # or "inch"
 default_plane = "zx"             # or "xy", "yz"
 complete_codes = []              # ["G", "M"] when the tables list every code
@@ -166,7 +169,7 @@ only what differs:
 format = 2
 name = "shop-vmc"
 base = "fanuc-mill"
-base_revision = 3
+base_revision = 4
 axes = ["X", "Y", "Z", "A"]      # replaces the base's list
 default_units = "inch"
 
@@ -181,9 +184,11 @@ G = ["15", "16"]
 ```
 
 - `format`, `name`, `base` and `base_revision` are required.
-- Any field of the complete form except `codes` may be given; it replaces the
+- Any key of the complete form except `codes` may be given; it replaces the
   base's value whole. Nothing is merged: `axes` above is the whole list, and
-  `words`, if given, has all five addresses.
+  `words`, if given, has all five addresses. Each tolerance key is a value of
+  its own: `arc_tolerance_inch` alone changes the arc tolerance in inches
+  only.
 - `add` adds codes the base does not know; `replace` replaces whole the entry
   of a code the base knows (effects and description together); `remove` lists
   codes the base knows that this control does not. Each is optional and has
@@ -197,7 +202,8 @@ quoted: an unquoted `54.1` is a table `54` holding `1`. Each value has exactly
 one key, so a table cannot name a code twice.
 
 **D-3.4 Decimals** (the tolerances) are strings of a decimal (`"0.002"`), never
-numbers, so that they are read exactly as written.
+numbers, so that they are read exactly as written. Each tolerance has one key
+per unit system, `_mm` and `_inch`, as LinuxCNC has: one key holds one value.
 
 **D-3.5 Writing.** A dialect is always written in the complete form of
 format 2, with no `base`; this is how a dialect based on a built-in is frozen,
@@ -212,7 +218,9 @@ Such a file is refused until it is given a name of its own.
 **D-3.6 The form of 0.3.** A file without the key `format` is a file of nclex
 0.3: nctab's profile keys plus `arc_tolerance` (M-1.4). It is read by the
 adapter of section 6 with the differences that let every 0.3 file load as it
-did: `label` is optional; `arc_tolerance` is accepted in the form of M-1.4;
+did: `label` is optional; `arc_tolerance` is accepted in the form of M-1.4
+and is the arc tolerance in both unit systems, as 0.3 had one in program
+units, the tolerances it does not give being those of D-6.2;
 `id` is any text, as in 0.3, so that a dialect may carry a name outside D-1.2
 until it is converted; and the axes default to those of 0.3,
 `X Y Z A B C U V W`, rather than nctab's `X Y Z A B C`. As in the adapter, an
@@ -234,7 +242,9 @@ the key or code concerned and, where there is one, the fix:
    (`id`, `gcodes`, `mcodes`, `toolchange_patterns`) is told that a file of
    that form has no `format` key, or is read with the adapter (D-6). In a file
    without `format`, a key of format 2 (`name`, `codes`, `base`) is told that
-   the file lacks `format = 2`.
+   the file lacks `format = 2`. In a file of format 2, `arc_tolerance`, the key
+   of 0.3, is told that format 2 gives a tolerance per unit system,
+   `arc_tolerance_mm` and `arc_tolerance_inch`.
 3. **Missing key**: a field of the complete form, or `name`, `base`,
    `base_revision` of the based form.
 4. **Mixed forms**: `codes` with `base`; `add`, `replace`, `remove` or
@@ -289,6 +299,11 @@ length compensation to `G43`, `G44` and `G49` where the dialect knows them
 Revision 3 gives each dialect its default units and plane, which 0.3 left
 unknown and took from `G17`: millimetres in all five, and the plane XY but in
 `fanuc-turn`, a lathe, whose plane is ZX.
+
+Revision 4 gives each dialect its tolerances for each unit system (M-1.5,
+N-1.4), where 0.3 had one value whatever the units: in millimetres those of
+revision 3, 0.002 for `R` arcs and 0.001 for `I J K` arcs, and in inches the
+same with one decimal more, 0.0002 and 0.0001.
 
 **D-5.2 Sources.** `data/sources.toml` lists the documents the data comes from,
 each with an identifier, title, edition or year, and where it can be obtained.
@@ -346,8 +361,9 @@ refused, as nctab refuses it.
   starts in it.
 - `label`, `max_block_number`, `arc_ijk`, `arc_r`, `diameter_mode`, `case`,
   `decimal_sep`, `digits` are read and not used.
-- The tolerances, which nctab profiles do not have: arc tolerance 0.002
-  (M-1.5), radius tolerance 0.001 (N-1.4).
+- The tolerances, which nctab profiles do not have, are those of the built-in
+  dialects: arc tolerance 0.002 mm and 0.0002 in (M-1.5), radius tolerance
+  0.001 mm and 0.0001 in (N-1.4).
 
 **D-6.3 One way.** The adapter only reads. A dialect is written in nclex's form
 (D-3.5); nctab's profiles stay nctab's files.
