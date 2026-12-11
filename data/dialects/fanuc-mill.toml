@@ -23,78 +23,78 @@ feed = "F"
 speed = "S"
 
 [codes.G]
-"0" = { effects = ["rapid"], source = "nctab" }
-"1" = { effects = ["linear"], source = "nctab" }
-"2" = { effects = ["arc-cw"], source = "nctab" }
-"3" = { effects = ["arc-ccw"], source = "nctab" }
-"4" = { source = "nctab" }
-"9" = { source = "nctab" }
-"10" = { source = "nctab" }
-"15" = { source = "nctab" }
-"16" = { source = "nctab" }
-"17" = { effects = ["plane-xy"], source = "nctab" }
-"18" = { effects = ["plane-zx"], source = "nctab" }
-"19" = { effects = ["plane-yz"], source = "nctab" }
-"20" = { effects = ["inch"], source = "nctab" }
-"21" = { effects = ["mm"], source = "nctab" }
-"28" = { effects = ["reference-return"], source = "nctab" }
-"30" = { effects = ["reference-return"], source = "nctab" }
-"40" = { effects = ["comp-off"], source = "nctab" }
-"41" = { effects = ["comp-left"], source = "nctab" }
-"42" = { effects = ["comp-right"], source = "nctab" }
-"43" = { effects = ["length-comp-positive"], source = "nctab" }
-"44" = { effects = ["length-comp-negative"], source = "nctab" }
-"49" = { effects = ["length-comp-off"], source = "nctab" }
-"50" = { source = "nctab" }
-"51" = { source = "nctab" }
-"52" = { source = "nctab" }
-"53" = { effects = ["reference-return"], source = "nctab" }
-"54" = { source = "nctab" }
-"55" = { source = "nctab" }
-"56" = { source = "nctab" }
-"57" = { source = "nctab" }
-"58" = { source = "nctab" }
-"59" = { source = "nctab" }
-"61" = { source = "nctab" }
-"64" = { source = "nctab" }
-"65" = { source = "nctab" }
-"66" = { source = "nctab" }
-"67" = { source = "nctab" }
-"68" = { source = "nctab" }
-"69" = { source = "nctab" }
-"73" = { effects = ["cycle"], source = "nctab" }
-"74" = { effects = ["cycle"], source = "nctab" }
-"76" = { effects = ["cycle"], source = "nctab" }
-"80" = { effects = ["cancel-cycle"], source = "nctab" }
-"81" = { effects = ["cycle"], source = "nctab" }
-"82" = { effects = ["cycle"], source = "nctab" }
-"83" = { effects = ["cycle"], source = "nctab" }
-"84" = { effects = ["cycle"], source = "nctab" }
-"85" = { effects = ["cycle"], source = "nctab" }
-"86" = { effects = ["cycle"], source = "nctab" }
-"87" = { effects = ["cycle"], source = "nctab" }
-"88" = { effects = ["cycle"], source = "nctab" }
-"89" = { effects = ["cycle"], source = "nctab" }
-"90" = { effects = ["absolute"], source = "nctab" }
-"91" = { effects = ["incremental"], source = "nctab" }
-"92" = { source = "nctab" }
-"94" = { effects = ["feed-per-minute"], source = "nctab" }
-"95" = { effects = ["feed-per-revolution"], source = "nctab" }
-"98" = { source = "nctab" }
-"99" = { source = "nctab" }
+"0" = { effects = ["rapid"] }
+"1" = { effects = ["linear"] }
+"2" = { effects = ["arc-cw"] }
+"3" = { effects = ["arc-ccw"] }
+"4" = {}
+"9" = {}
+"10" = {}
+"15" = {}
+"16" = {}
+"17" = { effects = ["plane-xy"] }
+"18" = { effects = ["plane-zx"] }
+"19" = { effects = ["plane-yz"] }
+"20" = { effects = ["inch"] }
+"21" = { effects = ["mm"] }
+"28" = { effects = ["reference-return"] }
+"30" = { effects = ["reference-return"] }
+"40" = { effects = ["comp-off"] }
+"41" = { effects = ["comp-left"] }
+"42" = { effects = ["comp-right"] }
+"43" = { effects = ["length-comp-positive"] }
+"44" = { effects = ["length-comp-negative"] }
+"49" = { effects = ["length-comp-off"] }
+"50" = {}
+"51" = {}
+"52" = {}
+"53" = { effects = ["reference-return"] }
+"54" = {}
+"55" = {}
+"56" = {}
+"57" = {}
+"58" = {}
+"59" = {}
+"61" = {}
+"64" = {}
+"65" = {}
+"66" = {}
+"67" = {}
+"68" = {}
+"69" = {}
+"73" = { effects = ["cycle"] }
+"74" = { effects = ["cycle"] }
+"76" = { effects = ["cycle"] }
+"80" = { effects = ["cancel-cycle"] }
+"81" = { effects = ["cycle"] }
+"82" = { effects = ["cycle"] }
+"83" = { effects = ["cycle"] }
+"84" = { effects = ["cycle"] }
+"85" = { effects = ["cycle"] }
+"86" = { effects = ["cycle"] }
+"87" = { effects = ["cycle"] }
+"88" = { effects = ["cycle"] }
+"89" = { effects = ["cycle"] }
+"90" = { effects = ["absolute"] }
+"91" = { effects = ["incremental"] }
+"92" = {}
+"94" = { effects = ["feed-per-minute"] }
+"95" = { effects = ["feed-per-revolution"] }
+"98" = {}
+"99" = {}
 
 [codes.M]
-"0" = { source = "nctab" }
-"1" = { source = "nctab" }
-"2" = { effects = ["spindle-stop", "program-end"], source = "nctab" }
-"3" = { effects = ["spindle-cw"], source = "nctab" }
-"4" = { effects = ["spindle-ccw"], source = "nctab" }
-"5" = { effects = ["spindle-stop"], source = "nctab" }
-"6" = { effects = ["tool-change"], source = "nctab" }
-"7" = { effects = ["coolant-on"], source = "nctab" }
-"8" = { effects = ["coolant-on"], source = "nctab" }
-"9" = { effects = ["coolant-off"], source = "nctab" }
-"19" = { effects = ["spindle-stop"], source = "nctab" }
-"30" = { effects = ["spindle-stop", "program-end"], source = "nctab" }
-"98" = { source = "nctab" }
-"99" = { source = "nctab" }
+"0" = {}
+"1" = {}
+"2" = { effects = ["spindle-stop", "program-end"] }
+"3" = { effects = ["spindle-cw"] }
+"4" = { effects = ["spindle-ccw"] }
+"5" = { effects = ["spindle-stop"] }
+"6" = { effects = ["tool-change"] }
+"7" = { effects = ["coolant-on"] }
+"8" = { effects = ["coolant-on"] }
+"9" = { effects = ["coolant-off"] }
+"19" = { effects = ["spindle-stop"] }
+"30" = { effects = ["spindle-stop", "program-end"] }
+"98" = {}
+"99" = {}
