@@ -661,6 +661,12 @@ impl<'p> Line<'p> {
         LineFacts::of(self.tokens(), self.program.dialect())
     }
 
+    /// The dialect of the line's program.
+    #[inline]
+    pub(crate) const fn dialect(&self) -> &'p Dialect {
+        self.program.dialect()
+    }
+
     /// The line's kind (L-6.3) alone, read from the packed tokens: the same as
     /// `facts().kind()`, without decoding token texts.
     #[cfg(all(test, feature = "sim"))]

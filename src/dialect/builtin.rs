@@ -4,11 +4,14 @@
 //! with `NCLEX_BLESS=1`.
 
 use super::{Builtin, row};
-use crate::modal::{Compensation, Distance, Effect as E, FeedMode, Motion, Plane, Spindle, Units};
+use crate::modal::{
+    Compensation, Distance, Effect as E, FeedMode, LengthCompensation, Motion, Plane, Spindle,
+    Units,
+};
 
-/// `fanuc-mill`, revision 1.
+/// `fanuc-mill`, revision 2.
 pub(super) const FANUC_MILL: Builtin = Builtin {
-    revision: 1,
+    revision: 2,
     complete: 3,
     codes: &[
         row(b'G', 0, 0, &[E::Motion(Motion::Rapid)], None),
@@ -30,9 +33,9 @@ pub(super) const FANUC_MILL: Builtin = Builtin {
         row(b'G', 40, 0, &[E::Compensation(Compensation::Off)], None),
         row(b'G', 41, 0, &[E::Compensation(Compensation::Left)], None),
         row(b'G', 42, 0, &[E::Compensation(Compensation::Right)], None),
-        row(b'G', 43, 0, &[], None),
-        row(b'G', 44, 0, &[], None),
-        row(b'G', 49, 0, &[], None),
+        row(b'G', 43, 0, &[E::LengthCompensation(LengthCompensation::Positive)], None),
+        row(b'G', 44, 0, &[E::LengthCompensation(LengthCompensation::Negative)], None),
+        row(b'G', 49, 0, &[E::LengthCompensation(LengthCompensation::Off)], None),
         row(b'G', 50, 0, &[], None),
         row(b'G', 51, 0, &[], None),
         row(b'G', 52, 0, &[], None),
@@ -72,24 +75,24 @@ pub(super) const FANUC_MILL: Builtin = Builtin {
         row(b'G', 99, 0, &[], None),
         row(b'M', 0, 0, &[], None),
         row(b'M', 1, 0, &[], None),
-        row(b'M', 2, 0, &[E::Spindle(Spindle::Stopped)], None),
+        row(b'M', 2, 0, &[E::Spindle(Spindle::Stopped), E::ProgramEnd], None),
         row(b'M', 3, 0, &[E::Spindle(Spindle::Clockwise)], None),
         row(b'M', 4, 0, &[E::Spindle(Spindle::CounterClockwise)], None),
         row(b'M', 5, 0, &[E::Spindle(Spindle::Stopped)], None),
-        row(b'M', 6, 0, &[], None),
+        row(b'M', 6, 0, &[E::ToolChange], None),
         row(b'M', 7, 0, &[E::Coolant(true)], None),
         row(b'M', 8, 0, &[E::Coolant(true)], None),
         row(b'M', 9, 0, &[E::Coolant(false)], None),
         row(b'M', 19, 0, &[E::Spindle(Spindle::Stopped)], None),
-        row(b'M', 30, 0, &[E::Spindle(Spindle::Stopped)], None),
+        row(b'M', 30, 0, &[E::Spindle(Spindle::Stopped), E::ProgramEnd], None),
         row(b'M', 98, 0, &[], None),
         row(b'M', 99, 0, &[], None),
     ],
 };
 
-/// `fanuc-turn`, revision 1.
+/// `fanuc-turn`, revision 2.
 pub(super) const FANUC_TURN: Builtin = Builtin {
-    revision: 1,
+    revision: 2,
     complete: 3,
     codes: &[
         row(b'G', 0, 0, &[E::Motion(Motion::Rapid)], None),
@@ -147,7 +150,7 @@ pub(super) const FANUC_TURN: Builtin = Builtin {
         row(b'G', 99, 0, &[], None),
         row(b'M', 0, 0, &[], None),
         row(b'M', 1, 0, &[], None),
-        row(b'M', 2, 0, &[E::Spindle(Spindle::Stopped)], None),
+        row(b'M', 2, 0, &[E::Spindle(Spindle::Stopped), E::ProgramEnd], None),
         row(b'M', 3, 0, &[E::Spindle(Spindle::Clockwise)], None),
         row(b'M', 4, 0, &[E::Spindle(Spindle::CounterClockwise)], None),
         row(b'M', 5, 0, &[E::Spindle(Spindle::Stopped)], None),
@@ -159,15 +162,15 @@ pub(super) const FANUC_TURN: Builtin = Builtin {
         row(b'M', 12, 0, &[], None),
         row(b'M', 13, 0, &[], None),
         row(b'M', 19, 0, &[E::Spindle(Spindle::Stopped)], None),
-        row(b'M', 30, 0, &[E::Spindle(Spindle::Stopped)], None),
+        row(b'M', 30, 0, &[E::Spindle(Spindle::Stopped), E::ProgramEnd], None),
         row(b'M', 98, 0, &[], None),
         row(b'M', 99, 0, &[], None),
     ],
 };
 
-/// `haas-mill`, revision 1.
+/// `haas-mill`, revision 2.
 pub(super) const HAAS_MILL: Builtin = Builtin {
-    revision: 1,
+    revision: 2,
     complete: 3,
     codes: &[
         row(b'G', 0, 0, &[E::Motion(Motion::Rapid)], None),
@@ -191,10 +194,10 @@ pub(super) const HAAS_MILL: Builtin = Builtin {
         row(b'G', 40, 0, &[E::Compensation(Compensation::Off)], None),
         row(b'G', 41, 0, &[E::Compensation(Compensation::Left)], None),
         row(b'G', 42, 0, &[E::Compensation(Compensation::Right)], None),
-        row(b'G', 43, 0, &[], None),
-        row(b'G', 44, 0, &[], None),
+        row(b'G', 43, 0, &[E::LengthCompensation(LengthCompensation::Positive)], None),
+        row(b'G', 44, 0, &[E::LengthCompensation(LengthCompensation::Negative)], None),
         row(b'G', 47, 0, &[], None),
-        row(b'G', 49, 0, &[], None),
+        row(b'G', 49, 0, &[E::LengthCompensation(LengthCompensation::Off)], None),
         row(b'G', 50, 0, &[], None),
         row(b'G', 51, 0, &[], None),
         row(b'G', 52, 0, &[], None),
@@ -238,11 +241,11 @@ pub(super) const HAAS_MILL: Builtin = Builtin {
         row(b'G', 187, 0, &[], None),
         row(b'M', 0, 0, &[], None),
         row(b'M', 1, 0, &[], None),
-        row(b'M', 2, 0, &[E::Spindle(Spindle::Stopped)], None),
+        row(b'M', 2, 0, &[E::Spindle(Spindle::Stopped), E::ProgramEnd], None),
         row(b'M', 3, 0, &[E::Spindle(Spindle::Clockwise)], None),
         row(b'M', 4, 0, &[E::Spindle(Spindle::CounterClockwise)], None),
         row(b'M', 5, 0, &[E::Spindle(Spindle::Stopped)], None),
-        row(b'M', 6, 0, &[], None),
+        row(b'M', 6, 0, &[E::ToolChange], None),
         row(b'M', 7, 0, &[E::Coolant(true)], None),
         row(b'M', 8, 0, &[E::Coolant(true)], None),
         row(b'M', 9, 0, &[E::Coolant(false)], None),
@@ -250,7 +253,7 @@ pub(super) const HAAS_MILL: Builtin = Builtin {
         row(b'M', 12, 0, &[], None),
         row(b'M', 19, 0, &[E::Spindle(Spindle::Stopped)], None),
         row(b'M', 21, 0, &[], None),
-        row(b'M', 30, 0, &[E::Spindle(Spindle::Stopped)], None),
+        row(b'M', 30, 0, &[E::Spindle(Spindle::Stopped), E::ProgramEnd], None),
         row(b'M', 31, 0, &[], None),
         row(b'M', 33, 0, &[], None),
         row(b'M', 34, 0, &[], None),
@@ -268,9 +271,9 @@ pub(super) const HAAS_MILL: Builtin = Builtin {
     ],
 };
 
-/// `siemens-iso`, revision 1.
+/// `siemens-iso`, revision 2.
 pub(super) const SIEMENS_ISO: Builtin = Builtin {
-    revision: 1,
+    revision: 2,
     complete: 3,
     codes: &[
         row(b'G', 0, 0, &[E::Motion(Motion::Rapid)], None),
@@ -333,25 +336,25 @@ pub(super) const SIEMENS_ISO: Builtin = Builtin {
         row(b'G', 340, 0, &[], None),
         row(b'M', 0, 0, &[], None),
         row(b'M', 1, 0, &[], None),
-        row(b'M', 2, 0, &[E::Spindle(Spindle::Stopped)], None),
+        row(b'M', 2, 0, &[E::Spindle(Spindle::Stopped), E::ProgramEnd], None),
         row(b'M', 3, 0, &[E::Spindle(Spindle::Clockwise)], None),
         row(b'M', 4, 0, &[E::Spindle(Spindle::CounterClockwise)], None),
         row(b'M', 5, 0, &[E::Spindle(Spindle::Stopped)], None),
-        row(b'M', 6, 0, &[], None),
+        row(b'M', 6, 0, &[E::ToolChange], None),
         row(b'M', 7, 0, &[E::Coolant(true)], None),
         row(b'M', 8, 0, &[E::Coolant(true)], None),
         row(b'M', 9, 0, &[E::Coolant(false)], None),
         row(b'M', 17, 0, &[], None),
         row(b'M', 19, 0, &[E::Spindle(Spindle::Stopped)], None),
-        row(b'M', 30, 0, &[E::Spindle(Spindle::Stopped)], None),
+        row(b'M', 30, 0, &[E::Spindle(Spindle::Stopped), E::ProgramEnd], None),
         row(b'M', 40, 0, &[], None),
         row(b'M', 70, 0, &[], None),
     ],
 };
 
-/// `generic-iso`, revision 1.
+/// `generic-iso`, revision 2.
 pub(super) const GENERIC_ISO: Builtin = Builtin {
-    revision: 1,
+    revision: 2,
     complete: 3,
     codes: &[
         row(b'G', 0, 0, &[E::Motion(Motion::Rapid)], None),
@@ -369,8 +372,8 @@ pub(super) const GENERIC_ISO: Builtin = Builtin {
         row(b'G', 40, 0, &[E::Compensation(Compensation::Off)], None),
         row(b'G', 41, 0, &[E::Compensation(Compensation::Left)], None),
         row(b'G', 42, 0, &[E::Compensation(Compensation::Right)], None),
-        row(b'G', 43, 0, &[], None),
-        row(b'G', 49, 0, &[], None),
+        row(b'G', 43, 0, &[E::LengthCompensation(LengthCompensation::Positive)], None),
+        row(b'G', 49, 0, &[E::LengthCompensation(LengthCompensation::Off)], None),
         row(b'G', 53, 0, &[E::ReferenceReturn], None),
         row(b'G', 54, 0, &[], None),
         row(b'G', 73, 0, &[E::Motion(Motion::Cycle(73))], None),
@@ -392,15 +395,15 @@ pub(super) const GENERIC_ISO: Builtin = Builtin {
         row(b'G', 95, 0, &[E::FeedMode(FeedMode::PerRevolution)], None),
         row(b'M', 0, 0, &[], None),
         row(b'M', 1, 0, &[], None),
-        row(b'M', 2, 0, &[E::Spindle(Spindle::Stopped)], None),
+        row(b'M', 2, 0, &[E::Spindle(Spindle::Stopped), E::ProgramEnd], None),
         row(b'M', 3, 0, &[E::Spindle(Spindle::Clockwise)], None),
         row(b'M', 4, 0, &[E::Spindle(Spindle::CounterClockwise)], None),
         row(b'M', 5, 0, &[E::Spindle(Spindle::Stopped)], None),
-        row(b'M', 6, 0, &[], None),
+        row(b'M', 6, 0, &[E::ToolChange], None),
         row(b'M', 7, 0, &[E::Coolant(true)], None),
         row(b'M', 8, 0, &[E::Coolant(true)], None),
         row(b'M', 9, 0, &[E::Coolant(false)], None),
         row(b'M', 19, 0, &[E::Spindle(Spindle::Stopped)], None),
-        row(b'M', 30, 0, &[E::Spindle(Spindle::Stopped)], None),
+        row(b'M', 30, 0, &[E::Spindle(Spindle::Stopped), E::ProgramEnd], None),
     ],
 };

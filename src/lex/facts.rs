@@ -19,7 +19,9 @@ pub enum LineKind {
     Header,
     /// A comment, with at most a block number.
     Comment,
-    /// A move: an axis word, or `G0` to `G3`.
+    /// A move: an axis word, or a `G` word whose code has the effect `rapid`,
+    /// `linear`, `arc-cw` or `arc-ccw` in the dialect (`G0` to `G3` in the
+    /// built-in dialects).
     Motion,
     /// Other `G` words: preparatory functions such as `G17`, `G90`, `G54`.
     Prep,
@@ -223,7 +225,9 @@ impl Seen {
                     self.motion = true;
                 } else if address == 'G' {
                     self.g = true;
-                    self.motion |= integer(value).is_some_and(|g| (0..=3).contains(&g));
+                    // A code's meaning comes from the dialect (L-6.3).
+                    self.motion =
+                        self.motion || integer(value).is_some_and(|g| dialect.is_motion_code(g));
                 } else if address == 'M' {
                     self.m = true;
                 }

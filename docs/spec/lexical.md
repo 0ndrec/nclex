@@ -154,14 +154,15 @@ level is the digit of the first `Skip` token (`/3` → 3); a mark without a digi
 | `comment` | no words, a `Comment`, and no `Other` or `Macro` |
 | `other` | no words |
 | `header` | every word has address `O` |
-| `motion` | a word whose address is one of `axes`, or a `G` word whose value is 0, 1, 2 or 3 |
+| `motion` | a word whose address is one of `axes`, or a `G` word whose code has the effect `rapid`, `linear`, `arc-cw` or `arc-ccw` in the dialect ([D-1.4](dialect.md)) |
 | `prep` | a `G` word |
 | `mcode` | an `M` word |
 | `other` | otherwise |
 
-Addresses compare in upper case (`x1` is an axis word). `G` values compare by
-value, so `G1.0` and `G01` are motion; an expression (`G#1`) is never 0–3. The
-addresses `O`, `G` and `M` are fixed, not dialect fields.
+Addresses compare in upper case (`x1` is an axis word). A `G` word whose value
+is a number has that value as its code, so `G1.0` and `G01` have the code 1; an
+expression (`G#1`) has no code. In the built-in dialects the motion codes are
+`G0` to `G3`. The addresses `O`, `G` and `M` are fixed, not dialect fields.
 
 ## 7. Diagnostics
 

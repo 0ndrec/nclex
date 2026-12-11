@@ -1,5 +1,5 @@
 format = 2
-revision = 1
+revision = 2
 name = "fanuc-mill"
 comment = [";", "()"]
 program_delimiters = ["%"]
@@ -9,7 +9,6 @@ axes = ["X", "Y", "Z", "A", "B", "C"]
 arc_centres = "incremental"
 arc_tolerance = "0.002"
 radius_tolerance = "0.001"
-tool_change = "m6"
 complete_codes = ["G", "M"]
 
 [words]
@@ -39,9 +38,9 @@ speed = "S"
 "40" = { effects = ["comp-off"], source = "nctab" }
 "41" = { effects = ["comp-left"], source = "nctab" }
 "42" = { effects = ["comp-right"], source = "nctab" }
-"43" = { source = "nctab" }
-"44" = { source = "nctab" }
-"49" = { source = "nctab" }
+"43" = { effects = ["length-comp-positive"], source = "nctab" }
+"44" = { effects = ["length-comp-negative"], source = "nctab" }
+"49" = { effects = ["length-comp-off"], source = "nctab" }
 "50" = { source = "nctab" }
 "51" = { source = "nctab" }
 "52" = { source = "nctab" }
@@ -83,15 +82,15 @@ speed = "S"
 [codes.M]
 "0" = { source = "nctab" }
 "1" = { source = "nctab" }
-"2" = { effects = ["spindle-stop"], source = "nctab" }
+"2" = { effects = ["spindle-stop", "program-end"], source = "nctab" }
 "3" = { effects = ["spindle-cw"], source = "nctab" }
 "4" = { effects = ["spindle-ccw"], source = "nctab" }
 "5" = { effects = ["spindle-stop"], source = "nctab" }
-"6" = { source = "nctab" }
+"6" = { effects = ["tool-change"], source = "nctab" }
 "7" = { effects = ["coolant-on"], source = "nctab" }
 "8" = { effects = ["coolant-on"], source = "nctab" }
 "9" = { effects = ["coolant-off"], source = "nctab" }
 "19" = { effects = ["spindle-stop"], source = "nctab" }
-"30" = { effects = ["spindle-stop"], source = "nctab" }
+"30" = { effects = ["spindle-stop", "program-end"], source = "nctab" }
 "98" = { source = "nctab" }
 "99" = { source = "nctab" }

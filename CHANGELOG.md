@@ -18,9 +18,23 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   be known, without effects.
 - A code applies all its effects to the state: `M30` can stop the spindle and
   the coolant at once.
-- Complete code tables (`has_complete_table`, `with_complete_table`), the way
-  tools change (`ToolChange`: by `M6` or by the `T` word; `fanuc-turn` uses the
-  `T` word) and the radius tolerance (`RADIUS_TOLERANCE`, 0.001), for lint.
+- Complete code tables (`has_complete_table`, `with_complete_table`) and the
+  radius tolerance (`RADIUS_TOLERANCE`, 0.001), for lint.
+- Effects for tool length compensation (`length-comp-off`,
+  `length-comp-positive`, `length-comp-negative`: `Effect::LengthCompensation`
+  with the new `modal::LengthCompensation`), which the state follows
+  (`State::length_compensation`), and for the tool change and the program end
+  (`tool-change`, `program-end`: `Effect::ToolChange`, `Effect::ProgramEnd`),
+  which change no state and which lint reads (D-1.4, M-1.1). A dialect changes
+  tools by the codes with the effect `tool-change`, and by nothing else.
+- What a code does is its effects alone (goal G4): lint's rules read the
+  effects of a line's codes and never a `G` or `M` code by its number; their
+  messages name the dialect's own codes (N-1.5: `G43/G44 without an H word`,
+  `no M02 or M30 in the program`, `T word without M06 before the next
+  motion`); a rule that asks for an effect no code of the dialect has does not
+  run. A test moves every code of the built-in dialects and of the test
+  programs to other numbers and requires the same states, diagnostics and
+  query results.
 - Dialect files of format 2 (D-3, D-4): `format = 2` and either every field
   of the dialect (complete form) or a built-in dialect named by `base` and
   `base_revision`, with only what differs (`add`, `replace`, `remove`, and
@@ -39,8 +53,11 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   dialects, as nctab 0.2.1 reads them (D-6): `id` and `label` required, nctab's
   defaults, unknown keys refused; `gcodes` and `mcodes` become known codes with
   their descriptions and complete tables; `planes`, `absolute` and
-  `incremental` give effects; `toolchange_patterns` the tool change. The
-  differential test now reads its dialects from nctab's profiles with it.
+  `incremental` give effects; `toolchange_patterns` give `M6` the effect
+  `tool-change` when one names `M06`; and the codes nctab reads by their
+  numbers whatever the profile says (M-1.1, `G43`, `M30`, …) get their effects
+  in every profile. The differential test now reads its dialects from nctab's
+  profiles with it.
 - `lint` (feature `lint`, which enables `sim`), as in sections 2 and 3 of the
   [lint specification](docs/spec/lint.md): `lint(&program)` walks the states
   of a program once and shows every rule each line and its state, then the
@@ -79,7 +96,8 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   reports exactly those; run in CI with the other targets.
 - Lint rule `ModalGroupConflict` (N-7.1), built in: a warning
   `modal-group-conflict` for two `G` codes of a line with different effects of
-  one modal group (`G0 G1`, `G90 G91`), which controls treat differently;
+  one modal group (`G0 G1`, `G90 G91`, `G43 G49`), which controls treat
+  differently;
   `G80` beside a motion code is no conflict. The first rule beyond nctab; the
   differential test leaves its code out.
 - Lint rule `AxisWordsConflict` (N-7.2), built in: a warning
@@ -115,6 +133,10 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   about 1.7 to 2 times on them, with arcs judged exactly.
 - A dialect's program delimiters and other sets of characters are listed
   from their bits, without testing every ASCII byte.
+- The line kinds (L-6.3) and `query::motion_mode_lines` (S-3.2) take the
+  motion codes from the dialect: a `G` word whose code has the effect `rapid`,
+  `linear`, `arc-cw` or `arc-ccw`. In the built-in dialects these are still
+  `G0` to `G3`.
 - **Breaking:** `Dialect::new` checks the name (D-1.2: 1 to 64 characters,
   lower-case letters, digits and `-`, starting with a letter; not the name of
   a built-in dialect) and returns a `Result`.
@@ -125,10 +147,9 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 - **Breaking:** the builders refuse an inconsistent dialect (D-2):
   `ConflictingRole` when a letter is used twice among the block address, the
   axes, the word addresses and the fixed addresses `G M O I J K R`;
-  `RepeatedItem` for a repeated axis or program delimiter;
-  `ToolChangeWithoutM6` when tools change by `M6` and `M6` is not known. A
-  builder takes the dialect by value, so on an error the caller keeps no
-  dialect, and no inconsistent one is ever made.
+  `RepeatedItem` for a repeated axis or program delimiter. A builder takes
+  the dialect by value, so on an error the caller keeps no dialect, and no
+  inconsistent one is ever made.
 - New `DialectErrorKind` variants for the rules above and for codes
   (`InvalidName`, `ReservedName`, `InvalidCode`, `UnknownCode`,
   `EffectOnCode`, `ConflictingEffects`, `RepeatedEffect`,
@@ -144,6 +165,22 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   - `siemens-iso` revision 1: 58 G codes, 15 M codes.
   - `generic-iso` revision 1: 36 G codes, 12 M codes. `Dialect::new` starts
     from these tables.
+
+  Revision 2, the first released (D-5.3), gives the codes the dialects know
+  the effects of the tool change, the program end and length compensation;
+  it adds no code:
+  - `fanuc-mill` revision 2: `program-end` for `M2` and `M30`, `tool-change`
+    for `M6`, length compensation for `G43`, `G44` and `G49`.
+  - `fanuc-turn` revision 2: `program-end` for `M2` and `M30`. It knows
+    neither `M6` nor `G43`, `G44` and `G49`: no code changes tools, and
+    `tool-not-changed` does not run.
+  - `haas-mill` revision 2: `program-end` for `M2` and `M30`, `tool-change`
+    for `M6`, length compensation for `G43`, `G44` and `G49`.
+  - `siemens-iso` revision 2: `program-end` for `M2` and `M30`, `tool-change`
+    for `M6`; it knows none of `G43`, `G44` and `G49`.
+  - `generic-iso` revision 2: `program-end` for `M2` and `M30`, `tool-change`
+    for `M6`, length compensation for `G43` and `G49`; it does not know
+    `G44`.
 - **Breaking:** a dialect is written in the complete form of format 2 (D-3.5),
   every field and every code, keys in a fixed order, so that equal dialects
   give the same text. A dialect whose name a file cannot take (a built-in

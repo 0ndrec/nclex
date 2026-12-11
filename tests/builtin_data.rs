@@ -9,8 +9,10 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
-use nclex::dialect::{Dialect, ToolChange, WordRole};
-use nclex::modal::{Compensation, Distance, Effect, FeedMode, Motion, Plane, Spindle, Units};
+use nclex::dialect::{Dialect, WordRole};
+use nclex::modal::{
+    Compensation, Distance, Effect, FeedMode, LengthCompensation, Motion, Plane, Spindle, Units,
+};
 use nclex::number::Decimal;
 use serde::Deserialize;
 
@@ -32,7 +34,6 @@ struct DataFile {
     arc_centres: String,
     arc_tolerance: String,
     radius_tolerance: String,
-    tool_change: String,
     complete_codes: Vec<String>,
     words: Words,
     codes: Codes,
@@ -127,6 +128,9 @@ fn effect(name: &str, code: Decimal) -> Effect {
         "comp-off" => Effect::Compensation(Compensation::Off),
         "comp-left" => Effect::Compensation(Compensation::Left),
         "comp-right" => Effect::Compensation(Compensation::Right),
+        "length-comp-off" => Effect::LengthCompensation(LengthCompensation::Off),
+        "length-comp-positive" => Effect::LengthCompensation(LengthCompensation::Positive),
+        "length-comp-negative" => Effect::LengthCompensation(LengthCompensation::Negative),
         "inch" => Effect::Units(Units::Inch),
         "mm" => Effect::Units(Units::Millimetre),
         "feed-per-minute" => Effect::FeedMode(FeedMode::PerMinute),
@@ -137,6 +141,8 @@ fn effect(name: &str, code: Decimal) -> Effect {
         "spindle-stop" => Effect::Spindle(Spindle::Stopped),
         "coolant-on" => Effect::Coolant(true),
         "coolant-off" => Effect::Coolant(false),
+        "tool-change" => Effect::ToolChange,
+        "program-end" => Effect::ProgramEnd,
         other => panic!("unknown effect {other:?}"),
     }
 }
@@ -189,12 +195,6 @@ fn every_built_in_dialect_equals_its_data_file() {
             file.radius_tolerance.parse::<Decimal>().unwrap(),
             dialect.radius_tolerance()
         );
-        let tool_change = match file.tool_change.as_str() {
-            "m6" => ToolChange::M6,
-            "t-word" => ToolChange::TWord,
-            other => panic!("{name}: tool change {other:?}"),
-        };
-        assert_eq!(dialect.tool_change(), tool_change, "{name}");
         for address in ['G', 'M'] {
             assert_eq!(
                 dialect.has_complete_table(address),
@@ -300,7 +300,8 @@ fn revisions_are_those_of_the_data_files() {
     assert_eq!(Dialect::built_in_revision("shop"), None);
 }
 
-/// The codes of the state specification's table (M-1.1), with their effects.
+/// The codes of the state specification's table (M-1.1) that 0.3 gave
+/// effects, with their effects.
 fn m_1_1() -> Vec<(char, u16, &'static str)> {
     let mut codes = vec![
         ('G', 0, "rapid"),
@@ -339,14 +340,15 @@ fn m_1_1() -> Vec<(char, u16, &'static str)> {
 
 /// Revision 1 keeps the behaviour of 0.3 and adds the dictionary of nctab's
 /// profile of the same name: its codes and those of M-1.1, the effects of
-/// M-1.1, both tables complete, source `nctab` throughout (D-5.1).
+/// M-1.1, both tables complete, source `nctab` throughout. Revision 2 gives
+/// effects to the codes 0.3 read by number: `program-end` to `M2` and `M30`,
+/// `tool-change` to `M6` but in `fanuc-turn`, and length compensation to
+/// `G43`, `G44` and `G49` where the dialect knows them (D-5.1).
 #[test]
-fn revision_1_is_the_nctab_dictionary_with_the_effects_of_0_3() {
+fn revision_2_is_the_nctab_dictionary_with_the_effects_of_m_1_1() {
     for name in Dialect::BUILT_IN {
         let file = data_file(name);
-        if file.revision != 1 {
-            continue;
-        }
+        assert_eq!(file.revision, 2, "{name}");
         let path = root()
             .join("tests/data/nctab-profiles")
             .join(format!("{name}.toml"));
@@ -362,10 +364,24 @@ fn revision_1_is_the_nctab_dictionary_with_the_effects_of_0_3() {
             let code = Decimal::new(i64::from(code), 0).unwrap();
             expected.insert((address, code), vec![effect.to_owned()]);
         }
-        if file.tool_change == "m6" {
+        let code = |address: char, value: i64| (address, Decimal::new(value, 0).unwrap());
+        for value in [2, 30] {
             expected
-                .entry(('M', Decimal::new(6, 0).unwrap()))
-                .or_default();
+                .get_mut(&code('M', value))
+                .unwrap()
+                .push("program-end".to_owned());
+        }
+        if name != "fanuc-turn" {
+            expected.insert(code('M', 6), vec!["tool-change".to_owned()]);
+        }
+        for (value, effect) in [
+            (43, "length-comp-positive"),
+            (44, "length-comp-negative"),
+            (49, "length-comp-off"),
+        ] {
+            if let Some(effects) = expected.get_mut(&code('G', value)) {
+                effects.push(effect.to_owned());
+            }
         }
         let actual: BTreeMap<(char, Decimal), Vec<String>> =
             [('G', &file.codes.g), ('M', &file.codes.m)]
@@ -401,6 +417,11 @@ fn effect_expression(effect: Effect) -> String {
         Effect::ReferenceReturn => "E::ReferenceReturn".to_owned(),
         Effect::Spindle(spindle) => format!("E::Spindle(Spindle::{spindle:?})"),
         Effect::Coolant(on) => format!("E::Coolant({on})"),
+        Effect::LengthCompensation(mode) => {
+            format!("E::LengthCompensation(LengthCompensation::{mode:?})")
+        }
+        Effect::ToolChange => "E::ToolChange".to_owned(),
+        Effect::ProgramEnd => "E::ProgramEnd".to_owned(),
         other => panic!("no expression for {other:?}"),
     }
 }
@@ -414,7 +435,10 @@ fn generated_tables() -> String {
         "//! with `NCLEX_BLESS=1`.",
         "",
         "use super::{Builtin, row};",
-        "use crate::modal::{Compensation, Distance, Effect as E, FeedMode, Motion, Plane, Spindle, Units};",
+        "use crate::modal::{",
+        "    Compensation, Distance, Effect as E, FeedMode, LengthCompensation, Motion, Plane, Spindle,",
+        "    Units,",
+        "};",
         "",
     ]
     .join("\n");

@@ -3,7 +3,7 @@
 #![cfg(feature = "serde")]
 
 use nclex::dialect::nctab::Profile;
-use nclex::dialect::{Dialect, ToolChange, WordRole};
+use nclex::dialect::{Dialect, WordRole};
 use nclex::modal::{Distance, Effect, Plane};
 use nclex::number::Decimal;
 
@@ -61,7 +61,8 @@ struct Expected {
     label: &'static str,
     paren_comments: bool,
     axes: &'static str,
-    tool_change: ToolChange,
+    /// Whether `M6` changes tools.
+    tool_change: bool,
     g_codes: usize,
     m_codes: usize,
 }
@@ -72,7 +73,7 @@ const PROFILES: [Expected; 5] = [
         label: "Fanuc ISO milling",
         paren_comments: true,
         axes: "XYZABC",
-        tool_change: ToolChange::M6,
+        tool_change: true,
         g_codes: 59,
         m_codes: 14,
     },
@@ -81,8 +82,8 @@ const PROFILES: [Expected; 5] = [
         label: "Fanuc ISO turning",
         paren_comments: true,
         axes: "XYZBCUW",
-        tool_change: ToolChange::TWord,
-        g_codes: 53,
+        tool_change: false,
+        g_codes: 56,
         m_codes: 17,
     },
     Expected {
@@ -90,7 +91,7 @@ const PROFILES: [Expected; 5] = [
         label: "Haas milling (Fanuc-compatible ISO)",
         paren_comments: true,
         axes: "XYZABC",
-        tool_change: ToolChange::M6,
+        tool_change: true,
         g_codes: 66,
         m_codes: 29,
     },
@@ -99,8 +100,8 @@ const PROFILES: [Expected; 5] = [
         label: "Siemens SINUMERIK (ISO dialect)",
         paren_comments: false,
         axes: "XYZABC",
-        tool_change: ToolChange::M6,
-        g_codes: 58,
+        tool_change: true,
+        g_codes: 61,
         m_codes: 15,
     },
     Expected {
@@ -108,8 +109,8 @@ const PROFILES: [Expected; 5] = [
         label: "Generic ISO 6983 G-code",
         paren_comments: true,
         axes: "XYZABCUVW",
-        tool_change: ToolChange::M6,
-        g_codes: 36,
+        tool_change: true,
+        g_codes: 37,
         m_codes: 12,
     },
 ];
@@ -134,16 +135,35 @@ fn nctab_profiles_read_as_specified() {
         assert!(!dialect.absolute_arc_centres());
         assert_eq!(dialect.arc_tolerance(), Dialect::ARC_TOLERANCE);
         assert_eq!(dialect.radius_tolerance(), Dialect::RADIUS_TOLERANCE);
-        assert_eq!(dialect.tool_change(), expected.tool_change, "{name}");
+        assert_eq!(
+            dialect.effects('M', 6).contains(Effect::ToolChange),
+            expected.tool_change,
+            "{name}"
+        );
         assert!(dialect.has_complete_table('G') && dialect.has_complete_table('M'));
         assert_eq!(known(dialect, 'G'), expected.g_codes, "{name}: G codes");
         assert_eq!(known(dialect, 'M'), expected.m_codes, "{name}: M codes");
-        // The effects are those of the built-in dialects (M-1.1).
+        // The effects are those of the built-in dialects (M-1.1), and the
+        // codes those of the built-in dialect, with nctab's descriptions; but
+        // the adapter makes the length compensation codes known in every
+        // profile, as nctab reads them by number, where the built-in dialect
+        // gives them effects only if its data knows them.
         let built_in = Dialect::built_in(name).unwrap();
-        assert_eq!(effects(dialect), effects(&built_in), "{name}: effects");
-        // The same codes as the built-in dialect's revision 1, with nctab's
-        // descriptions.
-        let codes: Vec<_> = dialect.codes().map(|(a, c, _)| (a, c)).collect();
+        let length = |address: char, code: Decimal| {
+            address == 'G'
+                && ["43", "44", "49"].map(dec).contains(&code)
+                && built_in.code(address, code).is_none()
+        };
+        let ours: Vec<_> = effects(dialect)
+            .into_iter()
+            .filter(|&(address, code, _)| !length(address, code))
+            .collect();
+        assert_eq!(ours, effects(&built_in), "{name}: effects");
+        let codes: Vec<_> = dialect
+            .codes()
+            .map(|(a, c, _)| (a, c))
+            .filter(|&(a, c)| !length(a, c))
+            .collect();
         let built: Vec<_> = built_in.codes().map(|(a, c, _)| (a, c)).collect();
         assert_eq!(codes, built, "{name}: codes");
         let raw: toml::Table = toml::from_str(&text).unwrap();
@@ -192,11 +212,11 @@ fn keys_default_as_in_nctab() {
     let words: String = WordRole::ALL.iter().map(|&r| shop.address(r)).collect();
     assert_eq!(words, "TDHFS");
     assert!(!shop.absolute_arc_centres());
-    assert_eq!(shop.tool_change(), ToolChange::M6);
+    assert!(shop.effects('M', 6).contains(Effect::ToolChange));
     // Empty nctab tables: no complete table.
     assert!(!shop.has_complete_table('G') && !shop.has_complete_table('M'));
     // Known: the codes of M-1.1, `M6` for the tool change.
-    assert_eq!(known(&shop, 'G'), 32);
+    assert_eq!(known(&shop, 'G'), 35);
     assert_eq!(known(&shop, 'M'), 10);
     assert!(shop.effects('G', 18).contains(Effect::Plane(Plane::ZX)));
     assert!(
@@ -317,15 +337,50 @@ fn state_keys_give_effects_and_make_their_codes_known() {
 }
 
 #[test]
+fn every_profile_gets_the_effects_nctab_reads_by_number() {
+    use nclex::modal::LengthCompensation;
+
+    for expected in &PROFILES {
+        let profile = read(&profile_text(expected.name)).unwrap();
+        let dialect = profile.dialect();
+        let name = expected.name;
+        for code in [2, 30] {
+            assert!(
+                dialect.effects('M', code).contains(Effect::ProgramEnd),
+                "{name}: M{code}"
+            );
+        }
+        for (code, mode) in [
+            (43, LengthCompensation::Positive),
+            (44, LengthCompensation::Negative),
+            (49, LengthCompensation::Off),
+        ] {
+            assert!(
+                dialect
+                    .effects('G', code)
+                    .contains(Effect::LengthCompensation(mode)),
+                "{name}: G{code}"
+            );
+        }
+    }
+}
+
+#[test]
 fn the_tool_change_comes_from_the_patterns() {
     let lathe = dialect(&format!("{MINIMAL}toolchange_patterns = [\"T{{num}}\"]\n"));
-    assert_eq!(lathe.tool_change(), ToolChange::TWord);
     assert!(lathe.code('M', dec("6")).is_none());
+    assert!(
+        lathe
+            .codes()
+            .all(|(_, _, entry)| !entry.effects().contains(Effect::ToolChange))
+    );
     let mill = dialect(&format!(
         "{MINIMAL}toolchange_patterns = [\"t{{num}}m06\"]\n"
     ));
-    assert_eq!(mill.tool_change(), ToolChange::M6);
-    assert!(mill.code('M', dec("6")).is_some());
+    assert_eq!(
+        mill.effects('M', 6).iter().collect::<Vec<_>>(),
+        [Effect::ToolChange]
+    );
 }
 
 #[test]

@@ -757,7 +757,9 @@ impl<'p> Iterator for ToolChanges<'p> {
 
 impl FusedIterator for ToolChanges<'_> {}
 
-/// The lines in `lines` with a `G0`, `G1`, `G2` or `G3` word (S-3.2).
+/// The lines in `lines` with a `G` word whose code has the effect `rapid`,
+/// `linear`, `arc-cw` or `arc-ccw` in the program's dialect (S-3.2): `G0`,
+/// `G1`, `G2` or `G3` in the built-in dialects.
 ///
 /// ```
 /// use nclex::dialect::Dialect;
@@ -801,7 +803,7 @@ impl<'p> Iterator for MotionModeLines<'p> {
             let mut tokens = line.tokens();
             while let Some(token) = tokens.next_word(b'G') {
                 if let TokenKind::Word { value, .. } = token.kind() {
-                    if matches!(integer(value), Some(0..=3)) {
+                    if integer(value).is_some_and(|code| line.dialect().is_motion_code(code)) {
                         return Some(line);
                     }
                 }

@@ -1,9 +1,9 @@
 //! The dialect value (dialect specification, sections 1 and 2): names, the
-//! code tables with their effects and descriptions, complete tables, tool
-//! change, radius tolerance, and the consistency rules every builder keeps.
+//! code tables with their effects and descriptions, complete tables, radius
+//! tolerance, and the consistency rules every builder keeps.
 
-use nclex::dialect::{Code, Dialect, DialectErrorKind, ToolChange, WordRole};
-use nclex::modal::{Effect, Motion, Plane, Spindle};
+use nclex::dialect::{Code, Dialect, DialectErrorKind, WordRole};
+use nclex::modal::{Effect, LengthCompensation, Motion, Plane, Spindle};
 use nclex::number::Decimal;
 
 fn dec(text: &str) -> Decimal {
@@ -299,14 +299,110 @@ fn effects_come_in_the_order_of_the_groups() {
     assert!(!code.effects().contains(Effect::Plane(Plane::ZX)));
 }
 
-// D-1.1 Tool change and radius tolerance.
+// D-1.4 The effects 0.3 read by number: tool change, program end and length
+// compensation; D-5.1 revision 2.
+
+/// The codes of `dialect` that have `effect`, as `G43`, `M6`.
+fn codes_of(dialect: &Dialect, effect: Effect) -> Vec<String> {
+    dialect
+        .codes()
+        .filter(|(_, _, entry)| entry.effects().contains(effect))
+        .map(|(address, code, _)| format!("{address}{code}"))
+        .collect()
+}
 
 #[test]
-fn tool_change_is_by_m6_or_by_the_t_word() {
-    assert_eq!(Dialect::fanuc_mill().tool_change(), ToolChange::M6);
-    assert_eq!(Dialect::fanuc_turn().tool_change(), ToolChange::TWord);
-    let shop = shop().with_tool_change(ToolChange::TWord).unwrap();
-    assert_eq!(shop.tool_change(), ToolChange::TWord);
+fn tools_change_by_the_codes_that_have_the_effect_tool_change() {
+    for dialect in built_in() {
+        let expected: &[&str] = if dialect.name() == "fanuc-turn" {
+            &[]
+        } else {
+            &["M6"]
+        };
+        assert_eq!(
+            codes_of(&dialect, Effect::ToolChange),
+            expected,
+            "{}",
+            dialect.name()
+        );
+    }
+    // A turret of one's own: `M6` known, but no code changes tools.
+    let turret = Dialect::fanuc_mill()
+        .with_code('M', dec("6"), Code::new())
+        .unwrap();
+    assert_eq!(codes_of(&turret, Effect::ToolChange), Vec::<String>::new());
+    // A tool change by `M106`, and none by `M6`.
+    let changer = Code::new().with_effect(Effect::ToolChange).unwrap();
+    let shop = turret.with_code('M', dec("106"), changer).unwrap();
+    assert_eq!(codes_of(&shop, Effect::ToolChange), ["M106"]);
+}
+
+#[test]
+fn programs_end_by_m2_and_m30_in_every_built_in_dialect() {
+    for dialect in built_in() {
+        assert_eq!(
+            codes_of(&dialect, Effect::ProgramEnd),
+            ["M2", "M30"],
+            "{}",
+            dialect.name()
+        );
+        let end = dialect.effects('M', 30);
+        assert!(
+            end.contains(Effect::Spindle(Spindle::Stopped)),
+            "{}",
+            dialect.name()
+        );
+        assert!(end.contains(Effect::ProgramEnd), "{}", dialect.name());
+    }
+}
+
+#[test]
+fn length_compensation_where_the_dialect_knows_its_codes() {
+    let compensation = |dialect: &Dialect| -> Vec<(String, LengthCompensation)> {
+        dialect
+            .codes()
+            .filter_map(|(address, code, entry)| {
+                entry.effects().iter().find_map(|effect| match effect {
+                    Effect::LengthCompensation(mode) => Some((format!("{address}{code}"), mode)),
+                    _ => None,
+                })
+            })
+            .collect()
+    };
+    let three = [
+        ("G43".to_owned(), LengthCompensation::Positive),
+        ("G44".to_owned(), LengthCompensation::Negative),
+        ("G49".to_owned(), LengthCompensation::Off),
+    ];
+    assert_eq!(compensation(&Dialect::fanuc_mill()), three);
+    assert_eq!(compensation(&Dialect::haas_mill()), three);
+    assert_eq!(
+        compensation(&Dialect::generic_iso()),
+        [three[0].clone(), three[2].clone()]
+    );
+    for name in ["fanuc-turn", "siemens-iso"] {
+        let dialect = Dialect::built_in(name).unwrap();
+        assert_eq!(compensation(&dialect), [], "{name}");
+    }
+}
+
+#[test]
+fn the_new_effects_have_their_own_groups() {
+    let code = Code::new()
+        .with_effect(Effect::Spindle(Spindle::Stopped))
+        .and_then(|c| c.with_effect(Effect::ProgramEnd))
+        .and_then(|c| c.with_effect(Effect::ToolChange))
+        .and_then(|c| c.with_effect(Effect::LengthCompensation(LengthCompensation::Off)))
+        .unwrap();
+    assert_eq!(code.effects().len(), 4);
+    // A second effect of the length compensation group conflicts.
+    let error = code
+        .with_effect(Effect::LengthCompensation(LengthCompensation::Positive))
+        .unwrap_err();
+    assert!(matches!(
+        error.kind(),
+        DialectErrorKind::ConflictingEffects(..)
+    ));
 }
 
 #[test]
@@ -393,35 +489,10 @@ fn a_list_has_no_repeated_item() {
     );
 }
 
-// D-2.2 Tool change by M6.
-
-#[test]
-fn a_tool_change_by_m6_needs_the_code_m6() {
-    let without = shop()
-        .with_tool_change(ToolChange::TWord)
-        .and_then(|d| d.without_code('M', dec("6")))
-        .unwrap();
-    assert_eq!(
-        kind(without.clone().with_tool_change(ToolChange::M6)),
-        DialectErrorKind::ToolChangeWithoutM6
-    );
-    let with = without
-        .with_code('M', dec("6"), Code::new())
-        .and_then(|d| d.with_tool_change(ToolChange::M6))
-        .unwrap();
-    assert_eq!(
-        kind(with.without_code('M', dec("06"))),
-        DialectErrorKind::ToolChangeWithoutM6
-    );
-}
-
 #[test]
 fn built_in_dialects_keep_the_consistency_rules() {
     for dialect in built_in() {
         let name = dialect.name().to_owned();
-        if dialect.tool_change() == ToolChange::M6 {
-            assert!(dialect.code('M', dec("6")).is_some(), "{name}");
-        }
         let mut letters: Vec<char> = "GMOIJKR".chars().collect();
         letters.push(dialect.block_address());
         letters.extend(WordRole::ALL.map(|role| dialect.address(role)));
@@ -433,7 +504,7 @@ fn built_in_dialects_keep_the_consistency_rules() {
     }
 }
 
-// D-2.4 Every builder.
+// D-2.3 Every builder.
 
 #[test]
 fn a_dialect_built_from_its_parts_equals_the_original() {
@@ -444,7 +515,6 @@ fn a_dialect_built_from_its_parts_equals_the_original() {
             .with_skip_mark(dialect.skip_mark())
             .and_then(|d| d.with_program_delimiters(dialect.program_delimiters()))
             .and_then(|d| d.with_axes(dialect.axes()))
-            .and_then(|d| d.with_tool_change(ToolChange::TWord))
             .unwrap()
             .with_absolute_arc_centres(dialect.absolute_arc_centres());
         for (address, code, _) in shop().codes().collect::<Vec<_>>() {
@@ -459,12 +529,10 @@ fn a_dialect_built_from_its_parts_equals_the_original() {
                 .unwrap();
         }
         let rebuilt = rebuilt
-            .with_tool_change(dialect.tool_change())
-            .and_then(|d| d.with_arc_tolerance(dialect.arc_tolerance()))
+            .with_arc_tolerance(dialect.arc_tolerance())
             .and_then(|d| d.with_radius_tolerance(dialect.radius_tolerance()))
             .unwrap();
         assert!(rebuilt.codes().eq(dialect.codes()), "{}", dialect.name());
-        assert_eq!(rebuilt.tool_change(), dialect.tool_change());
     }
 }
 

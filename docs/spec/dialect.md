@@ -40,7 +40,6 @@ Three principles decide every rule below:
 | arc centres | `I J K` as offsets from the start point, or absolute | M-1.3 |
 | arc tolerance | how far an `R` arc's half chord may exceed `\|R\|` | M-1.5 |
 | radius tolerance | how far an `I J K` arc's end radius may differ from its start radius | [N-1.4](lint.md) |
-| tool change | by `M6` after a `T` word, or by the `T` word alone | N-1.2 |
 | codes | the G and M codes the control knows (D-1.3) | |
 | complete tables | the addresses whose code table lists every code the control knows (D-1.3) | N-3.3 |
 
@@ -76,17 +75,26 @@ and a group:
 | plane | `plane-xy`, `plane-zx`, `plane-yz` |
 | distance | `absolute`, `incremental` |
 | compensation | `comp-off`, `comp-left`, `comp-right` |
+| length compensation | `length-comp-off`, `length-comp-positive`, `length-comp-negative` |
 | units | `inch`, `mm` |
 | feed mode | `feed-per-minute`, `feed-per-revolution` |
 | reference return | `reference-return` |
 | spindle | `spindle-cw`, `spindle-ccw`, `spindle-stop` |
 | coolant | `coolant-on`, `coolant-off` |
+| tool change | `tool-change` |
+| program end | `program-end` |
 
 A code has at most one effect of each group (`M30` may stop the spindle and the
-coolant; no code may both start and stop the spindle). Its effects change
-different parts of the state, so their order does not matter. These names are
-part of the public interface: one is never renamed or given another meaning;
-new effects are added with new names.
+coolant and end the program; no code may both start and stop the spindle). Its
+effects change different parts of the state, so their order does not matter;
+`tool-change` and `program-end` change no state, and lint reads them (N-4.7,
+N-4.8). These names are part of the public interface: one is never renamed or
+given another meaning; new effects are added with new names.
+
+What a code does is its effects alone: nclex reads no G or M code by its
+number ([G4](../goals.md)). A control whose codes differ from the built-in
+dialects' is described by data, a dialect value or file, never by a change to
+nclex.
 
 ## 2. Consistency
 
@@ -97,12 +105,9 @@ are pairwise different letters; the block skip, the program delimiters and the
 characters of its comment forms (`;`, or `(` and `)`) are pairwise different and none is a letter
 or a digit. A list (axes, delimiters, comment forms) has no repeated item.
 
-**D-2.2 Tool change by `M6`.** A dialect that changes tools by `M6` knows the
-code `M6`.
+**D-2.2 Tolerances.** The arc and radius tolerances are decimals of at least 0.
 
-**D-2.3 Tolerances.** The arc and radius tolerances are decimals of at least 0.
-
-**D-2.4 Everywhere.** These rules hold for every dialect value, however it was
+**D-2.3 Everywhere.** These rules hold for every dialect value, however it was
 made: a builder method (`with_axes`, `with_address`, `with_code`, …) that would
 break one returns an error and leaves the dialect unchanged, and so does
 loading a file (D-3, D-4). A change that moves a letter from one role to
@@ -128,7 +133,6 @@ axes = ["X", "Z", "C"]
 arc_centres = "incremental"      # or "absolute"
 arc_tolerance = "0.002"
 radius_tolerance = "0.001"
-tool_change = "t-word"           # or "m6"
 complete_codes = []              # ["G", "M"] when the tables list every code
 
 [words]
@@ -145,7 +149,7 @@ speed = "S"
 "54.1" = {}
 
 [codes.M]
-"30" = { effects = ["spindle-stop"], description = "End of program" }
+"30" = { effects = ["spindle-stop", "program-end"], description = "End of program" }
 ```
 
 `codes.G` and `codes.M` must both be present; either may be empty (`{}`).
@@ -158,14 +162,14 @@ only what differs:
 format = 2
 name = "shop-vmc"
 base = "fanuc-mill"
-base_revision = 1
+base_revision = 2
 axes = ["X", "Y", "Z", "A"]      # replaces the base's list
 
 [add.G]
 "43.4" = { description = "Tool centre point control" }
 
 [replace.M]
-"30" = { effects = ["spindle-stop", "coolant-off"], description = "End of program" }
+"30" = { effects = ["spindle-stop", "coolant-off", "program-end"], description = "End of program" }
 
 [remove]
 G = ["15", "16"]
@@ -249,7 +253,7 @@ the key or code concerned and, where there is one, the fix:
    below 0.
 12. **Name** that is not a valid name or is the name of a built-in dialect.
 13. Any break of D-2 in the resulting dialect: two roles for one character, a
-    repeated item in a list, a tool change by `M6` without the code `M6`.
+    repeated item in a list.
 
 ## 5. Built-in dialects
 
@@ -269,6 +273,12 @@ lathe manuals may for the distance codes, where `G90` is a turning cycle in the
 G code system A and incremental moves use the addresses `U` and `W`, the data
 changes in a later revision.
 
+Revision 2 gives the codes that 0.3 read by their numbers their effects
+(M-1.1): `program-end` to `M2` and `M30`; `tool-change` to `M6`, in every
+built-in dialect but `fanuc-turn`, which selects tools by the `T` word; and
+length compensation to `G43`, `G44` and `G49` where the dialect knows them
+(`fanuc-mill`, `haas-mill`; `generic-iso` has no `G44`).
+
 **D-5.2 Sources.** `data/sources.toml` lists the documents the data comes from,
 each with an identifier, title, edition or year, and where it can be obtained.
 Each code's `source` is one of those identifiers. A source is a document about
@@ -281,8 +291,8 @@ source `nctab` and fails if the count grows above the number recorded in the
 test, which only ever goes down. The research behind the data is kept in
 `docs/research/code-dictionaries.md`.
 
-**D-5.3 Revisions.** Each built-in dialect has a revision, a positive integer,
-1 in the first release of this specification. Any change to its data, even to
+**D-5.3 Revisions.** Each built-in dialect has a revision, a positive integer;
+the first release of this specification, 0.4.0, has revision 2. Any change to its data, even to
 a description, raises the revision by one and is listed in the changelog under
 the dialect's name and new revision. CI refuses a change to a data file that
 does not raise its `revision` by exactly one. Only the current revision of
@@ -314,10 +324,12 @@ refused, as nctab refuses it.
   not empty has a complete table, as nctab judges only those.
 - `planes`, `absolute`, `incremental` → the effects plane, `absolute` and
   `incremental` of the codes they name, which become known if the tables
-  do not list them; the other effects of M-1.1 are given to the codes of the
-  M-1.1 table.
-- `toolchange_patterns` → a tool change by `M6` when a pattern contains `M06`
-  in any case, else by the `T` word; with `M6`, the code `M6` becomes known.
+  do not list them; the other effects of M-1.1 but the tool change are given
+  to the codes of the M-1.1 table, as nctab reads those codes by their
+  numbers whatever the profile.
+- `toolchange_patterns` → the effect `tool-change` of `M6` when a pattern
+  contains `M06` in any case, `M6` becoming known; otherwise no code changes
+  tools (N-1.2).
 - `label`, `max_block_number`, `arc_ijk`, `arc_r`, `diameter_mode`, `case`,
   `decimal_sep`, `units`, `digits` are read and not used.
 - The tolerances, which nctab profiles do not have: arc tolerance 0.002

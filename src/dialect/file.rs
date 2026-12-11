@@ -16,10 +16,12 @@ use serde::{Deserialize, Serialize, Serializer};
 
 use super::nctab::{self, Case, FileUnits, ProfileFile, Unused};
 use super::{
-    AsciiSet, Code, Dialect, DialectError, DialectErrorKind, ToolChange, WordAddresses, WordRole,
-    shortest, valid_name,
+    AsciiSet, Code, Dialect, DialectError, DialectErrorKind, WordAddresses, WordRole, shortest,
+    valid_name,
 };
-use crate::modal::{Compensation, Distance, Effect, FeedMode, Motion, Plane, Spindle, Units};
+use crate::modal::{
+    Compensation, Distance, Effect, FeedMode, LengthCompensation, Motion, Plane, Spindle, Units,
+};
 use crate::number::Decimal;
 
 /// The format this version reads and writes.
@@ -34,7 +36,7 @@ const WORD_KEYS: [&str; 5] = ["tool", "radius_offset", "length_offset", "feed", 
 
 /// The effects of D-1.4 with their names, in the order of D-1.4; `cycle`
 /// stands for the cycle of whatever code has it.
-const EFFECTS: [(&str, Effect); 24] = [
+const EFFECTS: [(&str, Effect); 29] = [
     ("rapid", Effect::Motion(Motion::Rapid)),
     ("linear", Effect::Motion(Motion::Linear)),
     ("arc-cw", Effect::Motion(Motion::ArcClockwise)),
@@ -49,6 +51,18 @@ const EFFECTS: [(&str, Effect); 24] = [
     ("comp-off", Effect::Compensation(Compensation::Off)),
     ("comp-left", Effect::Compensation(Compensation::Left)),
     ("comp-right", Effect::Compensation(Compensation::Right)),
+    (
+        "length-comp-off",
+        Effect::LengthCompensation(LengthCompensation::Off),
+    ),
+    (
+        "length-comp-positive",
+        Effect::LengthCompensation(LengthCompensation::Positive),
+    ),
+    (
+        "length-comp-negative",
+        Effect::LengthCompensation(LengthCompensation::Negative),
+    ),
     ("inch", Effect::Units(Units::Inch)),
     ("mm", Effect::Units(Units::Millimetre)),
     ("feed-per-minute", Effect::FeedMode(FeedMode::PerMinute)),
@@ -62,6 +76,8 @@ const EFFECTS: [(&str, Effect); 24] = [
     ("spindle-stop", Effect::Spindle(Spindle::Stopped)),
     ("coolant-on", Effect::Coolant(true)),
     ("coolant-off", Effect::Coolant(false)),
+    ("tool-change", Effect::ToolChange),
+    ("program-end", Effect::ProgramEnd),
 ];
 
 /// The name of an effect in files (D-1.4).
@@ -100,7 +116,6 @@ pub(super) struct AnyFile {
     block_skip: Option<String>,
     arc_centres: Option<String>,
     radius_tolerance: Option<FileDecimal>,
-    tool_change: Option<String>,
     complete_codes: Option<Vec<String>>,
     words: Option<WordsFile>,
     codes: Option<TablesFile>,
@@ -241,7 +256,6 @@ struct Parts {
     absolute_arc_centres: bool,
     arc_tolerance: Decimal,
     radius_tolerance: Decimal,
-    tool_change: ToolChange,
     complete: [bool; 2],
     codes: BTreeMap<(char, Decimal), Code>,
 }
@@ -260,7 +274,6 @@ impl Parts {
             absolute_arc_centres: dialect.absolute_arc_centres,
             arc_tolerance: dialect.arc_tolerance,
             radius_tolerance: dialect.radius_tolerance,
-            tool_change: dialect.tool_change,
             complete: [
                 dialect.has_complete_table('G'),
                 dialect.has_complete_table('M'),
@@ -291,7 +304,6 @@ impl Parts {
         };
         dialect.codes = Cow::Owned(Vec::new());
         dialect.complete = 0;
-        dialect.tool_change = ToolChange::TWord;
         dialect = dialect
             .with_paren_comments(self.paren_comments)
             .with_semicolon_comments(self.semicolon_comments)
@@ -321,9 +333,7 @@ impl Parts {
             .with_arc_tolerance(self.arc_tolerance)
             .map_err(at("arc_tolerance"))?
             .with_radius_tolerance(self.radius_tolerance)
-            .map_err(at("radius_tolerance"))?
-            .with_tool_change(self.tool_change)
-            .map_err(at("tool_change"))
+            .map_err(at("radius_tolerance"))
     }
 }
 
@@ -534,7 +544,7 @@ impl TryFrom<AnyFile> for Dialect {
 impl AnyFile {
     /// The keys of format 2 that the form of 0.3 does not have, and whether
     /// the file gives them.
-    fn format_2_keys(&self) -> [(&'static str, bool); 13] {
+    fn format_2_keys(&self) -> [(&'static str, bool); 12] {
         [
             ("name", self.name.is_some()),
             ("base", self.base.is_some()),
@@ -542,7 +552,6 @@ impl AnyFile {
             ("block_skip", self.block_skip.is_some()),
             ("arc_centres", self.arc_centres.is_some()),
             ("radius_tolerance", self.radius_tolerance.is_some()),
-            ("tool_change", self.tool_change.is_some()),
             ("complete_codes", self.complete_codes.is_some()),
             ("words", self.words.is_some()),
             ("codes", self.codes.is_some()),
@@ -709,7 +718,6 @@ impl AnyFile {
             ("arc_centres", self.arc_centres.is_some()),
             ("arc_tolerance", self.arc_tolerance.is_some()),
             ("radius_tolerance", self.radius_tolerance.is_some()),
-            ("tool_change", self.tool_change.is_some()),
             ("complete_codes", self.complete_codes.is_some()),
             ("words", self.words.is_some()),
             ("codes", self.codes.is_some()),
@@ -773,17 +781,6 @@ impl AnyFile {
         }
         if let Some(tolerance) = self.radius_tolerance.take() {
             parts.radius_tolerance = tolerance.string("radius_tolerance")?;
-        }
-        if let Some(tool_change) = self.tool_change.take() {
-            parts.tool_change = match tool_change.as_str() {
-                "m6" => ToolChange::M6,
-                "t-word" => ToolChange::TWord,
-                other => {
-                    return Err(format!(
-                        "tool_change: {other:?} is not \"m6\" or \"t-word\""
-                    ));
-                }
-            };
         }
         if let Some(tables) = self.complete_codes.take() {
             parts.complete = [false, false];
@@ -875,7 +872,6 @@ pub(super) struct WrittenFile {
     arc_centres: &'static str,
     arc_tolerance: String,
     radius_tolerance: String,
-    tool_change: &'static str,
     complete_codes: Vec<&'static str>,
     words: WrittenWords,
     codes: WrittenCodes,
@@ -954,10 +950,6 @@ impl From<Dialect> for WrittenFile {
             },
             arc_tolerance: dialect.arc_tolerance.to_string(),
             radius_tolerance: dialect.radius_tolerance.to_string(),
-            tool_change: match dialect.tool_change {
-                ToolChange::M6 => "m6",
-                ToolChange::TWord => "t-word",
-            },
             complete_codes: ['G', 'M']
                 .into_iter()
                 .filter(|&address| dialect.has_complete_table(address))

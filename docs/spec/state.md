@@ -23,14 +23,22 @@ integer; `G54.1` and other codes with a fraction have no effect. The effects are
 | Plane XY, ZX, YZ | 17, 18, 19 | |
 | Distance mode absolute, incremental | 90, 91 | |
 | Cutter compensation off, left, right | 40, 41, 42 | |
+| Tool length compensation off, positive, negative | 49, 43, 44 | |
 | Units inch, millimetre | 20, 21 | |
 | Feed per minute, per revolution | 94, 95 | |
 | Reference return (destination unknown) | 28, 30, 53 | |
 | Spindle clockwise, counter-clockwise | | 3, 4 |
 | Spindle stop | | 2, 5, 19, 30 |
 | Coolant on, off | | 7, 8 on; 9 off |
+| Tool change (changes no state) | | 6 |
+| Program end (changes no state) | | 2, 30 |
 
-The five built-in dialects share this table. A dialect can map or unmap any code.
+This is the table nctab builds into its state walk and its rules; the nctab
+adapter gives it to every profile, the tool change as the profile says
+([D-6.2](dialect.md)). The built-in dialects hold it in their data (D-5.1),
+with two differences: the length compensation codes only where the dialect
+knows them, and no tool change in `fanuc-turn`. A dialect can map or unmap
+any code.
 From 0.4 the effects are part of a dialect's code table ([D-1.3, D-1.4](dialect.md)),
 and a code may have one effect of each group.
 
@@ -68,16 +76,18 @@ decimals; `t = 0` accepts no excess, as nctab.
 
 **M-2.1 Contents.** A state holds: the motion mode (none, one of the four
 motions, or a canned cycle with its code); the plane; the distance mode; cutter
-compensation; units (unknown until `G20` or `G21`); feed mode; tool, radius
-offset and length offset (integers, each unknown until set); feed and spindle
-speed (decimals, unknown until set); the spindle (clockwise, counter-clockwise,
-stopped); coolant (on or off); and, for each axis of the dialect, the position at
-the start and at the end of the line (a decimal, or unknown).
+compensation; tool length compensation (off, positive or negative); units
+(unknown until `G20` or `G21`); feed mode; tool, radius offset and length offset
+(integers, each unknown until set); feed and spindle speed (decimals, unknown
+until set); the spindle (clockwise, counter-clockwise, stopped); coolant (on or
+off); and, for each axis of the dialect, the position at the start and at the
+end of the line (a decimal, or unknown).
 
-**M-2.2 Initial state.** Before the first line: no motion mode, the plane of `G17`
-in the dialect (XY if `G17` is not a plane code), absolute, compensation off,
-units unknown, feed per minute, tool and offsets unknown, feed and speed unknown,
-spindle stopped, coolant off, every position unknown.
+**M-2.2 Initial state.** Before the first line: no motion mode, the plane of
+`G17` in the dialect (XY if `G17` is not a plane code), absolute, cutter and
+length compensation off, units unknown, feed per minute, tool and offsets
+unknown, feed and speed unknown, spindle stopped, coolant off, every position
+unknown.
 
 **M-2.3 State of a line.** The state of line `i` is the state of line `i − 1`
 (the initial state for line 0) with the words of line `i` applied as follows. The

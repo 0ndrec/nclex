@@ -1,13 +1,13 @@
 //! Lint specification, section 4: the modal rules (N-4.1 to N-4.10).
 #![cfg(feature = "lint")]
 
-use nclex::dialect::{Code, Dialect, ToolChange, WordRole};
+use nclex::dialect::{Code, Dialect, WordRole};
 use nclex::lint::{
     CompWithoutOffset, CuttingWithoutSpindle, CycleWithoutCancel, Diagnostic, FeedMissing,
     IncrementalNotRestored, LengthCompWithoutOffset, Lint, MissingDelimiter, MissingProgramEnd,
     Rule, Severity, SpeedWithoutSpindle, ToolNotChanged, lint,
 };
-use nclex::modal::{Distance, Effect};
+use nclex::modal::{Compensation, Distance, Effect, LengthCompensation, Spindle};
 use nclex::program::Program;
 
 /// `(line, severity, code, message)` of every diagnostic, by value.
@@ -226,17 +226,23 @@ fn n4_4_a_speed_with_the_spindle_stopped() {
 }
 
 #[test]
-fn n4_4_m3_on_the_block_even_without_its_effect() {
+fn n4_4_a_code_without_the_effect_starts_nothing() {
+    // `M3` known but without `spindle-cw`: only `M4` starts the spindle.
     let quiet = Dialect::fanuc_mill()
         .with_code('M', "3".parse().unwrap(), Code::new())
         .unwrap();
     assert_eq!(
         run_in(SpeedWithoutSpindle::default(), quiet.clone(), "S100 M3\n"),
-        Found::new()
+        one(
+            Some(0),
+            Severity::Info,
+            "speed-without-spindle",
+            "S word without M04 on the block"
+        )
     );
     assert_eq!(
-        run_in(SpeedWithoutSpindle::default(), quiet, "M3\nS100\n").len(),
-        1
+        run_in(SpeedWithoutSpindle::default(), quiet, "S100 M4\n"),
+        Found::new()
     );
 }
 
@@ -376,7 +382,7 @@ fn n4_7_a_tool_word_without_m6_before_the_next_motion() {
 }
 
 #[test]
-fn n4_7_only_with_tool_change_by_m6() {
+fn n4_7_only_when_a_code_changes_tools() {
     assert_eq!(
         run_in(
             ToolNotChanged::default(),
@@ -385,8 +391,9 @@ fn n4_7_only_with_tool_change_by_m6() {
         ),
         Found::new()
     );
+    // `M6` known, but without the effect `tool-change`.
     let turret = Dialect::fanuc_mill()
-        .with_tool_change(ToolChange::TWord)
+        .with_code('M', "6".parse().unwrap(), Code::new())
         .unwrap();
     assert_eq!(
         run_in(ToolNotChanged::default(), turret, "T1\nG0 X1\n"),
@@ -600,4 +607,221 @@ fn n4_selection_runs_only_the_chosen_rule() {
     let summary = Lint::new().only(["feed-missing"]).run(&program);
     let codes: Vec<_> = summary.diagnostics().iter().map(Diagnostic::code).collect();
     assert_eq!(codes, ["feed-missing"]);
+}
+
+// ---------------------------------------------------------------- N-1.5
+
+/// A code of `effects`.
+fn code_of(effects: &[Effect]) -> Code {
+    effects
+        .iter()
+        .try_fold(Code::new(), |code, &effect| code.with_effect(effect))
+        .unwrap()
+}
+
+/// `fanuc-mill` with the effects lint asks for moved to codes of other
+/// numbers, as a control of a shop's own might have them: the codes of 0.3
+/// are known but have none.
+fn moved() -> Dialect {
+    let mut dialect = Dialect::fanuc_mill();
+    for (address, code) in [
+        ('G', "41"),
+        ('G', "43"),
+        ('G', "44"),
+        ('G', "80"),
+        ('M', "2"),
+        ('M', "3"),
+        ('M', "4"),
+        ('M', "6"),
+        ('M', "30"),
+    ] {
+        dialect = dialect
+            .with_code(address, code.parse().unwrap(), Code::new())
+            .unwrap();
+    }
+    for (address, code, effects) in [
+        ('G', "141", &[Effect::Compensation(Compensation::Left)][..]),
+        (
+            'G',
+            "143",
+            &[Effect::LengthCompensation(LengthCompensation::Positive)],
+        ),
+        (
+            'G',
+            "144",
+            &[Effect::LengthCompensation(LengthCompensation::Negative)],
+        ),
+        ('G', "180", &[Effect::CancelCycle]),
+        ('M', "13", &[Effect::Spindle(Spindle::Clockwise)]),
+        ('M', "14", &[Effect::Spindle(Spindle::CounterClockwise)]),
+        ('M', "99", &[Effect::ProgramEnd]),
+        ('M', "102", &[Effect::ProgramEnd]),
+        ('M', "106", &[Effect::ToolChange]),
+        (
+            'M',
+            "130",
+            &[Effect::Spindle(Spindle::Stopped), Effect::ProgramEnd],
+        ),
+    ] {
+        dialect = dialect
+            .with_code(address, code.parse().unwrap(), code_of(effects))
+            .unwrap();
+    }
+    dialect
+}
+
+/// The messages of `rule` on `source` under `dialect`.
+fn messages(rule: impl Rule + 'static, dialect: Dialect, source: &str) -> Vec<String> {
+    run_in(rule, dialect, source)
+        .into_iter()
+        .map(|(.., message)| message)
+        .collect()
+}
+
+/// The lines `rule` reports on under [`moved`].
+fn lines_moved(rule: impl Rule + 'static, source: &str) -> Vec<Option<usize>> {
+    run_in(rule, moved(), source)
+        .into_iter()
+        .map(|(line, ..)| line)
+        .collect()
+}
+
+#[test]
+fn n1_5_rules_know_codes_by_their_effects() {
+    // N-4.1: G141 compensates, G41 does nothing.
+    assert_eq!(
+        lines_moved(CompWithoutOffset::default(), "G41 X1\nG141 X1\n"),
+        [Some(1)]
+    );
+    // N-4.2.
+    assert_eq!(
+        lines_moved(LengthCompWithoutOffset::default(), "G43 Z1\nG144 Z1\n"),
+        [Some(1)]
+    );
+    // N-4.3: M3 starts nothing, M13 starts the spindle.
+    assert_eq!(
+        lines_moved(CuttingWithoutSpindle::default(), "M3\nG1 X1 F100\n"),
+        [Some(1)]
+    );
+    assert_eq!(
+        lines_moved(CuttingWithoutSpindle::default(), "M13\nG1 X1 F100\n"),
+        NONE
+    );
+    // N-4.4.
+    assert_eq!(
+        lines_moved(SpeedWithoutSpindle::default(), "S1 M3\nS1 M14\n"),
+        [Some(0)]
+    );
+    // N-4.7: M6 changes nothing, M106 changes the tool.
+    assert_eq!(
+        lines_moved(ToolNotChanged::default(), "T1 M6\nG0 X1\nT2 M106\nG0 X2\n"),
+        [Some(0)]
+    );
+    // N-4.8: M30 ends nothing here, M102 ends the program.
+    assert_eq!(lines_moved(MissingProgramEnd::default(), "M30\n"), [None]);
+    assert_eq!(lines_moved(MissingProgramEnd::default(), "M102\n"), NONE);
+    // N-4.10: G180 cancels the cycle, G80 does not.
+    assert_eq!(
+        lines_moved(CycleWithoutCancel::default(), "G81 X1 Z-1 R1 F1\nG80\n"),
+        [Some(1)]
+    );
+    assert_eq!(
+        lines_moved(CycleWithoutCancel::default(), "G81 X1 Z-1 R1 F1\nG180\n"),
+        NONE
+    );
+}
+
+#[test]
+fn n1_5_messages_name_the_dialects_codes() {
+    assert_eq!(
+        messages(LengthCompWithoutOffset::default(), moved(), "G143 Z1\n"),
+        ["G143/G144 without an H word"]
+    );
+    // generic-iso has G43 and no G44.
+    assert_eq!(
+        messages(
+            LengthCompWithoutOffset::default(),
+            Dialect::generic_iso(),
+            "G43 Z1\n"
+        ),
+        ["G43 without an H word"]
+    );
+    assert_eq!(
+        messages(CuttingWithoutSpindle::default(), moved(), "G1 X1 F100\n"),
+        ["feed move before M13/M14 starts the spindle"]
+    );
+    assert_eq!(
+        messages(SpeedWithoutSpindle::default(), moved(), "S100\n"),
+        ["S word without M13/M14 on the block"]
+    );
+    assert_eq!(
+        messages(ToolNotChanged::default(), moved(), "T1\nG0 X1\n"),
+        ["T word without M106 before the next motion"]
+    );
+    // The dialect's tool address.
+    let by_q = moved().with_address(WordRole::Tool, 'Q').unwrap();
+    assert_eq!(
+        messages(ToolNotChanged::default(), by_q, "Q1\nG0 X1\n"),
+        ["Q word without M106 before the next motion"]
+    );
+    assert_eq!(
+        messages(MissingProgramEnd::default(), moved(), "G0 X1\n"),
+        ["no M99, M102 or M130 in the program"]
+    );
+    let one_end = Dialect::fanuc_mill()
+        .with_code('M', "2".parse().unwrap(), Code::new())
+        .unwrap();
+    assert_eq!(
+        messages(MissingProgramEnd::default(), one_end, "G0 X1\n"),
+        ["no M30 in the program"]
+    );
+    assert_eq!(
+        messages(CycleWithoutCancel::default(), moved(), "G81 X1 Z-1 R1 F1\n"),
+        ["canned cycle G81 is never cancelled by G180"]
+    );
+    let no_cancel = Dialect::fanuc_mill()
+        .with_code('G', "80".parse().unwrap(), Code::new())
+        .unwrap();
+    assert_eq!(
+        messages(
+            CycleWithoutCancel::default(),
+            no_cancel,
+            "G81 X1 Z-1 R1 F1\n"
+        ),
+        ["canned cycle G81 is never cancelled (no code cancels it)"]
+    );
+}
+
+#[test]
+fn n1_5_a_rule_that_asks_for_a_missing_effect_does_not_run() {
+    // No code starts the spindle.
+    let no_start = Dialect::fanuc_mill()
+        .with_code('M', "3".parse().unwrap(), Code::new())
+        .and_then(|d| d.with_code('M', "4".parse().unwrap(), Code::new()))
+        .unwrap();
+    assert_eq!(
+        run_in(
+            CuttingWithoutSpindle::default(),
+            no_start.clone(),
+            "G1 X1 F100\n"
+        ),
+        Found::new()
+    );
+    assert_eq!(
+        run_in(SpeedWithoutSpindle::default(), no_start, "S100\n"),
+        Found::new()
+    );
+    // No code ends the program.
+    let no_end = Dialect::fanuc_mill()
+        .with_code('M', "2".parse().unwrap(), Code::new())
+        .and_then(|d| d.with_code('M', "30".parse().unwrap(), Code::new()))
+        .unwrap();
+    assert_eq!(
+        run_in(MissingProgramEnd::default(), no_end.clone(), "G0 X1\n"),
+        Found::new()
+    );
+    assert_eq!(
+        run_in(MissingProgramEnd::default(), no_end, ""),
+        Found::new()
+    );
 }

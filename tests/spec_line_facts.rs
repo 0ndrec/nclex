@@ -129,6 +129,28 @@ fn f17_to_f23_motion_prep_mcode_and_other() {
     check("U1", "other", None, NO_SKIP);
 }
 
+/// L-6.3: a `G` word is motion when its code has a motion effect in the
+/// dialect, not by its number.
+#[test]
+fn motion_codes_come_from_the_dialect() {
+    use nclex::dialect::Code;
+    use nclex::modal::{Effect, Motion};
+
+    let linear = Code::new()
+        .with_effect(Effect::Motion(Motion::Linear))
+        .unwrap();
+    let shop = Dialect::new("shop")
+        .unwrap()
+        .with_code('G', "1".parse().unwrap(), Code::new())
+        .and_then(|d| d.with_code('G', "101".parse().unwrap(), linear))
+        .unwrap();
+    check_in(&shop, "G101", "motion", None, NO_SKIP);
+    check_in(&shop, "G1", "prep", None, NO_SKIP);
+    check_in(&shop, "G0", "motion", None, NO_SKIP);
+    // A cycle is not one of the four motions.
+    check_in(&shop, "G81", "prep", None, NO_SKIP);
+}
+
 #[test]
 fn f24_axes_come_from_the_dialect() {
     check_in(&Dialect::fanuc_turn(), "U1", "motion", None, NO_SKIP);

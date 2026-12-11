@@ -39,6 +39,8 @@ pub enum Effect {
     Distance(Distance),
     /// Sets cutter radius compensation.
     Compensation(Compensation),
+    /// Sets tool length compensation.
+    LengthCompensation(LengthCompensation),
     /// Sets the units of the program.
     Units(Units),
     /// Sets the feed mode.
@@ -50,6 +52,12 @@ pub enum Effect {
     Spindle(Spindle),
     /// Turns coolant on (`true`) or off.
     Coolant(bool),
+    /// Changes the tool: the tool of the last tool word goes into the
+    /// spindle. It changes no state; lint reads it (`tool-not-changed`).
+    ToolChange,
+    /// Ends the program. It changes no state; lint reads it
+    /// (`missing-program-end`).
+    ProgramEnd,
 }
 
 /// A motion mode.
@@ -165,6 +173,26 @@ pub enum Compensation {
     Left,
     /// The tool stays right of the path (`G42`).
     Right,
+}
+
+/// Tool length compensation.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::modal::{Effect, LengthCompensation};
+///
+/// let fanuc = Dialect::fanuc_mill();
+/// assert!(fanuc.effects('G', 43).contains(Effect::LengthCompensation(LengthCompensation::Positive)));
+/// assert!(fanuc.effects('G', 49).contains(Effect::LengthCompensation(LengthCompensation::Off)));
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LengthCompensation {
+    /// No compensation (`G49`).
+    Off,
+    /// The offset is added to the tool's positions (`G43`).
+    Positive,
+    /// The offset is subtracted (`G44`).
+    Negative,
 }
 
 /// The units of a program.

@@ -3,7 +3,9 @@
 #![cfg(feature = "sim")]
 
 use nclex::dialect::Dialect;
-use nclex::modal::{Compensation, Distance, FeedMode, Motion, Plane, Spindle, Units};
+use nclex::modal::{
+    Compensation, Distance, FeedMode, LengthCompensation, Motion, Plane, Spindle, Units,
+};
 use nclex::number::Decimal;
 use nclex::program::Program;
 use nclex::state::{State, states, states_in};
@@ -37,6 +39,7 @@ fn m_2_2_the_initial_state() {
     assert_eq!(state.plane(), Plane::XY);
     assert_eq!(state.distance(), Distance::Absolute);
     assert_eq!(state.compensation(), Compensation::Off);
+    assert_eq!(state.length_compensation(), LengthCompensation::Off);
     assert_eq!(state.units(), None);
     assert_eq!(state.feed_mode(), FeedMode::PerMinute);
     assert_eq!(
@@ -115,6 +118,38 @@ fn m_2_5_a_later_word_overrides_an_earlier_one() {
     assert_eq!(last("G0 G1").motion(), Some(Motion::Linear));
     assert_eq!(last("G41 G40").compensation(), Compensation::Off);
     assert_eq!(last("M3 M5").spindle(), Spindle::Stopped);
+}
+
+#[test]
+fn m_2_5_length_compensation() {
+    assert_eq!(
+        last("G43 H1 Z5").length_compensation(),
+        LengthCompensation::Positive
+    );
+    assert_eq!(
+        last("G44 H1 Z5").length_compensation(),
+        LengthCompensation::Negative
+    );
+    assert_eq!(
+        last("G43 H1 Z5\nG0 X1").length_compensation(),
+        LengthCompensation::Positive
+    );
+    assert_eq!(
+        last("G43 H1 Z5\nG49").length_compensation(),
+        LengthCompensation::Off
+    );
+    // A tool change and a program end change no state.
+    let before = last("G43 H1 Z5 M3 T2");
+    let after = last("G43 H1 Z5 M3 T2\nM6");
+    assert_eq!(after.length_compensation(), before.length_compensation());
+    assert_eq!(
+        (after.tool(), after.spindle()),
+        (before.tool(), before.spindle())
+    );
+    assert_eq!(
+        last("G43 H1 Z5\nM2").length_compensation(),
+        LengthCompensation::Positive
+    );
 }
 
 #[test]
