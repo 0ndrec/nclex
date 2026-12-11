@@ -209,6 +209,26 @@ fn s3_2_motion_mode_lines() {
 }
 
 #[test]
+fn s3_2_motion_codes_come_from_the_dialect() {
+    use nclex::dialect::Code;
+    use nclex::modal::{Effect, Motion};
+
+    let arc = Code::new()
+        .with_effect(Effect::Motion(Motion::ArcClockwise))
+        .unwrap();
+    let shop = Dialect::new("shop")
+        .unwrap()
+        .with_code('G', number("2"), Code::new())
+        .and_then(|d| d.with_code('G', number("102"), arc))
+        .unwrap();
+    let program = Program::new("G2 X1\nG102 X1\nG1 X2\nG81 Z-1\n", shop).unwrap();
+    let lines: Vec<_> = motion_mode_lines(program.lines())
+        .map(|l| l.index())
+        .collect();
+    assert_eq!(lines, [1, 2]);
+}
+
+#[test]
 fn s3_3_blocks_by_number() {
     let program = program("N10 G0\nN20\nN20 X1\n/N30\n(N40)\n");
     assert_eq!(block(program.lines(), 20).map(|l| l.index()), Some(1));

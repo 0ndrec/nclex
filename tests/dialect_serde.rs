@@ -3,8 +3,8 @@
 //! loading as it did, and written in format 2.
 #![cfg(feature = "serde")]
 
+use nclex::dialect::Dialect;
 use nclex::dialect::nctab::Profile;
-use nclex::dialect::{Dialect, ToolChange};
 use nclex::modal::{Distance, Effect};
 use nclex::number::Decimal;
 
@@ -102,18 +102,23 @@ fn the_axes_default_to_those_of_0_3() {
 
 #[test]
 fn the_tool_change_comes_from_the_nctab_patterns() {
-    let tool_change = |patterns: &str| {
-        load(&format!("id = \"shop\"\ntoolchange_patterns = {patterns}"))
-            .unwrap()
-            .tool_change()
+    // Whether a code changes tools: `M6`, the only one that can.
+    let changes = |dialect: Dialect| {
+        let by_m6 = dialect.effects('M', 6).contains(Effect::ToolChange);
+        let changers = dialect
+            .codes()
+            .filter(|(_, _, entry)| entry.effects().contains(Effect::ToolChange))
+            .count();
+        assert_eq!(changers, usize::from(by_m6));
+        by_m6
     };
-    assert_eq!(
-        load(r#"id = "shop""#).unwrap().tool_change(),
-        ToolChange::M6
-    );
-    assert_eq!(tool_change(r#"["T{num}"]"#), ToolChange::TWord);
-    assert_eq!(tool_change(r#"["t{num}", "m06"]"#), ToolChange::M6);
-    assert_eq!(tool_change("[]"), ToolChange::TWord);
+    let with = |patterns: &str| {
+        changes(load(&format!("id = \"shop\"\ntoolchange_patterns = {patterns}")).unwrap())
+    };
+    assert!(changes(load(r#"id = "shop""#).unwrap()));
+    assert!(!with(r#"["T{num}"]"#));
+    assert!(with(r#"["t{num}", "m06"]"#));
+    assert!(!with("[]"));
 }
 
 #[test]
