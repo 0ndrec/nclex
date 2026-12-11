@@ -140,8 +140,17 @@ fn nctab_profiles_read_as_specified() {
         let words: String = WordRole::ALL.iter().map(|&r| dialect.address(r)).collect();
         assert_eq!(words, "TDHFS", "{name}");
         assert!(!dialect.absolute_arc_centres());
-        assert_eq!(dialect.arc_tolerance(), Dialect::ARC_TOLERANCE);
-        assert_eq!(dialect.radius_tolerance(), Dialect::RADIUS_TOLERANCE);
+        // The tolerances of the built-in dialects (D-6.2).
+        for units in [Units::Millimetre, Units::Inch] {
+            let generic = Dialect::generic_iso();
+            assert_eq!(dialect.arc_tolerance(units), generic.arc_tolerance(units));
+            assert_eq!(
+                dialect.radius_tolerance(units),
+                generic.radius_tolerance(units)
+            );
+        }
+        assert_eq!(dialect.arc_tolerance(Units::Inch).to_string(), "0.0002");
+        assert_eq!(dialect.radius_tolerance(Units::Inch).to_string(), "0.0001");
         assert_eq!(
             dialect.effects('M', 6).contains(Effect::ToolChange),
             expected.tool_change,

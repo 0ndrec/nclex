@@ -32,8 +32,10 @@ struct DataFile {
     block_number: String,
     axes: Vec<String>,
     arc_centres: String,
-    arc_tolerance: String,
-    radius_tolerance: String,
+    arc_tolerance_mm: String,
+    arc_tolerance_inch: String,
+    radius_tolerance_mm: String,
+    radius_tolerance_inch: String,
     default_units: String,
     default_plane: String,
     complete_codes: Vec<String>,
@@ -189,14 +191,27 @@ fn every_built_in_dialect_equals_its_data_file() {
             "incremental"
         };
         assert_eq!(file.arc_centres, centres, "{name}: arc centres");
-        assert_eq!(
-            file.arc_tolerance.parse::<Decimal>().unwrap(),
-            dialect.arc_tolerance()
-        );
-        assert_eq!(
-            file.radius_tolerance.parse::<Decimal>().unwrap(),
-            dialect.radius_tolerance()
-        );
+        for (units, arc, radius) in [
+            (
+                Units::Millimetre,
+                &file.arc_tolerance_mm,
+                &file.radius_tolerance_mm,
+            ),
+            (
+                Units::Inch,
+                &file.arc_tolerance_inch,
+                &file.radius_tolerance_inch,
+            ),
+        ] {
+            let arc: Decimal = arc.parse().unwrap();
+            let radius: Decimal = radius.parse().unwrap();
+            assert_eq!(arc, dialect.arc_tolerance(units), "{name}: arc tolerance");
+            assert_eq!(
+                radius,
+                dialect.radius_tolerance(units),
+                "{name}: radius tolerance"
+            );
+        }
         let units = match dialect.default_units() {
             Units::Millimetre => "mm",
             Units::Inch => "inch",
@@ -358,10 +373,20 @@ fn m_1_1() -> Vec<(char, u16, &'static str)> {
 /// `tool-change` to `M6` but in `fanuc-turn`, and length compensation to
 /// `G43`, `G44` and `G49` where the dialect knows them (D-5.1).
 #[test]
-fn revision_3_is_the_nctab_dictionary_with_the_effects_of_m_1_1_and_default_modes() {
+fn revision_4_is_the_nctab_dictionary_with_the_effects_of_m_1_1_default_modes_and_tolerances() {
     for name in Dialect::BUILT_IN {
         let file = data_file(name);
-        assert_eq!(file.revision, 3, "{name}");
+        assert_eq!(file.revision, 4, "{name}");
+        assert_eq!(
+            [
+                file.arc_tolerance_mm.as_str(),
+                &file.arc_tolerance_inch,
+                &file.radius_tolerance_mm,
+                &file.radius_tolerance_inch,
+            ],
+            ["0.002", "0.0002", "0.001", "0.0001"],
+            "{name}"
+        );
         assert_eq!(file.default_units, "mm", "{name}");
         let plane = if name == "fanuc-turn" { "zx" } else { "xy" };
         assert_eq!(file.default_plane, plane, "{name}");

@@ -12,7 +12,7 @@ use std::path::Path;
 use nclex::dialect::{Code, Dialect, WordRole};
 use nclex::lex::{TokenKind, Value, tokens};
 use nclex::lint::lint;
-use nclex::modal::{Effect, Motion};
+use nclex::modal::{Effect, Motion, Units};
 use nclex::number::Decimal;
 use nclex::program::Program;
 use nclex::query::{motion_mode_lines, tool_changes};
@@ -72,10 +72,13 @@ fn renumbered(dialect: &Dialect) -> Dialect {
             .with_complete_table(address, dialect.has_complete_table(address))
             .unwrap();
     }
-    ours.with_arc_tolerance(dialect.arc_tolerance())
-        .and_then(|d| d.with_radius_tolerance(dialect.radius_tolerance()))
-        .unwrap()
-        .with_default_units(dialect.default_units())
+    for units in [Units::Millimetre, Units::Inch] {
+        ours = ours
+            .with_arc_tolerance(units, dialect.arc_tolerance(units))
+            .and_then(|d| d.with_radius_tolerance(units, dialect.radius_tolerance(units)))
+            .unwrap();
+    }
+    ours.with_default_units(dialect.default_units())
         .with_default_plane(dialect.default_plane())
 }
 

@@ -406,15 +406,18 @@ fn the_new_effects_have_their_own_groups() {
 }
 
 #[test]
-fn radius_tolerance_is_a_decimal_of_at_least_0() {
-    assert_eq!(Dialect::RADIUS_TOLERANCE, dec("0.001"));
-    for dialect in built_in() {
-        assert_eq!(dialect.radius_tolerance(), Dialect::RADIUS_TOLERANCE);
+fn radius_tolerance_is_a_decimal_of_at_least_0_for_each_unit_system() {
+    for dialect in built_in().chain([shop()]) {
+        assert_eq!(dialect.radius_tolerance(Units::Millimetre), dec("0.001"));
+        assert_eq!(dialect.radius_tolerance(Units::Inch), dec("0.0001"));
     }
-    let shop = shop().with_radius_tolerance(dec("0")).unwrap();
-    assert_eq!(shop.radius_tolerance(), dec("0"));
+    let shop = shop()
+        .with_radius_tolerance(Units::Millimetre, dec("0"))
+        .unwrap();
+    assert_eq!(shop.radius_tolerance(Units::Millimetre), dec("0"));
+    assert_eq!(shop.radius_tolerance(Units::Inch), dec("0.0001"));
     assert_eq!(
-        kind(shop.with_radius_tolerance(dec("-0.001"))),
+        kind(shop.with_radius_tolerance(Units::Inch, dec("-0.001"))),
         DialectErrorKind::InvalidRadiusTolerance(dec("-0.001"))
     );
 }
@@ -528,10 +531,14 @@ fn a_dialect_built_from_its_parts_equals_the_original() {
                 .with_complete_table(address, dialect.has_complete_table(address))
                 .unwrap();
         }
+        let mut rebuilt = rebuilt;
+        for units in [Units::Millimetre, Units::Inch] {
+            rebuilt = rebuilt
+                .with_arc_tolerance(units, dialect.arc_tolerance(units))
+                .and_then(|d| d.with_radius_tolerance(units, dialect.radius_tolerance(units)))
+                .unwrap();
+        }
         let rebuilt = rebuilt
-            .with_arc_tolerance(dialect.arc_tolerance())
-            .and_then(|d| d.with_radius_tolerance(dialect.radius_tolerance()))
-            .unwrap()
             .with_default_units(dialect.default_units())
             .with_default_plane(dialect.default_plane());
         assert!(rebuilt.codes().eq(dialect.codes()), "{}", dialect.name());

@@ -5,7 +5,7 @@
 
 use nclex::dialect::Dialect;
 use nclex::dialect::nctab::Profile;
-use nclex::modal::{Distance, Effect};
+use nclex::modal::{Distance, Effect, Units};
 use nclex::number::Decimal;
 
 fn load(text: &str) -> Result<Dialect, toml::de::Error> {
@@ -141,17 +141,27 @@ fn a_delimiter_may_reuse_the_default_skip_mark_when_skip_is_off() {
 
 #[test]
 fn the_arc_tolerance_is_a_number_or_a_string_of_a_decimal() {
+    // One value in program units, as in 0.3: the tolerance of both unit
+    // systems (D-3.6).
     let tolerance = |text: &str| {
-        load(&format!("id = \"x\"\n{text}"))
-            .unwrap()
-            .arc_tolerance()
-            .to_string()
+        let dialect = load(&format!("id = \"x\"\n{text}")).unwrap();
+        [Units::Millimetre, Units::Inch].map(|units| dialect.arc_tolerance(units).to_string())
     };
-    assert_eq!(tolerance(""), "0.002");
-    assert_eq!(tolerance("arc_tolerance = 0.005"), "0.005");
-    assert_eq!(tolerance("arc_tolerance = \"0.0001\""), "0.0001");
-    assert_eq!(tolerance("arc_tolerance = 0"), "0");
-    assert_eq!(tolerance("arc_tolerance = 1e-4"), "0.0001");
+    assert_eq!(tolerance("arc_tolerance = 0.005"), ["0.005", "0.005"]);
+    assert_eq!(
+        tolerance("arc_tolerance = \"0.0001\""),
+        ["0.0001", "0.0001"]
+    );
+    assert_eq!(tolerance("arc_tolerance = 0"), ["0", "0"]);
+    assert_eq!(tolerance("arc_tolerance = 1e-4"), ["0.0001", "0.0001"]);
+    // Without it, the built-in tolerances (D-6.2).
+    assert_eq!(tolerance(""), ["0.002", "0.0002"]);
+    let dialect = load("id = \"x\"\narc_tolerance = 0.005").unwrap();
+    assert_eq!(
+        dialect.radius_tolerance(Units::Millimetre).to_string(),
+        "0.001"
+    );
+    assert_eq!(dialect.radius_tolerance(Units::Inch).to_string(), "0.0001");
 }
 
 #[test]

@@ -221,10 +221,22 @@ fn arc_centres_can_be_absolute() {
 }
 
 #[test]
-fn m_1_5_built_in_dialects_have_an_arc_tolerance_of_0_002() {
-    let expected: nclex::number::Decimal = "0.002".parse().unwrap();
+fn m_1_5_built_in_dialects_have_an_arc_tolerance_of_0_002_mm_and_0_0002_in() {
+    let mm: nclex::number::Decimal = "0.002".parse().unwrap();
+    let inch: nclex::number::Decimal = "0.0002".parse().unwrap();
     for dialect in built_in().chain([Dialect::new("shop").unwrap()]) {
-        assert_eq!(dialect.arc_tolerance(), expected, "{}", dialect.name());
+        assert_eq!(
+            dialect.arc_tolerance(Units::Millimetre),
+            mm,
+            "{}",
+            dialect.name()
+        );
+        assert_eq!(
+            dialect.arc_tolerance(Units::Inch),
+            inch,
+            "{}",
+            dialect.name()
+        );
     }
 }
 
@@ -233,14 +245,21 @@ fn m_1_5_the_arc_tolerance_can_be_set_and_is_never_negative() {
     let zero = "0".parse().unwrap();
     let dialect = Dialect::new("shop")
         .unwrap()
-        .with_arc_tolerance(zero)
+        .with_arc_tolerance(Units::Inch, zero)
         .unwrap();
-    assert_eq!(dialect.arc_tolerance(), zero);
+    assert_eq!(dialect.arc_tolerance(Units::Inch), zero);
+    // The other unit system keeps its own.
+    assert_eq!(
+        dialect.arc_tolerance(Units::Millimetre),
+        Dialect::new("shop")
+            .unwrap()
+            .arc_tolerance(Units::Millimetre)
+    );
     assert_ne!(dialect, Dialect::new("shop").unwrap());
     let negative = "-0.001".parse().unwrap();
     let error = Dialect::new("shop")
         .unwrap()
-        .with_arc_tolerance(negative)
+        .with_arc_tolerance(Units::Millimetre, negative)
         .unwrap_err();
     assert_eq!(
         error.kind(),

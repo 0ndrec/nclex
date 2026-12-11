@@ -492,6 +492,19 @@ fn states_agree_with_the_reference() {
 
 /// Path lengths (state specification, section 4) against nctab's `PathMeter`:
 /// every motion line, measured or not, and the totals.
+/// `dialect` with an arc tolerance of 0 in both unit systems, as nctab has
+/// none (C-15).
+#[cfg(feature = "sim")]
+fn without_arc_tolerance(dialect: Dialect) -> Dialect {
+    use nclex::modal::Units;
+
+    let zero = Decimal::new(0, 0).unwrap();
+    dialect
+        .with_arc_tolerance(Units::Millimetre, zero)
+        .and_then(|d| d.with_arc_tolerance(Units::Inch, zero))
+        .unwrap()
+}
+
 #[cfg(feature = "sim")]
 #[test]
 fn paths_agree_with_the_reference() {
@@ -510,9 +523,7 @@ fn paths_agree_with_the_reference() {
         .map(|line| serde_json::from_str::<Json>(line).unwrap())
     {
         // nctab has no arc tolerance (C-15).
-        let dialect = profile(record["dialect"].as_str().unwrap())
-            .with_arc_tolerance(Decimal::new(0, 0).unwrap())
-            .unwrap();
+        let dialect = without_arc_tolerance(profile(record["dialect"].as_str().unwrap()));
         let text = record["text"].as_str().unwrap();
         let digits = u8::try_from(record["digits"].as_u64().unwrap()).unwrap();
         let program = Program::new(text, dialect).unwrap();
@@ -622,9 +633,10 @@ fn lints_agree_with_the_reference() {
         .lines()
         .map(|line| serde_json::from_str::<Json>(line).unwrap())
     {
-        // nctab has no arc tolerance (N-6.3).
-        let dialect = profile(record["dialect"].as_str().unwrap())
-            .with_arc_tolerance(Decimal::new(0, 0).unwrap())
+        // nctab has no arc tolerance (N-6.3), and one radius tolerance,
+        // 0.001, whatever the units (C-20).
+        let dialect = without_arc_tolerance(profile(record["dialect"].as_str().unwrap()))
+            .with_radius_tolerance(nclex::modal::Units::Inch, Decimal::new(1, 3).unwrap())
             .unwrap();
         let text = record["text"].as_str().unwrap();
         let program = Program::new(text, dialect).unwrap();

@@ -4,6 +4,7 @@
 
 use nclex::dialect::Dialect;
 use nclex::lint::{ArcProblems, Lint, Rule, Severity};
+use nclex::modal::Units;
 use nclex::number::Decimal;
 use nclex::program::Program;
 
@@ -33,10 +34,12 @@ fn run(source: &str) -> Found {
     run_in(Dialect::fanuc_mill(), source)
 }
 
-/// `fanuc-mill` with an arc tolerance of 0: M-4.5 as nctab has it (N-6.3).
+/// `fanuc-mill` with an arc tolerance of 0 in both unit systems: M-4.5 as
+/// nctab has it (N-6.3).
 fn strict() -> Dialect {
     Dialect::fanuc_mill()
-        .with_arc_tolerance(decimal("0"))
+        .with_arc_tolerance(Units::Millimetre, decimal("0"))
+        .and_then(|d| d.with_arc_tolerance(Units::Inch, decimal("0")))
         .unwrap()
 }
 
@@ -175,9 +178,33 @@ fn n6_3_the_arc_tolerance() {
         too_small(1, "R4.9979")
     );
     let wide = Dialect::fanuc_mill()
-        .with_arc_tolerance(decimal("0.5"))
+        .with_arc_tolerance(Units::Millimetre, decimal("0.5"))
         .unwrap();
     assert_eq!(run_in(wide, "G0 X0 Y0\nG2 X10 Y0 R4.5\n"), NONE);
+}
+
+#[test]
+fn n5_1_step_6_the_arc_tolerance_of_the_lines_units() {
+    // 0.0002 in inches: the excess 0.0002 is within it, 0.001 is not.
+    assert_eq!(run("G20\nG0 X0 Y0\nG2 X10 Y0 R4.9998\n"), NONE);
+    assert_eq!(
+        run("G20\nG0 X0 Y0\nG2 X10 Y0 R4.999\n"),
+        too_small(2, "R4.999")
+    );
+    // The same line in millimetres is within 0.002.
+    assert_eq!(run("G21\nG0 X0 Y0\nG2 X10 Y0 R4.999\n"), NONE);
+    // A tolerance set for inches only.
+    let wide = Dialect::fanuc_mill()
+        .with_arc_tolerance(Units::Inch, decimal("0.5"))
+        .unwrap();
+    assert_eq!(
+        run_in(wide.clone(), "G20\nG0 X0 Y0\nG2 X10 Y0 R4.5\n"),
+        NONE
+    );
+    assert_eq!(
+        run_in(wide, "G0 X0 Y0\nG2 X10 Y0 R4.5\n"),
+        too_small(1, "R4.5")
+    );
 }
 
 #[test]
@@ -247,7 +274,7 @@ fn n5_1_step_8_irrational_radii_near_a_boundary() {
 #[test]
 fn n5_1_the_radius_tolerance() {
     let loose = Dialect::fanuc_mill()
-        .with_radius_tolerance(decimal("0.2"))
+        .with_radius_tolerance(Units::Millimetre, decimal("0.2"))
         .unwrap();
     assert_eq!(run_in(loose.clone(), "G0 X0 Y0\nG2 X10 Y0 I5.1\n"), NONE);
     assert_eq!(
@@ -255,12 +282,29 @@ fn n5_1_the_radius_tolerance() {
         mismatch(1, "0.2002")
     );
     let exact = Dialect::fanuc_mill()
-        .with_radius_tolerance(decimal("0"))
+        .with_radius_tolerance(Units::Millimetre, decimal("0"))
         .unwrap();
     assert_eq!(run_in(exact.clone(), "G0 X0 Y0\nG2 X10 Y0 I5\n"), NONE);
     assert_eq!(
         run_in(exact, "G0 X0 Y0\nG2 X10 Y0 I5.00001\n"),
         mismatch(1, "0.0000")
+    );
+}
+
+#[test]
+fn n5_1_step_8_the_radius_tolerance_of_the_lines_units() {
+    // 0.0001 in inches: radii of 5.00005 and 4.99995 are within it.
+    assert_eq!(run("G20\nG0 X0 Y0\nG2 X10 Y0 I5.00005\n"), NONE);
+    assert_eq!(
+        run("G20\nG0 X0 Y0\nG2 X10 Y0 I5.0001\n"),
+        mismatch(2, "0.0002")
+    );
+    // The same line in millimetres is within 0.001.
+    assert_eq!(run("G21\nG0 X0 Y0\nG2 X10 Y0 I5.0001\n"), NONE);
+    // In the units a code sets on the line itself.
+    assert_eq!(
+        run("G0 X0 Y0\nG20 G2 X10 Y0 I5.0001\n"),
+        mismatch(1, "0.0002")
     );
 }
 
