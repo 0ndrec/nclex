@@ -364,10 +364,19 @@ fn integer(json: &Json) -> Json {
         .map_or(Json::Null, |n| json!(n))
 }
 
+/// Units in the reference's form.
+#[cfg(feature = "sim")]
+const fn units_name(units: nclex::modal::Units) -> &'static str {
+    match units {
+        nclex::modal::Units::Millimetre => "mm",
+        nclex::modal::Units::Inch => "inch",
+    }
+}
+
 /// An nclex state in the reference's form.
 #[cfg(feature = "sim")]
 fn ours(state: &nclex::state::State, dialect: &Dialect) -> Json {
-    use nclex::modal::{Compensation, Distance, FeedMode, Motion, Plane, Spindle, Units};
+    use nclex::modal::{Compensation, Distance, FeedMode, Motion, Plane, Spindle};
     use serde_json::json;
 
     let decimal = |value: Option<Decimal>| value.map(|v| v.to_string());
@@ -401,10 +410,7 @@ fn ours(state: &nclex::state::State, dialect: &Dialect) -> Json {
             Compensation::Left => 41,
             Compensation::Right => 42,
         },
-        state.units().map(|units| match units {
-            Units::Millimetre => "mm",
-            Units::Inch => "inch",
-        }),
+        units_name(state.units()),
         match state.feed_mode() {
             FeedMode::PerMinute => 94,
             FeedMode::PerRevolution => 95,
@@ -457,6 +463,11 @@ fn states_agree_with_the_reference() {
             }
             for i in [9, 10] {
                 reference[i] = canonical(&reference[i]);
+            }
+            // C-19 (M-5.6): where nctab's units are unknown, nclex's are the
+            // dialect's default units.
+            if reference[4].is_null() {
+                reference[4] = json!(units_name(dialect.default_units()));
             }
             if let Some(positions) = reference[14].as_object_mut() {
                 for pair in positions.values_mut() {

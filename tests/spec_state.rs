@@ -40,7 +40,7 @@ fn m_2_2_the_initial_state() {
     assert_eq!(state.distance(), Distance::Absolute);
     assert_eq!(state.compensation(), Compensation::Off);
     assert_eq!(state.length_compensation(), LengthCompensation::Off);
-    assert_eq!(state.units(), None);
+    assert_eq!(state.units(), Units::Millimetre);
     assert_eq!(state.feed_mode(), FeedMode::PerMinute);
     assert_eq!(
         (state.tool(), state.radius_offset(), state.length_offset()),
@@ -56,21 +56,50 @@ fn m_2_2_the_initial_state() {
 }
 
 #[test]
-fn m_2_2_the_initial_plane_is_that_of_g17() {
+fn m_2_2_the_initial_plane_and_units_are_the_dialects() {
+    let lathe = State::initial(&Dialect::fanuc_turn());
+    assert_eq!(
+        (lathe.plane(), lathe.units()),
+        (Plane::ZX, Units::Millimetre)
+    );
+    let shop = Dialect::new("shop")
+        .unwrap()
+        .with_default_units(Units::Inch)
+        .with_default_plane(Plane::YZ);
+    let state = State::initial(&shop);
+    assert_eq!((state.plane(), state.units()), (Plane::YZ, Units::Inch));
+    // No code is read for it: not `G17`, whatever its effects.
     let g17 = "17".parse().unwrap();
     let zx = nclex::dialect::Code::new()
         .with_effect(nclex::modal::Effect::Plane(Plane::ZX))
         .unwrap();
-    let dialect = Dialect::new("odd")
+    let odd = Dialect::new("odd")
         .unwrap()
         .with_code('G', g17, zx)
         .unwrap();
-    assert_eq!(State::initial(&dialect).plane(), Plane::ZX);
+    assert_eq!(State::initial(&odd).plane(), Plane::XY);
     let none = Dialect::new("none")
         .unwrap()
         .without_code('G', g17)
-        .unwrap();
-    assert_eq!(State::initial(&none).plane(), Plane::XY);
+        .unwrap()
+        .with_default_plane(Plane::ZX);
+    assert_eq!(State::initial(&none).plane(), Plane::ZX);
+}
+
+#[test]
+fn m_2_2_the_lines_before_a_code_are_in_the_dialects_modes() {
+    let program = Program::new("G0 X1\nG20 G17\nG0 X2\n", Dialect::fanuc_turn()).unwrap();
+    let modes: Vec<_> = states(&program)
+        .map(|(_, state)| (state.plane(), state.units()))
+        .collect();
+    assert_eq!(
+        modes,
+        [
+            (Plane::ZX, Units::Millimetre),
+            (Plane::XY, Units::Inch),
+            (Plane::XY, Units::Inch),
+        ]
+    );
 }
 
 #[test]
@@ -167,7 +196,7 @@ fn m_2_5_every_modal_group() {
     assert_eq!(state.plane(), Plane::ZX);
     assert_eq!(state.distance(), Distance::Incremental);
     assert_eq!(state.compensation(), Compensation::Right);
-    assert_eq!(state.units(), Some(Units::Inch));
+    assert_eq!(state.units(), Units::Inch);
     assert_eq!(state.feed_mode(), FeedMode::PerRevolution);
     assert_eq!(state.spindle(), Spindle::CounterClockwise);
     assert!(state.coolant());
@@ -175,7 +204,7 @@ fn m_2_5_every_modal_group() {
     assert_eq!(state.plane(), Plane::YZ);
     assert_eq!(state.distance(), Distance::Absolute);
     assert_eq!(state.compensation(), Compensation::Left);
-    assert_eq!(state.units(), Some(Units::Millimetre));
+    assert_eq!(state.units(), Units::Millimetre);
     assert_eq!(state.feed_mode(), FeedMode::PerMinute);
     assert_eq!(state.spindle(), Spindle::Clockwise);
     assert!(!state.coolant());

@@ -34,6 +34,8 @@ struct DataFile {
     arc_centres: String,
     arc_tolerance: String,
     radius_tolerance: String,
+    default_units: String,
+    default_plane: String,
     complete_codes: Vec<String>,
     words: Words,
     codes: Codes,
@@ -195,6 +197,17 @@ fn every_built_in_dialect_equals_its_data_file() {
             file.radius_tolerance.parse::<Decimal>().unwrap(),
             dialect.radius_tolerance()
         );
+        let units = match dialect.default_units() {
+            Units::Millimetre => "mm",
+            Units::Inch => "inch",
+        };
+        assert_eq!(file.default_units, units, "{name}: default units");
+        let plane = match dialect.default_plane() {
+            Plane::XY => "xy",
+            Plane::ZX => "zx",
+            Plane::YZ => "yz",
+        };
+        assert_eq!(file.default_plane, plane, "{name}: default plane");
         for address in ['G', 'M'] {
             assert_eq!(
                 dialect.has_complete_table(address),
@@ -345,10 +358,13 @@ fn m_1_1() -> Vec<(char, u16, &'static str)> {
 /// `tool-change` to `M6` but in `fanuc-turn`, and length compensation to
 /// `G43`, `G44` and `G49` where the dialect knows them (D-5.1).
 #[test]
-fn revision_2_is_the_nctab_dictionary_with_the_effects_of_m_1_1() {
+fn revision_3_is_the_nctab_dictionary_with_the_effects_of_m_1_1_and_default_modes() {
     for name in Dialect::BUILT_IN {
         let file = data_file(name);
-        assert_eq!(file.revision, 2, "{name}");
+        assert_eq!(file.revision, 3, "{name}");
+        assert_eq!(file.default_units, "mm", "{name}");
+        let plane = if name == "fanuc-turn" { "zx" } else { "xy" };
+        assert_eq!(file.default_plane, plane, "{name}");
         let path = root()
             .join("tests/data/nctab-profiles")
             .join(format!("{name}.toml"));
@@ -459,6 +475,18 @@ fn generated_tables() -> String {
         writeln!(out, "pub(super) const {constant}: Builtin = Builtin {{").unwrap();
         writeln!(out, "    revision: {},", file.revision).unwrap();
         writeln!(out, "    complete: {complete},").unwrap();
+        let units = match file.default_units.as_str() {
+            "mm" => "Millimetre",
+            "inch" => "Inch",
+            other => panic!("{name}: default units {other:?}"),
+        };
+        writeln!(out, "    units: Units::{units},").unwrap();
+        writeln!(
+            out,
+            "    plane: Plane::{},",
+            file.default_plane.to_uppercase()
+        )
+        .unwrap();
         writeln!(out, "    codes: &[").unwrap();
         for (address, code, effects, description) in rows(&file) {
             let effects: Vec<String> = effects.into_iter().map(effect_expression).collect();
