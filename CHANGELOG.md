@@ -27,6 +27,13 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   (`tool-change`, `program-end`: `Effect::ToolChange`, `Effect::ProgramEnd`),
   which change no state and which lint reads (D-1.4, M-1.1). A dialect changes
   tools by the codes with the effect `tool-change`, and by nothing else.
+- Default units and plane of a dialect (D-1.1): `Dialect::default_units`,
+  `Dialect::default_plane`, `with_default_units`, `with_default_plane`, and
+  the keys `default_units` (`"mm"`, `"inch"`) and `default_plane` (`"xy"`,
+  `"zx"`, `"yz"`) of format 2, required in the complete form. The lines
+  before the first code that sets the units or the plane are in the
+  dialect's (M-2.2); the initial state reads no code, `G17` included, so a
+  lathe starts in its own plane.
 - What a code does is its effects alone (goal G4): lint's rules read the
   effects of a line's codes and never a `G` or `M` code by its number; their
   messages name the dialect's own codes (N-1.5: `G43/G44 without an H word`,
@@ -54,10 +61,12 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   defaults, unknown keys refused; `gcodes` and `mcodes` become known codes with
   their descriptions and complete tables; `planes`, `absolute` and
   `incremental` give effects; `toolchange_patterns` give `M6` the effect
-  `tool-change` when one names `M06`; and the codes nctab reads by their
-  numbers whatever the profile says (M-1.1, `G43`, `M30`, …) get their effects
-  in every profile. The differential test now reads its dialects from nctab's
-  profiles with it.
+  `tool-change` when one names `M06`; `units`, which nctab reads and does not
+  use, gives the default units, and the plane `planes` give `G17` the default
+  plane; and the codes nctab reads by their numbers whatever the profile says
+  (M-1.1, `G43`, `M30`, …) get their effects in every profile. The
+  differential test now reads its dialects from nctab's profiles with it;
+  where nctab's state has no units yet, nclex's has the default units (C-19).
 - `lint` (feature `lint`, which enables `sim`), as in sections 2 and 3 of the
   [lint specification](docs/spec/lint.md): `lint(&program)` walks the states
   of a program once and shows every rule each line and its state, then the
@@ -133,6 +142,9 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   about 1.7 to 2 times on them, with arcs judged exactly.
 - A dialect's program delimiters and other sets of characters are listed
   from their bits, without testing every ASCII byte.
+- **Breaking:** `State::units` returns `Units`, no longer an `Option`: before
+  the first `G20` or `G21` the units are the dialect's default units (M-2.2).
+  The initial plane is the dialect's default plane, no longer that of `G17`.
 - The line kinds (L-6.3) and `query::motion_mode_lines` (S-3.2) take the
   motion codes from the dialect: a `G` word whose code has the effect `rapid`,
   `linear`, `arc-cw` or `arc-ccw`. In the built-in dialects these are still
@@ -181,6 +193,15 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   - `generic-iso` revision 2: `program-end` for `M2` and `M30`, `tool-change`
     for `M6`, length compensation for `G43` and `G49`; it does not know
     `G44`.
+
+  Revision 3 gives each dialect its default units and plane, which 0.3 left
+  unknown and took from `G17`; it changes no code:
+  - `fanuc-mill` revision 3: millimetres, the plane XY.
+  - `fanuc-turn` revision 3: millimetres, the plane ZX of a lathe.
+  - `haas-mill` revision 3: millimetres, the plane XY. nctab's profile says
+    inches; read with the adapter, it still starts in inches.
+  - `siemens-iso` revision 3: millimetres, the plane XY.
+  - `generic-iso` revision 3: millimetres, the plane XY.
 - **Breaking:** a dialect is written in the complete form of format 2 (D-3.5),
   every field and every code, keys in a fixed order, so that equal dialects
   give the same text. A dialect whose name a file cannot take (a built-in
@@ -191,7 +212,9 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   `arc_tolerance` a number or a string, the axes `X Y Z A B C U V W` by
   default. A key nclex does not know is refused, as announced in 0.3.1; a key
   of format 2 is told that the file lacks `format = 2`. `gcodes` and `mcodes`,
-  ignored in 0.3, now give the dialect's codes and complete tables.
+  ignored in 0.3, now give the dialect's codes and complete tables, and
+  `units`, also ignored, the units of the lines before `G20` or `G21`
+  (millimetres when it is not given), which 0.3 left unknown.
 
 ### Deprecated
 

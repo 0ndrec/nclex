@@ -148,10 +148,10 @@ contracts are settled before it, so that later releases only add to them:
       and of a program together and requires the same states, diagnostics and
       query results (G4), so a control of a user's own needs data, never a
       change to nclex
-- [ ] Initial modes in dialects: the units (`default_units`, `"mm"` or
+- [x] Initial modes in dialects: the units (`default_units`, `"mm"` or
       `"inch"`) and the plane of the lines before the first code that sets
-      them; today the units are unknown there and the plane is that of `G17`,
-      read by its number, also on a lathe
+      them; before, the units were unknown there and the plane was that of
+      `G17`, read by its number, also on a lathe
 - [ ] Arc and radius tolerances per unit system (`arc_tolerance = { mm =
       "0.002", inch = "0.0001" }`), chosen by the units of the line; in 0.3 the
       arc tolerance is one value in program units, so 0.002 is coarser in an
@@ -171,6 +171,11 @@ on one of them has to follow at most once.
       rather than absolute mode, and `U` and `W` are incremental moves of `X`
       and `Z`, given as dialect data; systems B and C, which keep `G90`/`G91`,
       are dialects of a user's own ([D-5.1](spec/dialect.md))
+- [ ] `haas-turn`, a built-in dialect for Haas lathes, sourced from Haas's
+      lathe operator's manual (D-5.2), as nctab has no profile to start from:
+      millimetres and the plane ZX by default, and the lathe codes, `G90` a
+      turning cycle and `U` and `W` incremental moves among them, which need
+      the item above first
 - [ ] A dialect file based on any dialect value, not only a built-in one: the
       caller finds the base (nclex reads no files), so a shop derives each
       machine from a dialect of its own
