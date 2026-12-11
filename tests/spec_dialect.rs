@@ -3,7 +3,7 @@
 //! tolerance, and the consistency rules every builder keeps.
 
 use nclex::dialect::{Code, Dialect, DialectErrorKind, WordRole};
-use nclex::modal::{Effect, LengthCompensation, Motion, Plane, Spindle};
+use nclex::modal::{Effect, LengthCompensation, Motion, Plane, Spindle, Units};
 use nclex::number::Decimal;
 
 fn dec(text: &str) -> Decimal {
@@ -531,7 +531,9 @@ fn a_dialect_built_from_its_parts_equals_the_original() {
         let rebuilt = rebuilt
             .with_arc_tolerance(dialect.arc_tolerance())
             .and_then(|d| d.with_radius_tolerance(dialect.radius_tolerance()))
-            .unwrap();
+            .unwrap()
+            .with_default_units(dialect.default_units())
+            .with_default_plane(dialect.default_plane());
         assert!(rebuilt.codes().eq(dialect.codes()), "{}", dialect.name());
     }
 }
@@ -553,4 +555,36 @@ fn every_effect_of_a_code_applies() {
     let (_, last) = states(&program).last().unwrap();
     assert_eq!(last.spindle(), Spindle::Stopped);
     assert!(!last.coolant());
+}
+
+// D-1.1: the default units and plane.
+
+#[test]
+fn the_default_units_and_plane_of_the_built_in_dialects() {
+    for name in Dialect::BUILT_IN {
+        let dialect = Dialect::built_in(name).unwrap();
+        assert_eq!(dialect.default_units(), Units::Millimetre, "{name}");
+        let plane = if name == "fanuc-turn" {
+            Plane::ZX
+        } else {
+            Plane::XY
+        };
+        assert_eq!(dialect.default_plane(), plane, "{name}");
+    }
+}
+
+#[test]
+fn the_default_units_and_plane_can_be_set() {
+    let shop = shop();
+    assert_eq!(
+        (shop.default_units(), shop.default_plane()),
+        (Units::Millimetre, Plane::XY)
+    );
+    let lathe = shop
+        .with_default_units(Units::Inch)
+        .with_default_plane(Plane::ZX);
+    assert_eq!(
+        (lathe.default_units(), lathe.default_plane()),
+        (Units::Inch, Plane::ZX)
+    );
 }

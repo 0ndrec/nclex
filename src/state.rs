@@ -52,7 +52,7 @@ use crate::program::{Change, Line, LineTokens, Lines, Program, SeeTokens};
 /// let program = Program::new("G21 G90 G0 X10 Y5\nT1 M6\nS1200 M3\nG1 Z-2 F150", Dialect::fanuc_mill())?;
 /// let (_, state) = states(&program).last().unwrap();
 /// assert_eq!(state.motion(), Some(Motion::Linear));
-/// assert_eq!(state.units(), Some(Units::Millimetre));
+/// assert_eq!(state.units(), Units::Millimetre);
 /// assert_eq!((state.tool(), state.spindle()), (Some(1), Spindle::Clockwise));
 /// assert_eq!(state.feed().map(|f| f.to_string()).as_deref(), Some("150"));
 /// # Ok::<(), nclex::program::ProgramError>(())
@@ -64,7 +64,7 @@ pub struct State {
     distance: Distance,
     compensation: Compensation,
     length_compensation: LengthCompensation,
-    units: Option<Units>,
+    units: Units,
     feed_mode: FeedMode,
     tool: Option<i64>,
     radius_offset: Option<i64>,
@@ -78,34 +78,29 @@ pub struct State {
 }
 
 impl State {
-    /// The state before the first line of a program (M-2.2).
+    /// The state before the first line of a program (M-2.2): its plane and
+    /// units are the dialect's defaults.
     ///
     /// ```
     /// use nclex::dialect::Dialect;
-    /// use nclex::modal::{Distance, Plane};
+    /// use nclex::modal::{Distance, Plane, Units};
     /// use nclex::state::State;
     ///
     /// let state = State::initial(&Dialect::fanuc_mill());
     /// assert_eq!((state.plane(), state.distance()), (Plane::XY, Distance::Absolute));
+    /// assert_eq!(state.units(), Units::Millimetre);
     /// assert_eq!(state.position('X'), None);
+    /// assert_eq!(State::initial(&Dialect::fanuc_turn()).plane(), Plane::ZX);
     /// ```
     #[must_use]
     pub fn initial(dialect: &Dialect) -> Self {
-        let plane = dialect
-            .effects('G', 17)
-            .iter()
-            .find_map(|effect| match effect {
-                Effect::Plane(plane) => Some(plane),
-                _ => None,
-            })
-            .unwrap_or(Plane::XY);
         Self {
             motion: None,
-            plane,
+            plane: dialect.default_plane(),
             distance: Distance::Absolute,
             compensation: Compensation::Off,
             length_compensation: LengthCompensation::Off,
-            units: None,
+            units: dialect.default_units(),
             feed_mode: FeedMode::PerMinute,
             tool: None,
             radius_offset: None,
@@ -212,7 +207,7 @@ impl State {
         self.length_compensation
     }
 
-    /// The units, once the program has set them.
+    /// The units: the dialect's default units until a code sets them (M-2.2).
     ///
     /// ```
     /// use nclex::dialect::Dialect;
@@ -222,11 +217,11 @@ impl State {
     ///
     /// let program = Program::new("G0 X1\nG20\n", Dialect::fanuc_mill())?;
     /// let units: Vec<_> = states(&program).map(|(_, state)| state.units()).collect();
-    /// assert_eq!(units, [None, Some(Units::Inch)]);
+    /// assert_eq!(units, [Units::Millimetre, Units::Inch]);
     /// # Ok::<(), nclex::program::ProgramError>(())
     /// ```
     #[must_use]
-    pub const fn units(&self) -> Option<Units> {
+    pub const fn units(&self) -> Units {
         self.units
     }
 
@@ -494,7 +489,7 @@ impl State {
             Effect::Distance(distance) => self.distance = distance,
             Effect::Compensation(compensation) => self.compensation = compensation,
             Effect::LengthCompensation(mode) => self.length_compensation = mode,
-            Effect::Units(units) => self.units = Some(units),
+            Effect::Units(units) => self.units = units,
             Effect::FeedMode(mode) => self.feed_mode = mode,
             Effect::Spindle(spindle) => self.spindle = spindle,
             Effect::Coolant(on) => self.coolant = on,

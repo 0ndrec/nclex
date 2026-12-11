@@ -8,13 +8,14 @@ answer ([dialect specification](../spec/dialect.md), D-5.2).
 ## Why not nctab's profiles
 
 nctab's profiles are where the built-in data starts (revision 1, source
-`nctab`; revision 2, the first released, only gives the codes they know the
-effects of the tool change, the program end and length compensation), not where
-it ends. They were written by hand without sources, they are short (33 codes in
-`generic-iso`, 73 in `fanuc-mill`) and they disagree with nctab's own state
-walk: the codes that change the state are not always in the dictionary (`G91`
-in `fanuc-turn`, `G20`/`G21` and the drilling cycles in `siemens-iso`). A
-missing code makes `unknown-code` warn on correct programs.
+`nctab`; revisions 2 and 3 only give the codes they know the effects of the
+tool change, the program end and length compensation, and each dialect its
+default units and plane), not where it ends. They were written by hand without
+sources, they are short (33 codes in `generic-iso`, 73 in `fanuc-mill`) and
+they disagree with nctab's own state walk: the codes that change the state are
+not always in the dictionary (`G91` in `fanuc-turn`, `G20`/`G21` and the
+drilling cycles in `siemens-iso`). A missing code makes `unknown-code` warn on
+correct programs.
 
 ## Sources
 
@@ -60,7 +61,7 @@ interpreter for machining centres.
 **The codes of revision 1 against the sources.** Revision 1 is the M-1.1 table
 of 0.3 plus nctab's profile. For the codes of M-1.1:
 
-| Code | Effect in revision 1 | GOST 20999-83 | NIST RS274NGC v3 | Source for revision 3 |
+| Code | Effect in revision 1 | GOST 20999-83 | NIST RS274NGC v3 | Source for a sourced revision |
 |---|---|---|---|---|
 | G0, G1, G2, G3 | rapid, linear, arcs | same | same | both |
 | G17, G18, G19 | planes | same | same | both |
@@ -96,7 +97,8 @@ with no effect unless the table says otherwise, for the complete tables of
   off), G59.1 to G59.3, G61, G61.1, G64 (path control), G92.1 to G92.3, G93,
   G98 and G99 (return level of cycles); M60 (pallet change and stop).
 
-**Questions this raises,** for the specification before revision 3 is written:
+**Questions this raises,** for the specification before a sourced revision is
+written:
 
 1. *Inverse time feed.* Both sources know G93, a feed mode the effects of
    D-1.4 cannot express; a G93 program's feeds are misread as feed per minute.
@@ -109,8 +111,8 @@ with no effect unless the table says otherwise, for the complete tables of
    for the specification.
 3. *Program stop.* GOST 20999-83 has M0 and M1 stop the spindle and the
    coolant until cycle start; NIST has them only pause the program. The state
-   after M0 is the one before it in practice, so revision 3 gives M0 and M1 no
-   effect.
+   after M0 is the one before it in practice, so a sourced revision gives M0
+   and M1 no effect.
 4. *G73, G74, G76.* No source for `generic-iso` knows them. Keeping them (a
    debt) leaves programs as they read in 0.3; removing them makes those codes
    unknown in `generic-iso` and ends their cycle state there. The second is the

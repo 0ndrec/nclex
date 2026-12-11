@@ -1,5 +1,5 @@
 format = 2
-revision = 2
+revision = 3
 name = "haas-mill"
 comment = [";", "()"]
 program_delimiters = ["%"]
@@ -9,6 +9,8 @@ axes = ["X", "Y", "Z", "A", "B", "C"]
 arc_centres = "incremental"
 arc_tolerance = "0.002"
 radius_tolerance = "0.001"
+default_units = "mm"
+default_plane = "xy"
 complete_codes = ["G", "M"]
 
 [words]

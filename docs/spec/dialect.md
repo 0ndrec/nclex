@@ -40,6 +40,8 @@ Three principles decide every rule below:
 | arc centres | `I J K` as offsets from the start point, or absolute | M-1.3 |
 | arc tolerance | how far an `R` arc's half chord may exceed `\|R\|` | M-1.5 |
 | radius tolerance | how far an `I J K` arc's end radius may differ from its start radius | [N-1.4](lint.md) |
+| default units | millimetres or inches: the units of the lines before the first code that sets them | M-2.2 |
+| default plane | XY, ZX or YZ: the plane of the lines before the first code that sets it | M-2.2 |
 | codes | the G and M codes the control knows (D-1.3) | |
 | complete tables | the addresses whose code table lists every code the control knows (D-1.3) | N-3.3 |
 
@@ -133,6 +135,8 @@ axes = ["X", "Z", "C"]
 arc_centres = "incremental"      # or "absolute"
 arc_tolerance = "0.002"
 radius_tolerance = "0.001"
+default_units = "mm"             # or "inch"
+default_plane = "zx"             # or "xy", "yz"
 complete_codes = []              # ["G", "M"] when the tables list every code
 
 [words]
@@ -162,8 +166,9 @@ only what differs:
 format = 2
 name = "shop-vmc"
 base = "fanuc-mill"
-base_revision = 2
+base_revision = 3
 axes = ["X", "Y", "Z", "A"]      # replaces the base's list
+default_units = "inch"
 
 [add.G]
 "43.4" = { description = "Tool centre point control" }
@@ -248,7 +253,9 @@ the key or code concerned and, where there is one, the fix:
    or any effect on a code with a fraction or above 65535.
 9. **Description** empty, longer than 80 characters, or with a control
    character.
-10. **Complete tables** naming an address other than `G` and `M`, or one twice.
+10. **Complete tables** naming an address other than `G` and `M`, or one twice;
+    **default units** other than `"mm"` and `"inch"`; a **default plane**
+    other than `"xy"`, `"zx"` and `"yz"`.
 11. **Decimals** written as numbers (the message shows the string form), or
    below 0.
 12. **Name** that is not a valid name or is the name of a built-in dialect.
@@ -279,6 +286,10 @@ built-in dialect but `fanuc-turn`, which selects tools by the `T` word; and
 length compensation to `G43`, `G44` and `G49` where the dialect knows them
 (`fanuc-mill`, `haas-mill`; `generic-iso` has no `G44`).
 
+Revision 3 gives each dialect its default units and plane, which 0.3 left
+unknown and took from `G17`: millimetres in all five, and the plane XY but in
+`fanuc-turn`, a lathe, whose plane is ZX.
+
 **D-5.2 Sources.** `data/sources.toml` lists the documents the data comes from,
 each with an identifier, title, edition or year, and where it can be obtained.
 Each code's `source` is one of those identifiers. A source is a document about
@@ -292,12 +303,12 @@ test, which only ever goes down. The research behind the data is kept in
 `docs/research/code-dictionaries.md`.
 
 **D-5.3 Revisions.** Each built-in dialect has a revision, a positive integer;
-the first release of this specification, 0.4.0, has revision 2. Any change to its data, even to
-a description, raises the revision by one and is listed in the changelog under
-the dialect's name and new revision. CI refuses a change to a data file that
-does not raise its `revision` by exactly one. Only the current revision of
-each built-in dialect exists in a release; a file based on an older one is
-refused (D-4, case 5) rather than given data it was not written for.
+the changelog of each release names the revisions it has. Any change to its
+data, even to a description, raises the revision by one and is listed in the
+changelog under the dialect's name and new revision. CI refuses a change to a
+data file that does not raise its `revision` by exactly one. Only the current
+revision of each built-in dialect exists in a release; a file based on an older
+one is refused (D-4, case 5) rather than given data it was not written for.
 `Dialect::fanuc_mill()` and the other constructors always give the current
 revision, and `Dialect::built_in_revision` tells which.
 
@@ -330,8 +341,11 @@ refused, as nctab refuses it.
 - `toolchange_patterns` → the effect `tool-change` of `M6` when a pattern
   contains `M06` in any case, `M6` becoming known; otherwise no code changes
   tools (N-1.2).
+- `units` → the default units, which nctab reads and does not use (M-5.6);
+  the default plane is the plane `planes` gives `G17`, XY if none, as nctab
+  starts in it.
 - `label`, `max_block_number`, `arc_ijk`, `arc_r`, `diameter_mode`, `case`,
-  `decimal_sep`, `units`, `digits` are read and not used.
+  `decimal_sep`, `digits` are read and not used.
 - The tolerances, which nctab profiles do not have: arc tolerance 0.002
   (M-1.5), radius tolerance 0.001 (N-1.4).
 

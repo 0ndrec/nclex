@@ -2,10 +2,7 @@
 //! D-1.4). Each built-in dialect is renumbered, every code `n` becoming
 //! `n + 500`, and so are the programs of the corpus and of the differential
 //! test: the line kinds, states, queries and lint findings must not change.
-//!
-//! The initial plane is still the plane of `G17` (M-2.2) until the roadmap's
-//! initial modes; every built-in dialect gives `G17` the plane XY, which is
-//! also the plane when no code is `G17`, so it does not show here.
+//! The initial plane and units are the dialect's (M-2.2), not those of a code.
 #![cfg(all(feature = "lint", feature = "serde"))]
 
 use std::fmt::Write as _;
@@ -78,6 +75,8 @@ fn renumbered(dialect: &Dialect) -> Dialect {
     ours.with_arc_tolerance(dialect.arc_tolerance())
         .and_then(|d| d.with_radius_tolerance(dialect.radius_tolerance()))
         .unwrap()
+        .with_default_units(dialect.default_units())
+        .with_default_plane(dialect.default_plane())
 }
 
 /// `source` with the value `v` of every `G` and `M` word written `v + 500`;

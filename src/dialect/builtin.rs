@@ -9,10 +9,12 @@ use crate::modal::{
     Units,
 };
 
-/// `fanuc-mill`, revision 2.
+/// `fanuc-mill`, revision 3.
 pub(super) const FANUC_MILL: Builtin = Builtin {
-    revision: 2,
+    revision: 3,
     complete: 3,
+    units: Units::Millimetre,
+    plane: Plane::XY,
     codes: &[
         row(b'G', 0, 0, &[E::Motion(Motion::Rapid)], None),
         row(b'G', 1, 0, &[E::Motion(Motion::Linear)], None),
@@ -90,10 +92,12 @@ pub(super) const FANUC_MILL: Builtin = Builtin {
     ],
 };
 
-/// `fanuc-turn`, revision 2.
+/// `fanuc-turn`, revision 3.
 pub(super) const FANUC_TURN: Builtin = Builtin {
-    revision: 2,
+    revision: 3,
     complete: 3,
+    units: Units::Millimetre,
+    plane: Plane::ZX,
     codes: &[
         row(b'G', 0, 0, &[E::Motion(Motion::Rapid)], None),
         row(b'G', 1, 0, &[E::Motion(Motion::Linear)], None),
@@ -168,10 +172,12 @@ pub(super) const FANUC_TURN: Builtin = Builtin {
     ],
 };
 
-/// `haas-mill`, revision 2.
+/// `haas-mill`, revision 3.
 pub(super) const HAAS_MILL: Builtin = Builtin {
-    revision: 2,
+    revision: 3,
     complete: 3,
+    units: Units::Millimetre,
+    plane: Plane::XY,
     codes: &[
         row(b'G', 0, 0, &[E::Motion(Motion::Rapid)], None),
         row(b'G', 1, 0, &[E::Motion(Motion::Linear)], None),
@@ -271,10 +277,12 @@ pub(super) const HAAS_MILL: Builtin = Builtin {
     ],
 };
 
-/// `siemens-iso`, revision 2.
+/// `siemens-iso`, revision 3.
 pub(super) const SIEMENS_ISO: Builtin = Builtin {
-    revision: 2,
+    revision: 3,
     complete: 3,
+    units: Units::Millimetre,
+    plane: Plane::XY,
     codes: &[
         row(b'G', 0, 0, &[E::Motion(Motion::Rapid)], None),
         row(b'G', 1, 0, &[E::Motion(Motion::Linear)], None),
@@ -352,10 +360,12 @@ pub(super) const SIEMENS_ISO: Builtin = Builtin {
     ],
 };
 
-/// `generic-iso`, revision 2.
+/// `generic-iso`, revision 3.
 pub(super) const GENERIC_ISO: Builtin = Builtin {
-    revision: 2,
+    revision: 3,
     complete: 3,
+    units: Units::Millimetre,
+    plane: Plane::XY,
     codes: &[
         row(b'G', 0, 0, &[E::Motion(Motion::Rapid)], None),
         row(b'G', 1, 0, &[E::Motion(Motion::Linear)], None),

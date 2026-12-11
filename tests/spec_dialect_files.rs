@@ -2,7 +2,7 @@
 #![cfg(feature = "serde")]
 
 use nclex::dialect::{Code, Dialect, WordRole};
-use nclex::modal::{Effect, Motion, Spindle};
+use nclex::modal::{Effect, Motion, Plane, Spindle, Units};
 use nclex::number::Decimal;
 use serde_json::Value;
 
@@ -52,7 +52,8 @@ fn value(dialect: &Dialect) -> Value {
     serde_json::to_value(dialect).unwrap()
 }
 
-/// A dialect of the values of `generic-iso` without codes or complete tables.
+/// A dialect of the values of `generic-iso` without codes or complete tables,
+/// in the plane ZX of the files here.
 fn bare(name: &'static str) -> Dialect {
     let dialect = Dialect::new(name)
         .unwrap()
@@ -61,9 +62,12 @@ fn bare(name: &'static str) -> Dialect {
         .with_complete_table('M', false)
         .unwrap();
     let codes: Vec<_> = dialect.codes().map(|(a, c, _)| (a, c)).collect();
-    codes.into_iter().fold(dialect, |dialect, (address, code)| {
-        dialect.without_code(address, code).unwrap()
-    })
+    codes
+        .into_iter()
+        .fold(dialect, |dialect, (address, code)| {
+            dialect.without_code(address, code).unwrap()
+        })
+        .with_default_plane(Plane::ZX)
 }
 
 /// A complete file of D-3.1 with `rest` in place of its last lines.
@@ -79,6 +83,8 @@ axes = ["X", "Z", "C"]
 arc_centres = "incremental"
 arc_tolerance = "0.002"
 radius_tolerance = "0.001"
+default_units = "mm"
+default_plane = "zx"
 complete_codes = []
 {rest}"#
     )
@@ -188,6 +194,8 @@ M = { "6" = { effects = ["tool-change"] } }
     .replace(r#""incremental""#, r#""absolute""#)
     .replace(r#""0.002""#, r#""0.01""#)
     .replace(r#""0.001""#, r#""0.0005""#)
+    .replace(r#"default_units = "mm""#, r#"default_units = "inch""#)
+    .replace(r#"default_plane = "zx""#, r#"default_plane = "yz""#)
     .replace("complete_codes = []", r#"complete_codes = ["M"]"#);
     let expected = bare("shop-lathe")
         .with_axes(['X', 'Z', 'C'])
@@ -207,7 +215,9 @@ M = { "6" = { effects = ["tool-change"] } }
         .and_then(|d| d.with_radius_tolerance(dec("0.0005")))
         .unwrap()
         .with_semicolon_comments(false)
-        .with_absolute_arc_centres(true);
+        .with_absolute_arc_centres(true)
+        .with_default_units(Units::Inch)
+        .with_default_plane(Plane::YZ);
     assert_eq!(load(&text).unwrap(), expected);
 }
 
@@ -250,7 +260,8 @@ fn a_dialect_is_written_in_the_complete_form_in_a_fixed_order() {
             r#"{"format":2,"name":"shop-lathe","comment":[";","()"],"#,
             r#""program_delimiters":["%"],"block_skip":"/","block_number":"N","#,
             r#""axes":["X","Z","C"],"arc_centres":"incremental","arc_tolerance":"0.002","#,
-            r#""radius_tolerance":"0.001","complete_codes":[],"#,
+            r#""radius_tolerance":"0.001","default_units":"mm","default_plane":"zx","#,
+            r#""complete_codes":[],"#,
             r#""words":{"tool":"T","radius_offset":"D","length_offset":"H","feed":"F","speed":"S"},"#,
             r#""codes":{"G":{"0":{"effects":["rapid"],"description":"Rapid positioning"},"#,
             r#""1":{"effects":["linear"]},"2":{"effects":["arc-cw"]},"4":{"description":"Dwell"},"#,
@@ -407,7 +418,7 @@ fn a_based_file_says_only_what_differs() {
         format = 2
         name = "shop-vmc"
         base = "fanuc-mill"
-        base_revision = 2
+        base_revision = 3
         axes = ["X", "Y", "Z", "A"]
 
         [add.G]
@@ -458,7 +469,7 @@ fn a_field_of_a_based_file_replaces_the_base_value_whole() {
         format = 2
         name = "shop"
         base = "fanuc-mill"
-        base_revision = 2
+        base_revision = 3
         axes = ["X", "Y", "Z", "D"]
         complete_codes = ["M"]
 
@@ -524,7 +535,7 @@ fn unknown_keys_are_refused_at_every_level() {
     );
     assert_refused(&minimal("").replace("[codes]", "[codes]\nT = {}"), &["T"]);
     assert_refused(
-        "format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 2\n[add.T]\n\"1\" = {}\n",
+        "format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 3\n[add.T]\n\"1\" = {}\n",
         &["T"],
     );
 }
@@ -556,6 +567,8 @@ fn missing_keys_are_named() {
         "arc_centres",
         "arc_tolerance",
         "radius_tolerance",
+        "default_units",
+        "default_plane",
         "complete_codes",
     ] {
         let text = without_lines(&minimal(""), &format!("{key} = "));
@@ -565,13 +578,13 @@ fn missing_keys_are_named() {
     assert_refused(&complete(WORDS), &["codes"]);
     assert_refused(&complete(&format!("{WORDS}\n[codes]\nG = {{}}\n")), &["M"]);
     assert_refused(&minimal("").replace("feed = \"F\"\n", ""), &["feed"]);
-    let based = "format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 2\n";
+    let based = "format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 3\n";
     for key in ["name", "base_revision"] {
         let text = without_lines(based, key);
         assert_refused(&text, &[key]);
     }
     assert_refused(
-        "format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 2\n[words]\ntool = \"T\"\n",
+        "format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 3\n[words]\ntool = \"T\"\n",
         &["radius_offset"],
     );
 }
@@ -579,10 +592,10 @@ fn missing_keys_are_named() {
 #[test]
 fn the_two_forms_are_not_mixed() {
     assert_refused(
-        &minimal("base = \"fanuc-mill\"\nbase_revision = 2"),
+        &minimal("base = \"fanuc-mill\"\nbase_revision = 3"),
         &["codes", "base"],
     );
-    assert_refused(&minimal("base_revision = 2"), &["base_revision", "base"]);
+    assert_refused(&minimal("base_revision = 3"), &["base_revision", "base"]);
     for table in ["add", "replace"] {
         assert_refused(
             &format!("{}\n[{table}.G]\n\"4\" = {{}}\n", minimal("")),
@@ -598,12 +611,12 @@ fn the_two_forms_are_not_mixed() {
 #[test]
 fn the_base_is_a_built_in_dialect_at_its_current_revision() {
     assert_refused(
-        "format = 2\nname = \"shop\"\nbase = \"fanuc-lathe\"\nbase_revision = 2\n",
+        "format = 2\nname = \"shop\"\nbase = \"fanuc-lathe\"\nbase_revision = 3\n",
         &["fanuc-lathe", "fanuc-mill"],
     );
     let message =
-        refused("format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 1\n");
-    for needle in ["base_revision", "1", "revision 2", "changelog"] {
+        refused("format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 2\n");
+    for needle in ["base_revision", "2", "revision 3", "changelog"] {
         assert!(message.contains(needle), "{message}");
     }
 }
@@ -632,7 +645,7 @@ fn code_keys_are_in_shortest_form() {
 #[test]
 fn code_conflicts_in_a_based_file_are_refused() {
     let based = |tables: &str| {
-        format!("format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 2\n{tables}")
+        format!("format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 3\n{tables}")
     };
     assert_refused(&based("[add.G]\n\"0\" = {}\n"), &["add", "G0", "replace"]);
     assert_refused(
@@ -733,7 +746,7 @@ fn names_follow_d_1_2() {
         &["name", "built-in"],
     );
     assert_refused(
-        "format = 2\nname = \"generic-iso\"\nbase = \"generic-iso\"\nbase_revision = 2\n",
+        "format = 2\nname = \"generic-iso\"\nbase = \"generic-iso\"\nbase_revision = 3\n",
         &["name", "built-in"],
     );
 }
@@ -745,6 +758,21 @@ fn values_outside_their_lists_are_refused() {
             "arc_centres = \"incremental\"",
             "arc_centres = \"relative\"",
             &["arc_centres", "relative"][..],
+        ),
+        (
+            "default_units = \"mm\"",
+            "default_units = \"cm\"",
+            &["default_units", "cm"],
+        ),
+        (
+            "default_plane = \"zx\"",
+            "default_plane = \"xz\"",
+            &["default_plane", "xz"],
+        ),
+        (
+            "default_plane = \"zx\"",
+            "default_plane = \"ZX\"",
+            &["default_plane", "ZX"],
         ),
         (
             "comment = [\";\", \"()\"]",
@@ -811,4 +839,18 @@ fn the_resulting_dialect_is_consistent() {
         &minimal("").replace("feed = \"F\"", "feed = \"T\""),
         &["feed", "'T'", "another role"],
     );
+}
+
+#[test]
+fn a_based_file_may_change_the_default_units_and_plane() {
+    let text = "format = 2\nname = \"shop\"\nbase = \"fanuc-turn\"\nbase_revision = 3\n\
+                default_units = \"inch\"\n";
+    let dialect = load(text).unwrap();
+    assert_eq!(dialect.default_units(), Units::Inch);
+    assert_eq!(dialect.default_plane(), Plane::ZX);
+    let text = "format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 3\n\
+                default_plane = \"yz\"\n";
+    let dialect = load(text).unwrap();
+    assert_eq!(dialect.default_units(), Units::Millimetre);
+    assert_eq!(dialect.default_plane(), Plane::YZ);
 }

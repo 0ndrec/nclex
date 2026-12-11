@@ -4,7 +4,7 @@
 
 use nclex::dialect::nctab::Profile;
 use nclex::dialect::{Dialect, WordRole};
-use nclex::modal::{Distance, Effect, Plane};
+use nclex::modal::{Distance, Effect, Plane, Units};
 use nclex::number::Decimal;
 
 fn read(text: &str) -> Result<Profile, toml::de::Error> {
@@ -63,6 +63,8 @@ struct Expected {
     axes: &'static str,
     /// Whether `M6` changes tools.
     tool_change: bool,
+    /// The profile's `units`.
+    units: Units,
     g_codes: usize,
     m_codes: usize,
 }
@@ -74,6 +76,7 @@ const PROFILES: [Expected; 5] = [
         paren_comments: true,
         axes: "XYZABC",
         tool_change: true,
+        units: Units::Millimetre,
         g_codes: 59,
         m_codes: 14,
     },
@@ -83,6 +86,7 @@ const PROFILES: [Expected; 5] = [
         paren_comments: true,
         axes: "XYZBCUW",
         tool_change: false,
+        units: Units::Millimetre,
         g_codes: 56,
         m_codes: 17,
     },
@@ -92,6 +96,7 @@ const PROFILES: [Expected; 5] = [
         paren_comments: true,
         axes: "XYZABC",
         tool_change: true,
+        units: Units::Inch,
         g_codes: 66,
         m_codes: 29,
     },
@@ -101,6 +106,7 @@ const PROFILES: [Expected; 5] = [
         paren_comments: false,
         axes: "XYZABC",
         tool_change: true,
+        units: Units::Millimetre,
         g_codes: 61,
         m_codes: 15,
     },
@@ -110,6 +116,7 @@ const PROFILES: [Expected; 5] = [
         paren_comments: true,
         axes: "XYZABCUVW",
         tool_change: true,
+        units: Units::Millimetre,
         g_codes: 37,
         m_codes: 12,
     },
@@ -140,6 +147,8 @@ fn nctab_profiles_read_as_specified() {
             expected.tool_change,
             "{name}"
         );
+        assert_eq!(dialect.default_units(), expected.units, "{name}");
+        assert_eq!(dialect.default_plane(), Plane::XY, "{name}");
         assert!(dialect.has_complete_table('G') && dialect.has_complete_table('M'));
         assert_eq!(known(dialect, 'G'), expected.g_codes, "{name}: G codes");
         assert_eq!(known(dialect, 'M'), expected.m_codes, "{name}: M codes");
@@ -231,7 +240,7 @@ fn keys_nclex_does_not_use_are_read() {
     let text = format!(
         "{MINIMAL}max_block_number = 9999\narc_ijk = false\narc_r = false\n\
          diameter_mode = true\ncase = \"lower\"\ndecimal_sep = \",\"\n\
-         units = \"inch\"\ndigits = 4\n"
+         digits = 4\n"
     );
     assert_eq!(dialect(&text), dialect(MINIMAL));
     for (key, bad) in [("case", "\"mixed\""), ("units", "\"cm\"")] {
@@ -391,4 +400,23 @@ fn inconsistent_profiles_are_refused() {
     // One code cannot be absolute and incremental.
     let message = refused(&format!("{MINIMAL}incremental = \"G90\"\n"));
     assert!(message.contains("incremental"), "{message}");
+}
+
+#[test]
+fn units_are_the_default_units() {
+    assert_eq!(dialect(MINIMAL).default_units(), Units::Millimetre);
+    let inch = dialect(&format!("{MINIMAL}units = \"inch\"\n"));
+    assert_eq!(inch.default_units(), Units::Inch);
+    assert_eq!(inch, dialect(MINIMAL).with_default_units(Units::Inch));
+}
+
+#[test]
+fn the_default_plane_is_that_of_g17_in_planes() {
+    assert_eq!(dialect(MINIMAL).default_plane(), Plane::XY);
+    let zx = dialect(&format!(
+        "{MINIMAL}planes = {{ G17 = \"ZX\", G18 = \"XY\" }}\n"
+    ));
+    assert_eq!(zx.default_plane(), Plane::ZX);
+    let none = dialect(&format!("{MINIMAL}planes = {{ G18 = \"ZX\" }}\n"));
+    assert_eq!(none.default_plane(), Plane::XY);
 }

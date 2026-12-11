@@ -158,8 +158,8 @@ pub(super) struct ProfileFile {
     pub(super) _case: Unused<Case>,
     #[serde(default, rename = "decimal_sep")]
     pub(super) _decimal_sep: Unused<String>,
-    #[serde(default, rename = "units")]
-    pub(super) _units: Unused<FileUnits>,
+    #[serde(default)]
+    pub(super) units: FileUnits,
     #[serde(default, rename = "digits")]
     pub(super) _digits: Unused<i64>,
     #[serde(default)]
@@ -182,7 +182,7 @@ pub(super) enum Case {
     Lower,
 }
 
-/// nctab's `units`: read and not used.
+/// nctab's `units`: the default units (D-6.2), which nctab does not use.
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum FileUnits {
@@ -378,6 +378,19 @@ impl ProfileFile {
         dialect.complete = 0;
         let dialect = self.words(dialect)?;
         let mut dialect = self.codes(dialect)?;
+        dialect.default_units = match self.units {
+            FileUnits::Mm => Units::Millimetre,
+            FileUnits::Inch => Units::Inch,
+        };
+        // nctab starts in the plane its `planes` give `G17` (D-6.2).
+        dialect.default_plane = dialect
+            .effects('G', 17)
+            .into_iter()
+            .find_map(|effect| match effect {
+                Effect::Plane(plane) => Some(plane),
+                _ => None,
+            })
+            .unwrap_or(Plane::XY);
         dialect.name = Cow::Owned(self.id);
         Ok(dialect)
     }
