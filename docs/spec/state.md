@@ -77,17 +77,18 @@ decimals; `t = 0` accepts no excess, as nctab.
 **M-2.1 Contents.** A state holds: the motion mode (none, one of the four
 motions, or a canned cycle with its code); the plane; the distance mode; cutter
 compensation; tool length compensation (off, positive or negative); units
-(unknown until `G20` or `G21`); feed mode; tool, radius offset and length offset
+(millimetres or inches); feed mode; tool, radius offset and length offset
 (integers, each unknown until set); feed and spindle speed (decimals, unknown
 until set); the spindle (clockwise, counter-clockwise, stopped); coolant (on or
 off); and, for each axis of the dialect, the position at the start and at the
 end of the line (a decimal, or unknown).
 
-**M-2.2 Initial state.** Before the first line: no motion mode, the plane of
-`G17` in the dialect (XY if `G17` is not a plane code), absolute, cutter and
-length compensation off, units unknown, feed per minute, tool and offsets
-unknown, feed and speed unknown, spindle stopped, coolant off, every position
-unknown.
+**M-2.2 Initial state.** Before the first line: no motion mode, the dialect's
+default plane and default units ([D-1.1](dialect.md)), absolute, cutter and
+length compensation off, feed per minute, tool and offsets unknown, feed and
+speed unknown, spindle stopped, coolant off, every position unknown. No code
+is read for it: the lines before the first code that sets the plane or the
+units are in the dialect's.
 
 **M-2.3 State of a line.** The state of line `i` is the state of line `i − 1`
 (the initial state for line 0) with the words of line `i` applied as follows. The
@@ -272,3 +273,9 @@ exceeds `2|R|` by more than float noise is not measured. nclex accepts an excess
 of the half chord up to the dialect's arc tolerance (M-1.5), 0.002 in the
 built-in dialects, and measures such an arc as a half circle. With a tolerance
 of 0 nclex measures what nctab measures; the differential test uses 0.
+
+**M-5.6 Initial units.** nctab's state has no units until a code sets them;
+nclex's has the dialect's default units from the first line (M-2.2). Under the
+adapter they are the profile's `units` (D-6.2), which nctab reads and does not
+use. Where nctab's units are unknown, nclex's are the dialect's default
+units.

@@ -65,6 +65,7 @@ the nclex behaviour.
 | C-16 | Lint of an `R` arc with an expression | Goes on as an `I J K` arc with no centre words: the start point is the centre, and it may report `arc-radius-mismatch` | Nothing more on that line | deliberate | [N-6.2](spec/lint.md) | Programs with an `R` expression are left out |
 | C-17 | `arc-r-too-small` | Reported unless the excess is float noise | Not reported when the half chord exceeds `\|R\|` by at most the dialect's arc tolerance (as C-15) | deliberate | [N-6.3](spec/lint.md) | The test sets the tolerance to 0 |
 | C-18 | `arc-radius-mismatch` | Both radii by `Decimal.sqrt` to 28 digits, subtracted, compared and rounded | The exact difference, compared exactly and rounded exactly, ties to even | deliberate | [N-6.4](spec/lint.md) | None found; every finding is compared |
+| C-19 | Units before the first units code | Unknown; the profile's `units` is read and not used | The dialect's default units; under the adapter, the profile's `units` | deliberate | [M-2.2, M-5.6](spec/state.md) | Where nctab's units are unknown, nclex's must be the dialect's default units |
 
 ## Differences of form
 
