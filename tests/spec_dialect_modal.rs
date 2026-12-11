@@ -15,10 +15,12 @@ fn one(effect: Effect) -> Code {
     Code::new().with_effect(effect).unwrap()
 }
 
-/// Every effect of every code, as `(address, code, effect)`.
+/// Every effect of every code, as `(address, code, effect)`; the codes with
+/// effects are whole numbers.
 fn all_effects(dialect: &Dialect) -> Vec<(char, u16, Effect)> {
     dialect
         .codes()
+        .filter(|(_, _, entry)| !entry.effects().is_empty())
         .flat_map(|(address, code, entry)| {
             let code = u16::try_from(code.to_i64().unwrap()).unwrap();
             entry
@@ -98,16 +100,26 @@ fn specified_effects() -> Vec<(char, u16, Effect)> {
 
 /// The table of M-1.1 as the built-in dialect `dialect` holds it: length
 /// compensation only for the codes it knows, and no tool change in
-/// `fanuc-turn`.
+/// `fanuc-turn`; `generic-iso` follows its sources from its revision 5: no
+/// `G73`, `G74`, `G76`, and `M2`, `M30` also switch the coolant off, `M6`
+/// also stops the spindle.
 fn built_in_effects(dialect: &Dialect) -> Vec<(char, u16, Effect)> {
-    specified_effects()
-        .into_iter()
-        .filter(|&(address, code, effect)| match effect {
-            Effect::LengthCompensation(_) => dialect.code(address, n(code)).is_some(),
-            Effect::ToolChange => dialect.name() != "fanuc-turn",
-            _ => true,
-        })
-        .collect()
+    let sourced = dialect.name() == "generic-iso";
+    let mut effects = Vec::new();
+    for (address, code, effect) in specified_effects() {
+        match effect {
+            Effect::LengthCompensation(_) if dialect.code(address, n(code)).is_none() => continue,
+            Effect::ToolChange if dialect.name() == "fanuc-turn" => continue,
+            Effect::Motion(Motion::Cycle(73 | 74 | 76)) if sourced => continue,
+            Effect::ProgramEnd if sourced => effects.push((address, code, Effect::Coolant(false))),
+            Effect::ToolChange if sourced => {
+                effects.push((address, code, Effect::Spindle(Spindle::Stopped)));
+            }
+            _ => {}
+        }
+        effects.push((address, code, effect));
+    }
+    effects
 }
 
 #[test]

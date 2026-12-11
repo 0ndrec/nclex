@@ -1,5 +1,5 @@
 format = 2
-revision = 4
+revision = 5
 name = "generic-iso"
 comment = [";", "()"]
 program_delimiters = ["%"]
@@ -23,53 +23,74 @@ feed = "F"
 speed = "S"
 
 [codes.G]
-"0" = { effects = ["rapid"] }
-"1" = { effects = ["linear"] }
-"2" = { effects = ["arc-cw"] }
-"3" = { effects = ["arc-ccw"] }
-"4" = {}
-"17" = { effects = ["plane-xy"] }
-"18" = { effects = ["plane-zx"] }
-"19" = { effects = ["plane-yz"] }
-"20" = { effects = ["inch"] }
-"21" = { effects = ["mm"] }
-"28" = { effects = ["reference-return"] }
-"30" = { effects = ["reference-return"] }
-"40" = { effects = ["comp-off"] }
-"41" = { effects = ["comp-left"] }
-"42" = { effects = ["comp-right"] }
-"43" = { effects = ["length-comp-positive"] }
-"49" = { effects = ["length-comp-off"] }
-"53" = { effects = ["reference-return"] }
-"54" = {}
-"73" = { effects = ["cycle"] }
-"74" = { effects = ["cycle"] }
-"76" = { effects = ["cycle"] }
-"80" = { effects = ["cancel-cycle"] }
-"81" = { effects = ["cycle"] }
-"82" = { effects = ["cycle"] }
-"83" = { effects = ["cycle"] }
-"84" = { effects = ["cycle"] }
-"85" = { effects = ["cycle"] }
-"86" = { effects = ["cycle"] }
-"87" = { effects = ["cycle"] }
-"88" = { effects = ["cycle"] }
-"89" = { effects = ["cycle"] }
-"90" = { effects = ["absolute"] }
-"91" = { effects = ["incremental"] }
-"94" = { effects = ["feed-per-minute"] }
-"95" = { effects = ["feed-per-revolution"] }
+"0" = { effects = ["rapid"], source = "nist-rs274ngc-v3" }
+"1" = { effects = ["linear"], source = "nist-rs274ngc-v3" }
+"2" = { effects = ["arc-cw"], source = "nist-rs274ngc-v3" }
+"3" = { effects = ["arc-ccw"], source = "nist-rs274ngc-v3" }
+"4" = { source = "nist-rs274ngc-v3" }
+"8" = { source = "gost-20999-83" }
+"9" = { source = "gost-20999-83" }
+"17" = { effects = ["plane-xy"], source = "nist-rs274ngc-v3" }
+"18" = { effects = ["plane-zx"], source = "nist-rs274ngc-v3" }
+"19" = { effects = ["plane-yz"], source = "nist-rs274ngc-v3" }
+"20" = { effects = ["inch"], source = "nist-rs274ngc-v3" }
+"21" = { effects = ["mm"], source = "nist-rs274ngc-v3" }
+"28" = { effects = ["reference-return"], source = "nist-rs274ngc-v3" }
+"30" = { effects = ["reference-return"], source = "nist-rs274ngc-v3" }
+"40" = { effects = ["comp-off"], source = "nist-rs274ngc-v3" }
+"41" = { effects = ["comp-left"], source = "nist-rs274ngc-v3" }
+"42" = { effects = ["comp-right"], source = "nist-rs274ngc-v3" }
+"43" = { effects = ["length-comp-positive"], source = "nist-rs274ngc-v3" }
+"49" = { effects = ["length-comp-off"], source = "nist-rs274ngc-v3" }
+"53" = { effects = ["reference-return"], source = "nist-rs274ngc-v3" }
+"54" = { source = "nist-rs274ngc-v3" }
+"55" = { source = "nist-rs274ngc-v3" }
+"56" = { source = "nist-rs274ngc-v3" }
+"57" = { source = "nist-rs274ngc-v3" }
+"58" = { source = "nist-rs274ngc-v3" }
+"59" = { source = "nist-rs274ngc-v3" }
+"59.1" = { source = "nist-rs274ngc-v3" }
+"59.2" = { source = "nist-rs274ngc-v3" }
+"59.3" = { source = "nist-rs274ngc-v3" }
+"61" = { source = "nist-rs274ngc-v3" }
+"61.1" = { source = "nist-rs274ngc-v3" }
+"64" = { source = "nist-rs274ngc-v3" }
+"80" = { effects = ["cancel-cycle"], source = "nist-rs274ngc-v3" }
+"81" = { effects = ["cycle"], source = "nist-rs274ngc-v3" }
+"82" = { effects = ["cycle"], source = "nist-rs274ngc-v3" }
+"83" = { effects = ["cycle"], source = "nist-rs274ngc-v3" }
+"84" = { effects = ["cycle"], source = "nist-rs274ngc-v3" }
+"85" = { effects = ["cycle"], source = "nist-rs274ngc-v3" }
+"86" = { effects = ["cycle"], source = "nist-rs274ngc-v3" }
+"87" = { effects = ["cycle"], source = "nist-rs274ngc-v3" }
+"88" = { effects = ["cycle"], source = "nist-rs274ngc-v3" }
+"89" = { effects = ["cycle"], source = "nist-rs274ngc-v3" }
+"90" = { effects = ["absolute"], source = "nist-rs274ngc-v3" }
+"91" = { effects = ["incremental"], source = "nist-rs274ngc-v3" }
+"94" = { effects = ["feed-per-minute"], source = "nist-rs274ngc-v3" }
+"95" = { effects = ["feed-per-revolution"], source = "gost-20999-83" }
+"96" = { source = "gost-20999-83" }
+"97" = { source = "gost-20999-83" }
+"98" = { source = "nist-rs274ngc-v3" }
+"99" = { source = "nist-rs274ngc-v3" }
 
 [codes.M]
-"0" = {}
-"1" = {}
-"2" = { effects = ["spindle-stop", "program-end"] }
-"3" = { effects = ["spindle-cw"] }
-"4" = { effects = ["spindle-ccw"] }
-"5" = { effects = ["spindle-stop"] }
-"6" = { effects = ["tool-change"] }
-"7" = { effects = ["coolant-on"] }
-"8" = { effects = ["coolant-on"] }
-"9" = { effects = ["coolant-off"] }
-"19" = { effects = ["spindle-stop"] }
-"30" = { effects = ["spindle-stop", "program-end"] }
+"0" = { source = "nist-rs274ngc-v3" }
+"1" = { source = "nist-rs274ngc-v3" }
+"2" = { effects = ["spindle-stop", "coolant-off", "program-end"], source = "nist-rs274ngc-v3" }
+"3" = { effects = ["spindle-cw"], source = "nist-rs274ngc-v3" }
+"4" = { effects = ["spindle-ccw"], source = "nist-rs274ngc-v3" }
+"5" = { effects = ["spindle-stop"], source = "nist-rs274ngc-v3" }
+"6" = { effects = ["spindle-stop", "tool-change"], source = "nist-rs274ngc-v3" }
+"7" = { effects = ["coolant-on"], source = "nist-rs274ngc-v3" }
+"8" = { effects = ["coolant-on"], source = "nist-rs274ngc-v3" }
+"9" = { effects = ["coolant-off"], source = "nist-rs274ngc-v3" }
+"10" = { source = "gost-20999-83" }
+"11" = { source = "gost-20999-83" }
+"19" = { effects = ["spindle-stop"], source = "gost-20999-83" }
+"30" = { effects = ["spindle-stop", "coolant-off", "program-end"], source = "nist-rs274ngc-v3" }
+"48" = { source = "nist-rs274ngc-v3" }
+"49" = { source = "nist-rs274ngc-v3" }
+"58" = { source = "gost-20999-83" }
+"59" = { source = "gost-20999-83" }
+"60" = { source = "nist-rs274ngc-v3" }

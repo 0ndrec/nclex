@@ -10,6 +10,15 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 
 ### Changed
 
+- `generic-iso` revision 5: every code comes from a public document, NIST
+  RS274NGC v3 first and GOST 20999-83 for the codes NIST does not have
+  (D-5.1). `G73`, `G74` and `G76` are no longer known, as no source has them;
+  `M6` also stops the spindle, and `M2` and `M30` also switch the coolant off;
+  `G8`, `G9`, `G55` to `G59`, `G59.1` to `G59.3`, `G61`, `G61.1`, `G64`, `G96`
+  to `G99`, `M10`, `M11`, `M48`, `M49`, `M58`, `M59` and `M60` are known,
+  without effect. `Dialect::new` and `Dialect::default` take these codes. A
+  file based on `generic-iso` revision 4 is refused until it names revision 5.
+  The codes without a source fall from 359 to 311.
 - The data files of the built-in dialects name a `source` only for a code with
   a document behind it. The 359 codes that come from nctab's profiles have
   none, where they had the identifier `nctab`; the test counts them, and the

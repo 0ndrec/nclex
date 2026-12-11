@@ -109,7 +109,7 @@ names one source: NIST where NIST defines it, GOST otherwise.
 | M2, M30 | spindle-stop, coolant-off, program-end | `nist-rs274ngc-v3` | end of program, end of data: spindle, feed and coolant stop | end of program: spindle and coolant stop, and modes are reset |
 | M3, M4 | spindle-cw, spindle-ccw | `nist-rs274ngc-v3` | spindle clockwise, counter-clockwise | spindle clockwise, counter-clockwise |
 | M5 | spindle-stop | `nist-rs274ngc-v3` | spindle stop, and coolant off | spindle stop |
-| M6 | tool-change, spindle-stop | `nist-rs274ngc-v3` | tool change, which may stop the spindle and the coolant | tool change; the spindle is stopped after it, the coolant is not |
+| M6 | spindle-stop, tool-change | `nist-rs274ngc-v3` | tool change, which may stop the spindle and the coolant | tool change; the spindle is stopped after it, the coolant is not |
 | M7, M8 | coolant-on | `nist-rs274ngc-v3` | coolant 2 and 1 on | mist and flood on |
 | M9 | coolant-off | `nist-rs274ngc-v3` | coolant off | mist and flood off |
 | M10, M11 | none | `gost-20999-83` | clamp, unclamp | not known |
