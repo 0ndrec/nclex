@@ -19,7 +19,13 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 - A code applies all its effects to the state: `M30` can stop the spindle and
   the coolant at once.
 - Complete code tables (`has_complete_table`, `with_complete_table`) and the
-  radius tolerance (`RADIUS_TOLERANCE`, 0.001), for lint.
+  radius tolerance (`radius_tolerance`, `with_radius_tolerance`), for lint.
+- Tolerances for each unit system (M-1.5, N-1.4): an arc is judged, in paths
+  and in lint, with the arc and radius tolerances of its line's units. The
+  built-in dialects have 0.002 and 0.001 in millimetres, as before, and
+  0.0002 and 0.0001 in inches, as inch programs are written with one decimal
+  more. Format 2 has one key per unit system: `arc_tolerance_mm`,
+  `arc_tolerance_inch`, `radius_tolerance_mm`, `radius_tolerance_inch`.
 - Effects for tool length compensation (`length-comp-off`,
   `length-comp-positive`, `length-comp-negative`: `Effect::LengthCompensation`
   with the new `modal::LengthCompensation`), which the state follows
@@ -142,6 +148,10 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   about 1.7 to 2 times on them, with arcs judged exactly.
 - A dialect's program delimiters and other sets of characters are listed
   from their bits, without testing every ASCII byte.
+- **Breaking:** `Dialect::arc_tolerance` and `with_arc_tolerance` take the
+  units (`arc_tolerance(Units::Inch)`), and so do `radius_tolerance` and
+  `with_radius_tolerance`; `Dialect::ARC_TOLERANCE` is removed. In inches the
+  built-in arc tolerance is 0.0002, where 0.3 accepted 0.002 in any units.
 - **Breaking:** `State::units` returns `Units`, no longer an `Option`: before
   the first `G20` or `G21` the units are the dialect's default units (M-2.2).
   The initial plane is the dialect's default plane, no longer that of `G17`.
@@ -202,6 +212,15 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
     inches; read with the adapter, it still starts in inches.
   - `siemens-iso` revision 3: millimetres, the plane XY.
   - `generic-iso` revision 3: millimetres, the plane XY.
+
+  Revision 4 gives each dialect its tolerances for each unit system, the same
+  in all five; it changes no code:
+  - `fanuc-mill` revision 4: arc tolerance 0.002 mm and 0.0002 in, radius
+    tolerance 0.001 mm and 0.0001 in.
+  - `fanuc-turn` revision 4: the same tolerances.
+  - `haas-mill` revision 4: the same tolerances.
+  - `siemens-iso` revision 4: the same tolerances.
+  - `generic-iso` revision 4: the same tolerances.
 - **Breaking:** a dialect is written in the complete form of format 2 (D-3.5),
   every field and every code, keys in a fixed order, so that equal dialects
   give the same text. A dialect whose name a file cannot take (a built-in
@@ -214,7 +233,9 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   of format 2 is told that the file lacks `format = 2`. `gcodes` and `mcodes`,
   ignored in 0.3, now give the dialect's codes and complete tables, and
   `units`, also ignored, the units of the lines before `G20` or `G21`
-  (millimetres when it is not given), which 0.3 left unknown.
+  (millimetres when it is not given), which 0.3 left unknown. `arc_tolerance`
+  is the arc tolerance in both unit systems, as 0.3 had one in program units;
+  without it, the built-in tolerances apply, 0.0002 in inches.
 
 ### Deprecated
 

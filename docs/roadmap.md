@@ -152,12 +152,13 @@ contracts are settled before it, so that later releases only add to them:
       `"inch"`) and the plane of the lines before the first code that sets
       them; before, the units were unknown there and the plane was that of
       `G17`, read by its number, also on a lathe
-- [ ] Arc and radius tolerances per unit system (`arc_tolerance = { mm =
-      "0.002", inch = "0.0001" }`), chosen by the units of the line; in 0.3 the
-      arc tolerance is one value in program units, so 0.002 is coarser in an
-      inch program. LinuxCNC, for comparison, accepts 0.00005 in or 0.00127 mm
-      for `R` and about 0.028 mm (configurable) for the radius difference of
-      `I J K` arcs
+- [x] Arc and radius tolerances per unit system (`arc_tolerance_mm`,
+      `arc_tolerance_inch`, `radius_tolerance_mm`, `radius_tolerance_inch`),
+      chosen by the units of the line: 0.002 and 0.001 in millimetres, 0.0002
+      and 0.0001 in inches; in 0.3 the arc tolerance was one value in program
+      units, so 0.002 was coarser in an inch program. LinuxCNC, for
+      comparison, accepts 0.00005 in or 0.00127 mm for `R` and about 0.028 mm
+      (configurable) for the radius difference of `I J K` arcs
 - [ ] 0.4.0 published on crates.io by the release workflow
 
 ## M5 — Dialect data → 0.5.0
