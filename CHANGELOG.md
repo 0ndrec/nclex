@@ -8,6 +8,13 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 
 ## [Unreleased]
 
+### Added
+
+- Lint rule `ZeroRadiusArc` (N-7.3), built in, in the modal category: a
+  warning `arc-zero-radius` for an arc with centre words whose centre is its
+  start or end point while its radii agree, such as `G2 X10 Y0 I0 J0` from
+  X10 Y0, the one arc that `ArcProblems` lets through.
+
 ### Changed
 
 - `generic-iso` revision 5: every code comes from a public document, NIST

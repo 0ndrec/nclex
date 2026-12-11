@@ -119,7 +119,7 @@ time a move takes, is not a rule of nclex (see the non-goals in
 |---|---|
 | syntax | `unclosed-comment`, `word-no-value`, `bad-macro`, `unexpected-char`, `number-out-of-range` (N-3.1) |
 | structure | `duplicate-address` (N-3.2), `unknown-code` (N-3.3), `length-comp-without-offset` (N-4.2), `missing-program-end` (N-4.8), `missing-delimiter` (N-4.9), `modal-group-conflict` (N-7.1), `axis-words-conflict` (N-7.2) |
-| modal | `comp-without-offset` (N-4.1), `cutting-without-spindle` (N-4.3), `speed-without-spindle` (N-4.4), `incremental-not-restored` (N-4.5), `feed-missing` (N-4.6), `tool-not-changed` (N-4.7), `cycle-without-cancel` (N-4.10) and the five codes of `ArcProblems` (N-5.1) |
+| modal | `comp-without-offset` (N-4.1), `cutting-without-spindle` (N-4.3), `speed-without-spindle` (N-4.4), `incremental-not-restored` (N-4.5), `feed-missing` (N-4.6), `tool-not-changed` (N-4.7), `cycle-without-cancel` (N-4.10), the five codes of `ArcProblems` (N-5.1) and `arc-zero-radius` (N-7.3) |
 
 The sections of this specification follow where the rules come from (nctab's
 rules in sections 3 to 5, nclex's own in section 7); they do not give the
@@ -347,3 +347,19 @@ effects as in N-7.1.
 An arc on a line without an axis of its plane needs no rule of its own: with
 centre words it is a full circle, which controls accept, and without them it is
 `arc-no-center` or, with `R`, `arc-r-full-circle` (N-5.1).
+
+**N-7.3 `ZeroRadiusArc`.** An arc line of N-5.1 whose centre comes from its
+centre words, as in step 8 (no `R` word, a centre word of its plane, the start
+and end of `u` and `v` known, each centre word of the plane with a number, and
+a centre that fits), gets a warning `arc-zero-radius`: `arc has zero radius`,
+when its centre is its start point or its end point in `u` and `v`, compared
+exactly, and its radii `r₀` and `r₁` differ by at most `r_t` (step 8). The arc
+describes no circle in its plane, which most likely means centre words left at
+zero by mistake: `G2 X10 Y0 I0 J0` from the point X10 Y0. Step 8 lets it
+through, as its radii agree, and so do the rules of NIST RS274NGC for an arc
+with centre words (section 3.5.3.2), which judge such an arc by its radii only;
+hence a warning, not an error. An `R` arc cannot have a zero radius that N-5.1
+lets through: with start and end equal it is `arc-r-full-circle`, and
+otherwise `R0` is `arc-r-too-small`. When the radii differ by more than `r_t`,
+the line is `arc-radius-mismatch` (N-5.1) and not `arc-zero-radius`, so a line
+has at most one of the two.
