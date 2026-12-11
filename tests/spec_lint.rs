@@ -1,5 +1,6 @@
 //! Lint specification, sections 2 and 3: the walk, order, selection and
-//! summary (N-2.2 to N-2.5), and the rules of lines and blocks (N-3).
+//! summary (N-2.2 to N-2.5), categories (N-2.8), and the rules of lines and
+//! blocks (N-3).
 #![cfg(feature = "lint")]
 
 use std::cell::RefCell;
@@ -7,7 +8,10 @@ use std::rc::Rc;
 
 use nclex::dialect::Dialect;
 use nclex::lint::{
-    Context, Diagnostic, DuplicateAddress, Lint, ParseIssues, Rule, Severity, UnknownCode, lint,
+    ArcProblems, AxisWordsConflict, Category, CompWithoutOffset, Context, CuttingWithoutSpindle,
+    CycleWithoutCancel, Diagnostic, DuplicateAddress, FeedMissing, IncrementalNotRestored,
+    LengthCompWithoutOffset, Lint, MissingDelimiter, MissingProgramEnd, ModalGroupConflict,
+    ParseIssues, Rule, Severity, SpeedWithoutSpindle, ToolNotChanged, UnknownCode, lint,
 };
 use nclex::program::{Line, Program};
 use nclex::state::State;
@@ -71,6 +75,10 @@ impl Recorder {
 impl Rule for Recorder {
     fn codes(&self) -> &'static [&'static str] {
         &["recorded"]
+    }
+
+    fn category(&self) -> Category {
+        Category::Modal
     }
 
     fn line(&mut self, _: &mut Context<'_>, line: Line<'_>, state: &State) {
@@ -155,6 +163,10 @@ struct Fixed {
 impl Rule for Fixed {
     fn codes(&self) -> &'static [&'static str] {
         self.codes
+    }
+
+    fn category(&self) -> Category {
+        Category::Structure
     }
 
     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {
@@ -385,6 +397,9 @@ fn n2_4_a_rule_asks_what_is_wanted() {
         fn codes(&self) -> &'static [&'static str] {
             &["one", "two"]
         }
+        fn category(&self) -> Category {
+            Category::Structure
+        }
         fn line(&mut self, cx: &mut Context<'_>, _: Line<'_>, _: &State) {
             self.0
                 .borrow_mut()
@@ -402,6 +417,92 @@ fn n2_4_a_rule_asks_what_is_wanted() {
         .only(["two"])
         .run(&program("A\n"));
     assert_eq!(*asked.borrow(), [false, true, false]);
+}
+
+/// The codes of the diagnostics of `lint` on [`ALL`].
+fn codes_of(lint: Lint) -> Vec<String> {
+    lint.run(&program(ALL))
+        .diagnostics()
+        .iter()
+        .map(|d| d.code().to_owned())
+        .collect()
+}
+
+#[test]
+fn n2_4_only_the_chosen_categories_are_reported() {
+    assert_eq!(
+        codes_of(Lint::new().only_in([Category::Syntax])),
+        ["unexpected-char"]
+    );
+    assert_eq!(
+        codes_of(Lint::new().only_in([Category::Structure])),
+        [
+            "missing-delimiter",
+            "missing-program-end",
+            "duplicate-address",
+            "unknown-code"
+        ]
+    );
+    assert_eq!(
+        codes_of(Lint::new().only_in([Category::Syntax, Category::Modal])),
+        ["unexpected-char"]
+    );
+    // A later choice replaces an earlier one.
+    assert_eq!(
+        codes_of(
+            Lint::new()
+                .only_in([Category::Modal])
+                .only_in([Category::Syntax])
+        ),
+        ["unexpected-char"]
+    );
+    // Nothing chosen, nothing reported.
+    assert_eq!(codes_of(Lint::new().only_in([])), Vec::<String>::new());
+}
+
+#[test]
+fn n2_4_a_rule_whose_category_is_not_chosen_does_not_run() {
+    // The recorder is a modal rule.
+    let (rule, seen) = Recorder::new(None);
+    let _ = Lint::empty()
+        .with_rule(rule)
+        .only_in([Category::Syntax, Category::Structure])
+        .run(&program("G0 X1\n"));
+    assert_eq!(*seen.borrow(), Vec::<String>::new());
+    let (rule, seen) = Recorder::new(None);
+    let _ = Lint::empty()
+        .with_rule(rule)
+        .only_in([Category::Modal])
+        .run(&program("G0 X1\n"));
+    assert_eq!(seen.borrow().len(), 2);
+}
+
+#[test]
+fn n2_4_codes_and_categories_both_chosen() {
+    assert_eq!(
+        codes_of(
+            Lint::new()
+                .only(["unknown-code", "unexpected-char"])
+                .only_in([Category::Structure])
+        ),
+        ["unknown-code"]
+    );
+    assert_eq!(
+        codes_of(
+            Lint::new()
+                .only_in([Category::Structure])
+                .only(["unknown-code", "unexpected-char"])
+        ),
+        ["unknown-code"]
+    );
+    assert_eq!(
+        codes_of(
+            Lint::new()
+                .only(["unexpected-char"])
+                .only_in([Category::Modal])
+        ),
+        Vec::<String>::new()
+    );
 }
 
 // --------------------------------------------------------------------- N-2.5
@@ -457,6 +558,161 @@ fn n2_1_severities_rank_error_warning_info() {
             ("info", "info".to_owned())
         ]
     );
+}
+
+// --------------------------------------------------------------------- N-2.8
+
+/// Every built-in rule, in the order of `Lint::new`.
+fn built_in_rules() -> Vec<Box<dyn Rule>> {
+    vec![
+        Box::new(ParseIssues::default()),
+        Box::new(DuplicateAddress::default()),
+        Box::new(UnknownCode::default()),
+        Box::new(CompWithoutOffset::default()),
+        Box::new(LengthCompWithoutOffset::default()),
+        Box::new(CuttingWithoutSpindle::default()),
+        Box::new(SpeedWithoutSpindle::default()),
+        Box::new(IncrementalNotRestored::default()),
+        Box::new(FeedMissing::default()),
+        Box::new(ToolNotChanged::default()),
+        Box::new(MissingProgramEnd::default()),
+        Box::new(MissingDelimiter::default()),
+        Box::new(ArcProblems::default()),
+        Box::new(CycleWithoutCancel::default()),
+        Box::new(ModalGroupConflict::default()),
+        Box::new(AxisWordsConflict::default()),
+    ]
+}
+
+/// The table of N-2.8.
+const CATEGORIES: [(Category, &[&str]); 3] = [
+    (
+        Category::Syntax,
+        &[
+            "unclosed-comment",
+            "word-no-value",
+            "bad-macro",
+            "unexpected-char",
+            "number-out-of-range",
+        ],
+    ),
+    (
+        Category::Structure,
+        &[
+            "duplicate-address",
+            "unknown-code",
+            "length-comp-without-offset",
+            "missing-program-end",
+            "missing-delimiter",
+            "modal-group-conflict",
+            "axis-words-conflict",
+        ],
+    ),
+    (
+        Category::Modal,
+        &[
+            "comp-without-offset",
+            "cutting-without-spindle",
+            "speed-without-spindle",
+            "incremental-not-restored",
+            "feed-missing",
+            "tool-not-changed",
+            "cycle-without-cancel",
+            "arc-r-and-ijk",
+            "arc-no-center",
+            "arc-r-full-circle",
+            "arc-r-too-small",
+            "arc-radius-mismatch",
+        ],
+    ),
+];
+
+fn category_of(code: &str) -> Option<Category> {
+    CATEGORIES
+        .iter()
+        .find(|(_, codes)| codes.contains(&code))
+        .map(|&(category, _)| category)
+}
+
+#[test]
+fn n2_8_three_categories_in_order_named_in_lower_case() {
+    assert!(Category::Syntax < Category::Structure);
+    assert!(Category::Structure < Category::Modal);
+    let names: Vec<_> = [Category::Syntax, Category::Structure, Category::Modal]
+        .iter()
+        .map(|c| (c.as_str(), c.to_string()))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("syntax", "syntax".to_owned()),
+            ("structure", "structure".to_owned()),
+            ("modal", "modal".to_owned())
+        ]
+    );
+}
+
+#[test]
+fn n2_8_every_built_in_code_has_its_category() {
+    let rules = built_in_rules();
+    let codes: Vec<_> = rules
+        .iter()
+        .flat_map(|rule| rule.codes().iter().copied())
+        .collect();
+    assert_eq!(codes, Lint::new().codes().collect::<Vec<_>>());
+    for rule in &rules {
+        for &code in rule.codes() {
+            assert_eq!(category_of(code), Some(rule.category()), "{code}");
+        }
+    }
+    // The table has every code, once.
+    let mut table: Vec<_> = CATEGORIES
+        .iter()
+        .flat_map(|(_, codes)| codes.iter().copied())
+        .collect();
+    let mut codes = codes;
+    table.sort_unstable();
+    codes.sort_unstable();
+    assert_eq!(table, codes);
+}
+
+/// A rule of a caller's own, in the given category: an info on every line.
+struct Own(Category);
+
+impl Rule for Own {
+    fn codes(&self) -> &'static [&'static str] {
+        &["own"]
+    }
+
+    fn category(&self) -> Category {
+        self.0
+    }
+
+    fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {
+        cx.report(Some(line.index()), Severity::Info, "own", "own");
+    }
+}
+
+#[test]
+fn n2_8_a_diagnostic_has_the_category_of_its_rule() {
+    let summary = lint(&program("G0 X1 X2 @\nG77\nG1 X3\n"));
+    let found: Vec<_> = summary
+        .diagnostics()
+        .iter()
+        .map(|d| (d.code(), d.category()))
+        .collect();
+    for &(code, category) in &found {
+        assert_eq!(category_of(code), Some(category), "{code}");
+    }
+    for category in [Category::Syntax, Category::Structure, Category::Modal] {
+        assert!(found.iter().any(|&(_, c)| c == category), "{category}");
+    }
+
+    // A rule of a caller's own gives its category to what it reports.
+    for category in [Category::Syntax, Category::Structure, Category::Modal] {
+        let summary = Lint::empty().with_rule(Own(category)).run(&program("A\n"));
+        assert_eq!(summary.diagnostics()[0].category(), category);
+    }
 }
 
 // --------------------------------------------------------------------- N-3.1

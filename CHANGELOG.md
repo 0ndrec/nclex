@@ -90,6 +90,16 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 - Cost test of lint (N-2.7), in CI in a release build: at most 2.5 times the
   walk, and each built-in rule alone within its budget, on generated programs
   that include one where no rule is done early.
+- Lint categories (N-2.8 of the [lint specification](docs/spec/lint.md)):
+  every rule is `syntax` (how a line is written), `structure` (what the words
+  of a block mean together and which blocks the program has, without the
+  modal state) or `modal` (the modal state of lines, arcs included), and its
+  codes have its category. New are `Category`; `Rule::category`, required,
+  so that a rule of one's own gives its category; `Diagnostic::category`; and
+  `Lint::only_in`, which chooses categories as `Lint::only` chooses codes.
+  With both, a diagnostic is reported when its code and its category are both
+  chosen. The serialised form keeps nctab's fields. The fuzz target `lint`
+  checks one category per code and the choice of categories.
 
 ### Changed
 

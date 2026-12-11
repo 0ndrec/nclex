@@ -239,6 +239,10 @@ impl Rule for Boxed {
         self.0.codes()
     }
 
+    fn category(&self) -> nclex::lint::Category {
+        self.0.category()
+    }
+
     fn line(
         &mut self,
         cx: &mut nclex::lint::Context<'_>,

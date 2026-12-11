@@ -121,7 +121,7 @@ Steps in order, each a pull request that lands its tests before its code:
 0.4.0 publishes lint and dialect files of format 2 for the first time. Their
 contracts are settled before it, so that later releases only add to them:
 
-- [ ] Three lint categories, and no others. Every code has one, from what its
+- [x] Three lint categories, and no others. Every code has one, from what its
       rule needs to judge a line:
   - **syntax**: how a word is written, from the lexer alone:
     `unclosed-comment`, `word-no-value`, `bad-macro`, `unexpected-char`,
@@ -135,9 +135,10 @@ contracts are settled before it, so that later releases only add to them:
     `incremental-not-restored`, `feed-missing`, `tool-not-changed`,
     `cycle-without-cancel` and the five arc codes.
 
-  A rule of a caller's own gives the category of each code it reports, and a
-  caller chooses the codes to report by category as well as by code. A check
-  that fits none of the three is not a rule of nclex
+  A rule has one category, which every code it reports has; a rule of a
+  caller's own gives its own. A caller chooses the codes to report by
+  category as well as by code (N-2.4, N-2.8). A check that fits none of the
+  three is not a rule of nclex
 - [ ] One `Severity` for the diagnostics of the lexer and of lint, with `Info`
 - [ ] Meaning from the dialect only. Effects for the tool change, the program
       end and tool length compensation join those of M-1.1; lint's rules, line
