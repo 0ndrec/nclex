@@ -16,9 +16,9 @@ use nclex::modal::{
 use nclex::number::Decimal;
 use serde::Deserialize;
 
-/// The codes with the source `nctab` (D-5.2): a debt that only goes down.
-/// Lower it when research replaces a source; never raise it.
-const NCTAB_DEBT: usize = 359;
+/// The codes without a source (D-5.2), from nctab's profiles: a debt that only
+/// goes down. Lower it when research gives a code its source; never raise it.
+const UNSOURCED: usize = 359;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -68,7 +68,7 @@ struct Entry {
     #[serde(default)]
     effects: Vec<String>,
     description: Option<String>,
-    source: String,
+    source: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -274,7 +274,9 @@ fn code_keys_are_in_shortest_form() {
 #[test]
 fn every_source_is_listed_and_described() {
     let sources = sources();
-    assert!(sources.contains_key("nctab"));
+    // nctab's profiles are not a document about the controls: a code from
+    // them has no source rather than the source `nctab`.
+    assert!(!sources.contains_key("nctab"));
     for (id, source) in &sources {
         assert!(!source.title.is_empty(), "{id}: title");
         assert!(!source.edition.is_empty(), "{id}: edition or year");
@@ -283,17 +285,18 @@ fn every_source_is_listed_and_described() {
     for name in Dialect::BUILT_IN {
         let file = data_file(name);
         for (key, entry) in file.codes.g.iter().chain(&file.codes.m) {
-            assert!(
-                sources.contains_key(&entry.source),
-                "{name}: code {key} has the unknown source {:?}",
-                entry.source
-            );
+            if let Some(source) = &entry.source {
+                assert!(
+                    sources.contains_key(source),
+                    "{name}: code {key} has the unknown source {source:?}"
+                );
+            }
         }
     }
 }
 
 #[test]
-fn the_nctab_debt_does_not_grow() {
+fn the_codes_without_a_source_do_not_grow_in_number() {
     let debt: usize = Dialect::BUILT_IN
         .iter()
         .map(|name| {
@@ -302,13 +305,18 @@ fn the_nctab_debt_does_not_grow() {
                 .g
                 .values()
                 .chain(file.codes.m.values())
-                .filter(|entry| entry.source == "nctab")
+                .filter(|entry| entry.source.is_none())
                 .count()
         })
         .sum();
     assert!(
-        debt <= NCTAB_DEBT,
-        "{debt} codes have the source `nctab`, more than the {NCTAB_DEBT} recorded"
+        debt <= UNSOURCED,
+        "{debt} codes have no source, more than the {UNSOURCED} recorded"
+    );
+    // Kept exact, so that the number recorded never leaves room to grow back.
+    assert_eq!(
+        debt, UNSOURCED,
+        "fewer codes lack a source: lower UNSOURCED to {debt}"
     );
 }
 
@@ -368,7 +376,7 @@ fn m_1_1() -> Vec<(char, u16, &'static str)> {
 
 /// Revision 1 keeps the behaviour of 0.3 and adds the dictionary of nctab's
 /// profile of the same name: its codes and those of M-1.1, the effects of
-/// M-1.1, both tables complete, source `nctab` throughout. Revision 2 gives
+/// M-1.1, both tables complete, no source throughout. Revision 2 gives
 /// effects to the codes 0.3 read by number: `program-end` to `M2` and `M30`,
 /// `tool-change` to `M6` but in `fanuc-turn`, and length compensation to
 /// `G43`, `G44` and `G49` where the dialect knows them (D-5.1).
@@ -436,7 +444,7 @@ fn revision_4_is_the_nctab_dictionary_with_the_effects_of_m_1_1_default_modes_an
         assert_eq!(actual, expected, "{name}");
         assert_eq!(file.complete_codes, ["G", "M"], "{name}");
         for (key, entry) in file.codes.g.iter().chain(&file.codes.m) {
-            assert_eq!(entry.source, "nctab", "{name}: {key}");
+            assert_eq!(entry.source, None, "{name}: {key}");
             assert_eq!(entry.description, None, "{name}: {key}");
         }
     }

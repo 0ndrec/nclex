@@ -109,8 +109,9 @@ What a based file holds ([D-3.2](spec/dialect.md)):
   not. A based file has no `[codes]`.
 
 **`base_revision`** is the revision of the built-in dialect the file was
-written against. When a new nclex changes that dialect's data, it raises the
-revision, and your file is refused with a message that names both revisions.
+written against. When a release of nclex changes that dialect, it raises the
+revision by one, and your file is refused with a message that names both
+revisions.
 Nothing changes under you without notice. Read what changed in the
 [changelog](../CHANGELOG.md), under the dialect's name and new revision, then
 either update `base_revision` or freeze the dialect (section 3).

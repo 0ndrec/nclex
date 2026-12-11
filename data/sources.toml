@@ -1,11 +1,13 @@
 # The documents the data of the built-in dialects comes from (dialect
-# specification, D-5.2). Each code in data/dialects/*.toml names one of these
-# identifiers as its `source`. The research behind the data is kept in
-# docs/research/code-dictionaries.md.
-
-# Data taken from nctab's machine profiles that has no other source yet: a
-# debt, counted by tests/builtin_data.rs, that only goes down.
-[nctab]
-title = "nctab machine profiles (fanuc-mill, fanuc-turn, haas-mill, siemens-iso, generic-iso)"
-edition = "0.2.1"
-access = "https://pypi.org/project/nctab/0.2.1/"
+# specification, D-5.2). A code in data/dialects/*.toml that has a document
+# behind it names one of these identifiers as its `source`. A code with no
+# `source` comes from nctab 0.2.1's machine profiles (revision 1) and has no
+# document yet: a debt, counted by tests/builtin_data.rs, that only goes down.
+# The research behind the data is kept in docs/research/code-dictionaries.md.
+#
+# Each source is a table:
+#
+#   [identifier]
+#   title = "..."      # the document, down to the control model
+#   edition = "..."    # edition or year
+#   access = "..."     # where it can be obtained

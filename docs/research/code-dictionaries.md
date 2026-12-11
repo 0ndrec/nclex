@@ -7,8 +7,8 @@ answer ([dialect specification](../spec/dialect.md), D-5.2).
 
 ## Why not nctab's profiles
 
-nctab's profiles are where the built-in data starts (revision 1, source
-`nctab`; revisions 2 and 3 only give the codes they know the effects of the
+nctab's profiles are where the built-in data starts (revision 1, with no
+source; revisions 2 and 3 only give the codes they know the effects of the
 tool change, the program end and length compensation, and each dialect its
 default units and plane), not where it ends. They were written by hand without
 sources, they are short (33 codes in `generic-iso`, 73 in `fanuc-mill`) and
@@ -69,7 +69,7 @@ of 0.3 plus nctab's profile. For the codes of M-1.1:
 | G28, G30 | reference return | not assigned (G28 permanently, G30 free) | return to home position 1 and 2 | `nist-rs274ngc-v3` |
 | G40, G41, G42 | compensation off, left, right | same | same | both |
 | G53 | reference return | cancels the work offsets, for one block | a move in machine coordinates, for one block | both: the end point is not in program coordinates |
-| G73, G74, G76 | cycles | not assigned | not known | none: a debt (`nctab`), Fanuc's peck, reverse tapping and fine boring cycles |
+| G73, G74, G76 | cycles | not assigned | not known | none: a debt (no source), Fanuc's peck, reverse tapping and fine boring cycles |
 | G80 | cancel cycle | same | same | both |
 | G81 to G89 | cycles | the nine canned cycles | the nine canned cycles, the same in each code | both |
 | G90, G91 | absolute, incremental | same | same | both |

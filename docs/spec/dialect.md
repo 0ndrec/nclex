@@ -277,18 +277,19 @@ the key or code concerned and, where there is one, the fix:
 **D-5.1 The dialects.** nclex builds in `fanuc-mill`, `fanuc-turn`,
 `haas-mill`, `siemens-iso` and `generic-iso`. Each is defined by a data file
 in the repository, `data/dialects/<name>.toml`: the complete form (D-3.1) plus,
-at the top, `revision`, and in every code entry a `source`. A test requires
-each built-in dialect to equal its data file. The data files are not read at
-run time; the sources and revisions are not part of the dialect value.
+at the top, `revision`, and a `source` in each code entry that has a document
+behind it (D-5.2). A test requires each built-in dialect to equal its data
+file. The data files are not read at run time; the sources and revisions are
+not part of the dialect value.
 
 Revision 1 of each built-in dialect keeps the behaviour of 0.3 and adds the
 dictionary nctab's profile of the same name has: its codes are those of that
 profile's `gcodes` and `mcodes` and those of the M-1.1 table, with the effects
-of M-1.1, both tables complete, and source `nctab` throughout. Replacing that
-source is research (D-5.2); where a document contradicts revision 1, as Fanuc's
-lathe manuals may for the distance codes, where `G90` is a turning cycle in the
-G code system A and incremental moves use the addresses `U` and `W`, the data
-changes in a later revision.
+of M-1.1, both tables complete, and no source: nctab's profiles name none.
+Finding sources is research (D-5.2); where a document contradicts revision 1,
+as Fanuc's lathe manuals may for the distance codes, where `G90` is a turning
+cycle in the G code system A and incremental moves use the addresses `U` and
+`W`, the data changes in a later revision.
 
 Revision 2 gives the codes that 0.3 read by their numbers their effects
 (M-1.1): `program-end` to `M2` and `M30`; `tool-change` to `M6`, in every
@@ -307,23 +308,29 @@ same with one decimal more, 0.0002 and 0.0001.
 
 **D-5.2 Sources.** `data/sources.toml` lists the documents the data comes from,
 each with an identifier, title, edition or year, and where it can be obtained.
-Each code's `source` is one of those identifiers. A source is a document about
-the controls: a standard (ISO 6983-1, GOST 20999-83), a public reference
-(NIST RS274NGC), or a manufacturer's manual, named down to the control model
-and edition. Descriptions are written in nclex's own words; no text or table is
-copied from a source. The identifier `nctab` marks data taken from nctab's
-profiles that has no other source yet: a debt. A test counts the codes with
-source `nctab` and fails if the count grows above the number recorded in the
-test, which only ever goes down. The research behind the data is kept in
-`docs/research/code-dictionaries.md`.
+A source is a document about the controls: a standard (ISO 6983-1, GOST
+20999-83), a public reference (NIST RS274NGC), or a manufacturer's manual,
+named down to the control model and edition. Descriptions are written in nclex's own words; no text or table is
+copied from a source. A code entry names its source as `source`, one of those
+identifiers. A code with no `source` comes from nctab's profiles (revision 1)
+and has no document behind it yet: a debt. A test counts the codes without a
+source and fails if the count grows above the number recorded in the test,
+which only ever goes down, so a code that a revision adds has a source. The
+research behind the data is kept in `docs/research/code-dictionaries.md`.
 
 **D-5.3 Revisions.** Each built-in dialect has a revision, a positive integer;
-the changelog of each release names the revisions it has. Any change to its
-data, even to a description, raises the revision by one and is listed in the
-changelog under the dialect's name and new revision. CI refuses a change to a
-data file that does not raise its `revision` by exactly one. Only the current
-revision of each built-in dialect exists in a release; a file based on an older
-one is refused (D-4, case 5) rather than given data it was not written for.
+the changelog of each release names the revisions it has. A release that
+changes a built-in dialect, even only a description, raises its revision by
+one, however many changes went into it, and lists it in the changelog under the
+dialect's name and new revision; so a file based on a built-in dialect follows
+at most once a release. Sources, comments and layout are not part of the
+dialect (D-5.1) and change without a revision. CI compares each data file with
+the last release: a file whose dialect differs from it must have the
+revision of that release plus one (1 for a new dialect) and a line in the
+changelog naming the dialect and that revision; a file whose dialect is equal
+keeps its revision. Only the current revision of each built-in dialect exists
+in a release; a file based on an older one is refused (D-4, case 5) rather than
+given data it was not written for.
 `Dialect::fanuc_mill()` and the other constructors always give the current
 revision, and `Dialect::built_in_revision` tells which.
 

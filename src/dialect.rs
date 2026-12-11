@@ -4,9 +4,9 @@
 //! block skip, which characters delimit a program and which address numbers
 //! blocks, and tells the line facts which addresses are axes. Five dialects are
 //! built in, each defined by a data file in the repository
-//! (`data/dialects/<name>.toml`) that names a source for every code it knows;
-//! others are built from [`Dialect::new`] or, with the `serde` feature, loaded
-//! from TOML.
+//! (`data/dialects/<name>.toml`) that names the document behind each code that
+//! has one; others are built from [`Dialect::new`] or, with the `serde`
+//! feature, loaded from TOML.
 
 use alloc::borrow::Cow;
 use core::fmt;

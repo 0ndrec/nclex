@@ -8,6 +8,18 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 
 ## [Unreleased]
 
+### Changed
+
+- The data files of the built-in dialects name a `source` only for a code with
+  a document behind it. The 359 codes that come from nctab's profiles have
+  none, where they had the identifier `nctab`; the test counts them, and the
+  count only goes down (D-5.2). The dialects themselves are unchanged and keep
+  revision 4.
+- A release raises the revision of a built-in dialect it changes by one,
+  however many changes went into it, so a file based on a built-in dialect
+  follows at most once a release; a change to sources or layout alone raises
+  none. CI compares the data files with the last release (D-5.3).
+
 ## [0.4.0] - 2026-12-11
 
 Lint (milestone 4, feature `lint`) and dialect files of format 2 (feature

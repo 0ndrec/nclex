@@ -408,18 +408,17 @@ fn a_built_in_dialect_is_written_under_its_name_which_a_file_cannot_take() {
 fn the_data_files_without_revision_and_sources_read_as_the_built_in_dialects() {
     for name in Dialect::BUILT_IN {
         let path = format!("{}/data/dialects/{name}.toml", env!("CARGO_MANIFEST_DIR"));
-        let text = std::fs::read_to_string(&path).unwrap();
-        let text: String = text
-            .lines()
-            .filter(|line| !line.starts_with("revision = "))
-            .map(|line| {
-                let line = line
-                    .replace(", source = \"nctab\" }", " }")
-                    .replace("{ source = \"nctab\" }", "{}")
-                    .replace(&format!("name = \"{name}\""), "name = \"data-file\"");
-                line + "\n"
-            })
-            .collect();
+        let mut data: toml::Table =
+            toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(data.remove("revision").is_some(), "{name}");
+        data.insert("name".to_owned(), "data-file".into());
+        // Every source, whichever document it names (D-5.2).
+        for (_, table) in data["codes"].as_table_mut().unwrap().iter_mut() {
+            for (_, entry) in table.as_table_mut().unwrap().iter_mut() {
+                entry.as_table_mut().unwrap().remove("source");
+            }
+        }
+        let text = toml::to_string(&data).unwrap();
         let dialect = load(&text).unwrap_or_else(|error| panic!("{name}: {error}"));
         let built_in = Dialect::built_in(name).unwrap();
         assert_eq!(
