@@ -116,6 +116,8 @@ pub(super) struct AnyFile {
     block_skip: Option<String>,
     arc_centres: Option<String>,
     radius_tolerance: Option<FileDecimal>,
+    default_units: Option<String>,
+    default_plane: Option<String>,
     complete_codes: Option<Vec<String>>,
     words: Option<WordsFile>,
     codes: Option<TablesFile>,
@@ -148,7 +150,7 @@ pub(super) struct AnyFile {
     skip_address: Option<String>,
     case: Option<Unused<Case>>,
     decimal_sep: Option<Unused<String>>,
-    units: Option<Unused<FileUnits>>,
+    units: Option<FileUnits>,
     digits: Option<Unused<i64>>,
     gcodes: Option<BTreeMap<String, String>>,
     mcodes: Option<BTreeMap<String, String>>,
@@ -256,6 +258,8 @@ struct Parts {
     absolute_arc_centres: bool,
     arc_tolerance: Decimal,
     radius_tolerance: Decimal,
+    default_units: Units,
+    default_plane: Plane,
     complete: [bool; 2],
     codes: BTreeMap<(char, Decimal), Code>,
 }
@@ -274,6 +278,8 @@ impl Parts {
             absolute_arc_centres: dialect.absolute_arc_centres,
             arc_tolerance: dialect.arc_tolerance,
             radius_tolerance: dialect.radius_tolerance,
+            default_units: dialect.default_units,
+            default_plane: dialect.default_plane,
             complete: [
                 dialect.has_complete_table('G'),
                 dialect.has_complete_table('M'),
@@ -334,6 +340,11 @@ impl Parts {
             .map_err(at("arc_tolerance"))?
             .with_radius_tolerance(self.radius_tolerance)
             .map_err(at("radius_tolerance"))
+            .map(|dialect| {
+                dialect
+                    .with_default_units(self.default_units)
+                    .with_default_plane(self.default_plane)
+            })
     }
 }
 
@@ -544,7 +555,7 @@ impl TryFrom<AnyFile> for Dialect {
 impl AnyFile {
     /// The keys of format 2 that the form of 0.3 does not have, and whether
     /// the file gives them.
-    fn format_2_keys(&self) -> [(&'static str, bool); 12] {
+    fn format_2_keys(&self) -> [(&'static str, bool); 14] {
         [
             ("name", self.name.is_some()),
             ("base", self.base.is_some()),
@@ -552,6 +563,8 @@ impl AnyFile {
             ("block_skip", self.block_skip.is_some()),
             ("arc_centres", self.arc_centres.is_some()),
             ("radius_tolerance", self.radius_tolerance.is_some()),
+            ("default_units", self.default_units.is_some()),
+            ("default_plane", self.default_plane.is_some()),
             ("complete_codes", self.complete_codes.is_some()),
             ("words", self.words.is_some()),
             ("codes", self.codes.is_some()),
@@ -638,7 +651,7 @@ impl AnyFile {
                 .unwrap_or_else(nctab::default_skip_address),
             _case: self.case.unwrap_or_default(),
             _decimal_sep: self.decimal_sep.unwrap_or_default(),
-            _units: self.units.unwrap_or_default(),
+            units: self.units.unwrap_or_default(),
             _digits: self.digits.unwrap_or_default(),
             gcodes: self.gcodes.unwrap_or_default(),
             mcodes: self.mcodes.unwrap_or_default(),
@@ -718,6 +731,8 @@ impl AnyFile {
             ("arc_centres", self.arc_centres.is_some()),
             ("arc_tolerance", self.arc_tolerance.is_some()),
             ("radius_tolerance", self.radius_tolerance.is_some()),
+            ("default_units", self.default_units.is_some()),
+            ("default_plane", self.default_plane.is_some()),
             ("complete_codes", self.complete_codes.is_some()),
             ("words", self.words.is_some()),
             ("codes", self.codes.is_some()),
@@ -781,6 +796,12 @@ impl AnyFile {
         }
         if let Some(tolerance) = self.radius_tolerance.take() {
             parts.radius_tolerance = tolerance.string("radius_tolerance")?;
+        }
+        if let Some(units) = self.default_units.take() {
+            parts.default_units = units_value(&units)?;
+        }
+        if let Some(plane) = self.default_plane.take() {
+            parts.default_plane = plane_value(&plane)?;
         }
         if let Some(tables) = self.complete_codes.take() {
             parts.complete = [false, false];
@@ -858,6 +879,29 @@ impl AnyFile {
     }
 }
 
+/// The value of `default_units` (D-3.1).
+fn units_value(text: &str) -> Result<Units, String> {
+    match text {
+        "mm" => Ok(Units::Millimetre),
+        "inch" => Ok(Units::Inch),
+        other => Err(format!(
+            "default_units: {other:?} is not \"mm\" or \"inch\""
+        )),
+    }
+}
+
+/// The value of `default_plane` (D-3.1).
+fn plane_value(text: &str) -> Result<Plane, String> {
+    match text {
+        "xy" => Ok(Plane::XY),
+        "zx" => Ok(Plane::ZX),
+        "yz" => Ok(Plane::YZ),
+        other => Err(format!(
+            "default_plane: {other:?} is not \"xy\", \"zx\" or \"yz\""
+        )),
+    }
+}
+
 /// A dialect as written: the complete form of format 2, keys in the order of
 /// D-3.1 (D-3.5).
 #[derive(Serialize)]
@@ -872,6 +916,8 @@ pub(super) struct WrittenFile {
     arc_centres: &'static str,
     arc_tolerance: String,
     radius_tolerance: String,
+    default_units: &'static str,
+    default_plane: &'static str,
     complete_codes: Vec<&'static str>,
     words: WrittenWords,
     codes: WrittenCodes,
@@ -950,6 +996,15 @@ impl From<Dialect> for WrittenFile {
             },
             arc_tolerance: dialect.arc_tolerance.to_string(),
             radius_tolerance: dialect.radius_tolerance.to_string(),
+            default_units: match dialect.default_units {
+                Units::Millimetre => "mm",
+                Units::Inch => "inch",
+            },
+            default_plane: match dialect.default_plane {
+                Plane::XY => "xy",
+                Plane::ZX => "zx",
+                Plane::YZ => "yz",
+            },
             complete_codes: ['G', 'M']
                 .into_iter()
                 .filter(|&address| dialect.has_complete_table(address))
