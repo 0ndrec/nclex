@@ -20,11 +20,12 @@ the [dialect specification](dialect.md):
 are complete (D-1.3). A code is a decimal value: `G0`, `G00` and `G0.0` are
 the same code, `G54.1` is another.
 
-**N-1.2 Tool change.** A dialect says whether a tool is changed by `M6` after a
-`T` word (the built-in milling dialects and `generic-iso`) or selected by the
-`T` word alone (`fanuc-turn`, where `T0101` selects a tool and its offset).
+**N-1.2 Tool change.** A dialect changes tools by a code when one of its codes
+has the effect `tool-change` (D-1.4): `M6`, after a `T` word, in the built-in
+milling dialects and `generic-iso`. In `fanuc-turn` no code has it: the `T`
+word alone selects a tool and its offset (`T0101`).
 
-**N-1.3 File form.** The keys `codes`, `complete_codes`, `tool_change` and
+**N-1.3 File form.** The keys `codes`, `complete_codes` and
 `radius_tolerance` of D-3; nctab's `gcodes`, `mcodes` and
 `toolchange_patterns` are read by the adapter (D-6).
 
@@ -36,6 +37,14 @@ control accepts centres that CAM output rounded. The built-in dialects have
 tolerances are chosen. It sits next to the arc tolerance (M-1.5): both
 describe what the control accepts, and the per-unit tolerances planned in the
 [roadmap](../roadmap.md) cover both.
+
+**N-1.5 Codes by their effects.** Rules know a code by its effects (D-1.4),
+never by its number. The *codes of* an effect are the codes of the dialect
+that have it, `G` before `M`, each in increasing value; the *first* is the
+first of them. A message writes a code as its address and its value with at
+least two integer digits (`M03`, `G80`). A rule that asks the program for an
+effect no code of the dialect has does not run (N-4.3, N-4.4, N-4.7, N-4.8):
+it would report what no program can avoid.
 
 ## 2. Diagnostics and the walk
 
@@ -119,8 +128,9 @@ follows from the code.
 
 Words are those of L-6 (block-number words excluded). A word *has the code* `n`
 when its address is the given one and its value is a number equal to `n`
-(`G41`, `G041`, `G41.0`). *Has a word* means has a word with that address,
-whatever its value.
+(`G41`, `G041`, `G41.0`). A line *has an effect* when one of its `G` or `M`
+words has a code whose effects (D-1.3) include it. *Has a word* means has a
+word with that address, whatever its value.
 
 **N-3.1 `ParseIssues`.** Every diagnostic of the lexer on a line
 ([lexical § 7](lexical.md#7-diagnostics)) is reported on that line, in the
@@ -157,24 +167,29 @@ complete, are not judged.
 The state of a line is its state of M-2.3, with that line's words applied; the
 *last* line is the last line of the program.
 
-**N-4.1 `CompWithoutOffset`.** A line that has the code `G41` or `G42`, has no
-radius-offset word (M-1.2) and whose state has no radius offset gets a warning
-`comp-without-offset`: `cutter compensation without a D word` (the dialect's
-address).
+**N-4.1 `CompWithoutOffset`.** A line that has the effect `comp-left` or
+`comp-right`, has no radius-offset word (M-1.2) and whose state has no radius
+offset gets a warning `comp-without-offset`: `cutter compensation without a D
+word` (the dialect's address).
 
-**N-4.2 `LengthCompWithoutOffset`.** A line that has the code `G43` or `G44`
-and no length-offset word gets a warning `length-comp-without-offset`:
-`G43/G44 without an H word` (the dialect's address).
+**N-4.2 `LengthCompWithoutOffset`.** A line that has the effect
+`length-comp-positive` or `length-comp-negative` and no length-offset word
+gets a warning `length-comp-without-offset`: `G43/G44 without an H word` (the
+first code of each of the two effects, those the dialect has, joined by `/`;
+the dialect's address).
 
-**N-4.3 `CuttingWithoutSpindle`.** The first motion line (M-2.7) whose motion
+**N-4.3 `CuttingWithoutSpindle`.** Only when the dialect has a code of
+`spindle-cw` or `spindle-ccw`. The first motion line (M-2.7) whose motion
 mode is not rapid decides, and the rule is then done: if the spindle of its
 state is stopped, a warning `cutting-without-spindle`: `feed move before
-M03/M04 starts the spindle`.
+M03/M04 starts the spindle` (the first code of each of the two effects, those
+the dialect has, joined by `/`).
 
-**N-4.4 `SpeedWithoutSpindle`.** A line that has a speed word, whose state's
-spindle is stopped and that has neither the code `M3` nor `M4` gets an info
+**N-4.4 `SpeedWithoutSpindle`.** Only when the dialect has a code of
+`spindle-cw` or `spindle-ccw`. A line that has a speed word, whose state's
+spindle is stopped and that has neither effect gets an info
 `speed-without-spindle`: `S word without M03/M04 on the block` (the dialect's
-speed address).
+speed address; the codes as in N-4.3).
 
 **N-4.5 `IncrementalNotRestored`.** If the state of the last line is
 incremental, the last line gets a warning `incremental-not-restored`:
@@ -187,21 +202,25 @@ code has `absolute`, the message ends `(no code restores absolute)`.
 an arc decides, and the rule is then done: if its state has no feed, an error
 `feed-missing`: `feed move with no F word in effect`.
 
-**N-4.7 `ToolNotChanged`.** Only when the dialect changes tools by `M6`
-(N-1.2). Lines are taken in order, with at most one pending line:
+**N-4.7 `ToolNotChanged`.** Only when the dialect has a code of
+`tool-change` (N-1.2). Lines are taken in order, with at most one pending
+line:
 
-1. a line that has the code `M6` clears the pending line;
+1. a line that has the effect `tool-change` clears the pending line;
 2. otherwise a line that has a tool word becomes the pending line, replacing
    any other;
 3. otherwise a motion line, while a line is pending, reports an info
    `tool-not-changed` on the pending line: `T word without M06 before the next
-   motion`, and clears it.
+   motion` (the dialect's tool address and the first code of `tool-change`),
+   and clears it.
 
 A line still pending at the end is not reported.
 
-**N-4.8 `MissingProgramEnd`.** If no line has the code `M2` or `M30` (skipped
-blocks included), a whole-program warning `missing-program-end`: `no M02 or M30
-in the program`.
+**N-4.8 `MissingProgramEnd`.** Only when the dialect has a code of
+`program-end`. If no line has that effect (skipped blocks included), a
+whole-program warning `missing-program-end`: `no M02 or M30 in the program`
+(the codes of `program-end`, the last two joined by ` or ` and any before
+them by `, `).
 
 **N-4.9 `MissingDelimiter`.** If the dialect has program delimiters and no
 header line (L-6.3) contains the first of them in its text, a whole-program
@@ -211,7 +230,9 @@ delimiter); an empty program gets it. The delimiters are a set of characters
 
 **N-4.10 `CycleWithoutCancel`.** If the motion mode of the last line's state is
 a canned cycle, the last line gets a warning `cycle-without-cancel`: `canned
-cycle G81 is never cancelled by G80` (the cycle's code).
+cycle G81 is never cancelled by G80` (the cycle's code and the first code of
+`cancel-cycle`); when the dialect has no code of `cancel-cycle`, the message
+ends `is never cancelled (no code cancels it)`.
 
 ## 5. Arcs
 
@@ -276,6 +297,11 @@ nclex the dialect's block-number words.
 **N-6.10 First delimiter.** nctab's N-4.9 takes the first delimiter in its
 profile's list, nclex the lowest character of the set. They differ only for a
 dialect with more than one delimiter; the built-in dialects have one.
+
+**N-6.11 Codes by their effects.** nctab reads `G41`, `G42`, `G43`, `G44`,
+`M3`, `M4`, `M6`, `M2`, `M30` and `G80` by their numbers; nclex by their
+effects (N-1.5). Under the adapter's dialects, which give these codes these
+effects (D-6.2), the two agree.
 
 ## 7. Rules beyond nctab
 

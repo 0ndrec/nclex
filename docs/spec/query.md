@@ -59,7 +59,9 @@ whose tool equals the last change's tool is not. The first line with the
 address is a change.
 
 **S-3.2 Motion modes.** `motion_mode_lines(lines)` yields the lines that have a
-`G` word whose value is the integer 0, 1, 2 or 3 (`G0`, `G01`, `G2.0`, …).
+`G` word whose code has the effect `rapid`, `linear`, `arc-cw` or `arc-ccw` in
+the program's dialect ([D-1.4](dialect.md), L-6.3): in the built-in dialects
+`G0`, `G01`, `G2.0`, …
 
 **S-3.3 Blocks.** `block(lines, number)` is the first line whose block number
 (L-6.1) is `number`, or none.
