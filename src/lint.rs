@@ -738,6 +738,7 @@ impl Lint {
             .with_rule(CycleWithoutCancel::default())
             .with_rule(ModalGroupConflict::default())
             .with_rule(AxisWordsConflict::default())
+            .with_rule(ZeroRadiusArc::default())
     }
 
     /// No rule at all, to run only the rules given with
@@ -833,7 +834,7 @@ impl Lint {
     ///
     /// let codes: Vec<_> = Lint::new().codes().collect();
     /// assert_eq!(codes.first(), Some(&"unclosed-comment"));
-    /// assert_eq!(codes.last(), Some(&"axis-words-conflict"));
+    /// assert_eq!(codes.last(), Some(&"arc-zero-radius"));
     /// ```
     pub fn codes(&self) -> impl Iterator<Item = &'static str> + '_ {
         self.rules
@@ -2600,6 +2601,79 @@ mod tests {
             ("é\u{a0}€", "'é\u{a0}€'"),
         ] {
             assert_eq!(Repr(text).to_string(), quoted, "{text:?}");
+        }
+    }
+}
+
+/// An arc line with centre words whose centre is its start or end point, and
+/// whose radii agree within the radius tolerance (N-7.3): an arc of zero
+/// radius, which [`ArcProblems`] lets through. A warning `arc-zero-radius`.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::lint::{Lint, ZeroRadiusArc};
+/// use nclex::program::Program;
+///
+/// let program = Program::new("G0 X10 Y0\nG2 X10 Y0 I0 J0\n", Dialect::fanuc_mill())?;
+/// let summary = Lint::empty().with_rule(ZeroRadiusArc::default()).run(&program);
+/// let diagnostic = &summary.diagnostics()[0];
+/// assert_eq!(diagnostic.line(), Some(1));
+/// assert_eq!(diagnostic.code(), "arc-zero-radius");
+/// assert_eq!(diagnostic.message(), "arc has zero radius");
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct ZeroRadiusArc {}
+
+impl Rule for ZeroRadiusArc {
+    fn codes(&self) -> &'static [&'static str] {
+        &["arc-zero-radius"]
+    }
+
+    fn category(&self) -> Category {
+        Category::Modal
+    }
+
+    fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, state: &State) {
+        let arc = matches!(
+            state.motion(),
+            Some(Motion::ArcClockwise | Motion::ArcCounterClockwise)
+        );
+        if !arc || cx.words().kind != LineKind::Motion {
+            return;
+        }
+        let [u, v, _] = state.plane().axes();
+        let words = &cx.words().centre;
+        let centre = (words.of_axis(u), words.of_axis(v));
+        if words.radius.is_some() || (centre.0.is_none() && centre.1.is_none()) {
+            return;
+        }
+        let (Some(su), Some(sv), Some(eu), Some(ev)) = (
+            state.start(u),
+            state.start(v),
+            state.position(u),
+            state.position(v),
+        ) else {
+            return;
+        };
+        let (start, end) = ((su, sv), (eu, ev));
+        let dialect = cx.dialect();
+        let Ok(centre) = centre_from_words(centre, start, dialect) else {
+            return;
+        };
+        if centre != start && centre != end {
+            return;
+        }
+        let tolerance = dialect.radius_tolerance(state.units());
+        if radius_mismatch(start, end, centre, tolerance).is_none() {
+            let message = "arc has zero radius";
+            cx.report(
+                Some(line.index()),
+                Severity::Warning,
+                "arc-zero-radius",
+                message,
+            );
         }
     }
 }

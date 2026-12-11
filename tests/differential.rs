@@ -649,6 +649,7 @@ fn lints_agree_with_the_reference() {
                     "number-out-of-range",
                     "modal-group-conflict",
                     "axis-words-conflict",
+                    "arc-zero-radius",
                 ]
                 .contains(&d.code())
             })
