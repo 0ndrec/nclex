@@ -121,7 +121,8 @@ another is made in two steps, through a letter that has none.
 With the `serde` feature a dialect is read from and written to any serde
 format; the examples are TOML. A file of format 2, the form this specification
 defines, starts with `format = 2` and is one of two forms, complete or based
-on a built-in dialect; a file without `format` is the form of 0.3 (D-3.6).
+on another dialect, built in or of the caller's own; a file without `format`
+is the form of 0.3 (D-3.6).
 
 **D-3.1 Complete form.** `format` and every field of D-1.1 are present:
 
@@ -161,9 +162,9 @@ speed = "S"
 
 `codes.G` and `codes.M` must both be present; either may be empty (`{}`).
 
-**D-3.2 Form based on a built-in dialect.** The file names a built-in dialect
-and the revision of its data (D-5.3) it was written against, and then says
-only what differs:
+**D-3.2 Form based on another dialect.** The file names the dialect it starts
+from, its *base*, and then says only what differs. A built-in base is named
+with the revision of its data (D-5.3) the file was written against:
 
 ```toml
 format = 2
@@ -183,7 +184,9 @@ default_units = "inch"
 G = ["15", "16"]
 ```
 
-- `format`, `name`, `base` and `base_revision` are required.
+- `format`, `name` and `base` are required, and `base_revision` when the base
+  is built in. A base of the caller's own has no revision and the file no
+  `base_revision`: the caller gives the base (D-3.7).
 - Any key of the complete form except `codes` may be given; it replaces the
   base's value whole. Nothing is merged: `axes` above is the whole list, and
   `words`, if given, has all five addresses. Each tolerance key is a value of
@@ -193,6 +196,19 @@ G = ["15", "16"]
   of a code the base knows (effects and description together); `remove` lists
   codes the base knows that this control does not. Each is optional and has
   the sub-tables `G` and `M`.
+
+A base of the caller's own lets a shop derive each machine from a dialect of
+its own: `shop-common`, based on `fanuc-mill`, holds what the shop's controls
+share, and each machine's file is based on `shop-common`. nclex reads no
+files, so the caller finds the base by the name the file gives, reads it the
+same way, and gives it (D-3.7):
+
+```toml
+format = 2
+name = "vmc-3"
+base = "shop-common"
+axes = ["X", "Y", "Z", "A"]
+```
 
 **D-3.3 Code keys.** A code is written as its value without the address, in its
 shortest form: digits, with a fraction only if the value has one, no leading
@@ -214,6 +230,27 @@ written dialect reads back as an equal dialect, unless its name is one a file
 cannot take (D-4, case 12): a built-in dialect, or a dialect read from nctab's
 profiles or a file of 0.3 under a built-in name or another name outside D-1.2.
 Such a file is refused until it is given a name of its own.
+
+**D-3.7 Reading in two steps.** A dialect is read from a file in one step, as
+a dialect, or in two: as a file, which tells the name of its base, if any;
+then as a dialect, with or without a base the caller gives. A complete file, a
+file of 0.3 and a file based on a built-in dialect are read either way, to the
+same dialect, without a given base. A file based on a dialect of the caller's
+own is read only in two steps, with that dialect given as its base:
+
+- the given base's name is the file's `base`;
+- when that is the name of a built-in dialect, the given base is that built-in
+  dialect, equal to it, and `base_revision` its current revision, as in one
+  step;
+- otherwise the file has no `base_revision`, and the given base can be any
+  dialect named so, read in two steps itself or built in code, so that bases
+  chain.
+
+A file is given a base only when it names one. The first step checks the keys
+and the types of their values (D-4, case 2, and a value of the wrong type);
+the second makes every other check, as reading in one step does. A dialect
+based on a dialect of the caller's own is written in the complete form, as any
+dialect (D-3.5).
 
 **D-3.6 The form of 0.3.** A file without the key `format` is a file of nclex
 0.3: nctab's profile keys plus `arc_tolerance` (M-1.4). It is read by the
@@ -245,14 +282,16 @@ the key or code concerned and, where there is one, the fix:
    the file lacks `format = 2`. In a file of format 2, `arc_tolerance`, the key
    of 0.3, is told that format 2 gives a tolerance per unit system,
    `arc_tolerance_mm` and `arc_tolerance_inch`.
-3. **Missing key**: a field of the complete form, or `name`, `base`,
-   `base_revision` of the based form.
+3. **Missing key**: a field of the complete form, or `name`, `base` of the
+   based form, and `base_revision` when its base is built in.
 4. **Mixed forms**: `codes` with `base`; `add`, `replace`, `remove` or
-   `base_revision` without `base`.
-5. **Unknown base**, or a **base revision** other than the current revision of
-   that built-in dialect: the message gives both revisions and points to the
-   changelog, which lists what changed; the user reviews the changes and
-   updates `base_revision` (or freezes the dialect, D-3.5).
+   `base_revision` without `base`; `base_revision` with a base that is not
+   built in, which has no revisions.
+5. **Unknown base**: a base that is not built in, read in one step (the message
+   says to read the file in two, D-3.7); or a **base revision** other than the
+   current revision of that built-in dialect: the message gives both revisions
+   and points to the changelog, which lists what changed; the user reviews the
+   changes and updates `base_revision` (or freezes the dialect, D-3.5).
 6. **Code key** that is not in shortest form (`"01"` → `"1"`), carries an
    address (`"G1"` → `"1"`), is not a decimal, or is an unquoted key with a
    point (the message shows the quoted key).
@@ -268,9 +307,13 @@ the key or code concerned and, where there is one, the fix:
     other than `"xy"`, `"zx"` and `"yz"`.
 11. **Decimals** written as numbers (the message shows the string form), or
    below 0.
-12. **Name** that is not a valid name or is the name of a built-in dialect.
+12. **Name** that is not a valid name or is the name of a built-in dialect;
+    **base** that is neither a valid name nor the name of a built-in dialect.
 13. Any break of D-2 in the resulting dialect: two roles for one character, a
     repeated item in a list.
+14. **Given base** (D-3.7) for a file that names no base, a file of 0.3
+    included; or whose name is not the file's `base`; or, for a built-in
+    `base`, a given base that is not equal to that built-in dialect.
 
 ## 5. Built-in dialects
 

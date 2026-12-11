@@ -177,9 +177,9 @@ on one of them has to follow at most once.
       millimetres and the plane ZX by default, and the lathe codes, `G90` a
       turning cycle and `U` and `W` incremental moves among them, which need
       the item above first
-- [ ] A dialect file based on any dialect value, not only a built-in one: the
+- [x] A dialect file based on any dialect value, not only a built-in one: the
       caller finds the base (nclex reads no files), so a shop derives each
-      machine from a dialect of its own
+      machine from a dialect of its own ([D-3.7](spec/dialect.md))
 - [x] A code with no document behind it has no `source` in the data files,
       instead of the identifier `nctab` on 359 codes, and the test counts
       those codes (D-5.2); a revision rises once a release and only when the
