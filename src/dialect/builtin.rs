@@ -13,6 +13,7 @@ use crate::modal::{
 pub(super) const FANUC_MILL: Builtin = Builtin {
     revision: 4,
     complete: 3,
+    max_m_codes: 0,
     units: Units::Millimetre,
     plane: Plane::XY,
     codes: &[
@@ -96,6 +97,7 @@ pub(super) const FANUC_MILL: Builtin = Builtin {
 pub(super) const FANUC_TURN: Builtin = Builtin {
     revision: 4,
     complete: 3,
+    max_m_codes: 0,
     units: Units::Millimetre,
     plane: Plane::ZX,
     codes: &[
@@ -176,6 +178,7 @@ pub(super) const FANUC_TURN: Builtin = Builtin {
 pub(super) const HAAS_MILL: Builtin = Builtin {
     revision: 4,
     complete: 3,
+    max_m_codes: 0,
     units: Units::Millimetre,
     plane: Plane::XY,
     codes: &[
@@ -281,6 +284,7 @@ pub(super) const HAAS_MILL: Builtin = Builtin {
 pub(super) const SIEMENS_ISO: Builtin = Builtin {
     revision: 4,
     complete: 3,
+    max_m_codes: 0,
     units: Units::Millimetre,
     plane: Plane::XY,
     codes: &[
@@ -364,6 +368,7 @@ pub(super) const SIEMENS_ISO: Builtin = Builtin {
 pub(super) const GENERIC_ISO: Builtin = Builtin {
     revision: 5,
     complete: 3,
+    max_m_codes: 4,
     units: Units::Millimetre,
     plane: Plane::XY,
     codes: &[

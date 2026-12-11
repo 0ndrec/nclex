@@ -10,6 +10,7 @@
 
 use alloc::borrow::Cow;
 use core::fmt;
+use core::num::NonZeroU8;
 
 use crate::modal::{Effect, Motion, Plane, Units};
 use crate::number::Decimal;
@@ -99,6 +100,8 @@ pub struct Dialect {
     codes: Cow<'static, [Row]>,
     /// The addresses whose tables are complete (D-1.3): bit 0 `G`, bit 1 `M`.
     complete: u8,
+    /// The most `M` words a block may have (D-1.5), or no limit.
+    max_m_codes: Option<NonZeroU8>,
     addresses: WordAddresses,
     absolute_arc_centres: bool,
     arc_tolerance: Tolerance,
@@ -299,6 +302,7 @@ impl Dialect {
             axes,
             codes: Cow::Borrowed(data.codes),
             complete: data.complete,
+            max_m_codes: NonZeroU8::new(data.max_m_codes),
             addresses: WordAddresses::ISO,
             absolute_arc_centres: false,
             arc_tolerance: ARC_TOLERANCE,
@@ -868,6 +872,39 @@ impl Dialect {
         Ok(self)
     }
 
+    /// The most `M` words a block may have (D-1.5), or `None` for no limit:
+    /// lint reports a block with more (`too-many-m-codes`, N-7.4). A built-in
+    /// dialect gives a limit only from a source; `generic-iso` allows four, as
+    /// NIST RS274NGC does.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    ///
+    /// assert_eq!(Dialect::generic_iso().max_m_codes().map(|n| n.get()), Some(4));
+    /// assert_eq!(Dialect::fanuc_mill().max_m_codes(), None);
+    /// ```
+    #[must_use]
+    pub const fn max_m_codes(&self) -> Option<NonZeroU8> {
+        self.max_m_codes
+    }
+
+    /// Sets the most `M` words a block may have, or no limit with `None`.
+    ///
+    /// ```
+    /// use core::num::NonZeroU8;
+    /// use nclex::dialect::Dialect;
+    ///
+    /// let one = Dialect::new("shop")?.with_max_m_codes(NonZeroU8::new(1));
+    /// assert_eq!(one.max_m_codes(), NonZeroU8::new(1));
+    /// assert_eq!(one.with_max_m_codes(None).max_m_codes(), None);
+    /// # Ok::<(), nclex::dialect::DialectError>(())
+    /// ```
+    #[must_use]
+    pub const fn with_max_m_codes(mut self, limit: Option<NonZeroU8>) -> Self {
+        self.max_m_codes = limit;
+        self
+    }
+
     /// The address of the words that play `role`, in upper case.
     ///
     /// ```
@@ -1252,6 +1289,8 @@ impl WordAddresses {
 struct Builtin {
     revision: u32,
     complete: u8,
+    /// The M codes per block (D-1.5), 0 for no limit.
+    max_m_codes: u8,
     units: Units,
     plane: Plane,
     codes: &'static [Row],

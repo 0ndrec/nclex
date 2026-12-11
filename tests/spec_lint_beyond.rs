@@ -493,7 +493,7 @@ fn n7_4_every_m_word_counts_whatever_its_value() {
     assert_eq!(lines("/M3 M8\n"), [0]);
     // One per line.
     assert_eq!(lines("M3 M8\nM9\nM5 M9 M30\n"), [0, 2]);
-    // A comment is no word, and a word without a value is no word (L-6).
+    // A word in a comment is no word (L-6), and each line is judged alone.
     assert_eq!(lines("M3 (M8)\n"), Vec::<usize>::new());
     assert_eq!(lines("M3 ;M8\n"), Vec::<usize>::new());
     assert_eq!(lines("M3\nM8\n"), Vec::<usize>::new());

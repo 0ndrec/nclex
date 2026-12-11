@@ -413,7 +413,9 @@ fn the_data_files_without_revision_and_sources_read_as_the_built_in_dialects() {
             toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert!(data.remove("revision").is_some(), "{name}");
         data.insert("name".to_owned(), "data-file".into());
-        // Every source, whichever document it names (D-5.2).
+        // Every source, whichever document it names (D-5.2), that of the
+        // limit of M codes too.
+        data.remove("max_m_codes_source");
         for (_, table) in data["codes"].as_table_mut().unwrap().iter_mut() {
             for (_, entry) in table.as_table_mut().unwrap().iter_mut() {
                 entry.as_table_mut().unwrap().remove("source");

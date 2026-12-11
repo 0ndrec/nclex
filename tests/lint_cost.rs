@@ -24,7 +24,7 @@ use nclex::lint::{
     ArcProblems, AxisWordsConflict, CompWithoutOffset, CuttingWithoutSpindle, CycleWithoutCancel,
     DuplicateAddress, FeedMissing, IncrementalNotRestored, LengthCompWithoutOffset, Lint,
     MissingDelimiter, MissingProgramEnd, ModalGroupConflict, ParseIssues, Rule,
-    SpeedWithoutSpindle, ToolNotChanged, UnknownCode, ZeroRadiusArc,
+    SpeedWithoutSpindle, TooManyMCodes, ToolNotChanged, UnknownCode, ZeroRadiusArc,
 };
 use nclex::program::Program;
 use nclex::state::states;
@@ -229,6 +229,7 @@ fn budgets() -> Vec<Budget> {
         ModalGroupConflict: 0.5,
         AxisWordsConflict: 0.3,
         ZeroRadiusArc: 0.3,
+        TooManyMCodes: 0.3,
     ]
 }
 

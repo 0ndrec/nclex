@@ -650,6 +650,7 @@ fn lints_agree_with_the_reference() {
                     "modal-group-conflict",
                     "axis-words-conflict",
                     "arc-zero-radius",
+                    "too-many-m-codes",
                 ]
                 .contains(&d.code())
             })

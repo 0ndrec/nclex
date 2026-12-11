@@ -10,6 +10,7 @@ use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
+use core::num::NonZeroU8;
 
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize, Serializer};
@@ -111,7 +112,7 @@ fn effect_named(name: &str, code: u16) -> Option<Effect> {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct AnyFile {
-    format: Option<FormatValue>,
+    format: Option<IntegerValue>,
     // Format 2 only.
     name: Option<String>,
     base: Option<String>,
@@ -125,6 +126,7 @@ pub(super) struct AnyFile {
     default_units: Option<String>,
     default_plane: Option<String>,
     complete_codes: Option<Vec<String>>,
+    max_m_codes: Option<IntegerValue>,
     words: Option<WordsFile>,
     codes: Option<TablesFile>,
     add: Option<TablesFile>,
@@ -163,10 +165,11 @@ pub(super) struct AnyFile {
     mcodes: Option<BTreeMap<String, String>>,
 }
 
-/// The value of `format`: an integer, or anything else to refuse.
+/// The value of an integer key, `format` or `max_m_codes`: an integer, or
+/// anything else to refuse.
 #[derive(Deserialize)]
 #[serde(untagged)]
-enum FormatValue {
+enum IntegerValue {
     Integer(i64),
     Other(IgnoredAny),
 }
@@ -268,6 +271,7 @@ struct Parts {
     default_units: Units,
     default_plane: Plane,
     complete: [bool; 2],
+    max_m_codes: Option<NonZeroU8>,
     codes: BTreeMap<(char, Decimal), Code>,
 }
 
@@ -291,6 +295,7 @@ impl Parts {
                 dialect.has_complete_table('G'),
                 dialect.has_complete_table('M'),
             ],
+            max_m_codes: dialect.max_m_codes(),
             codes: dialect
                 .codes()
                 .map(|(address, code, entry)| ((address, code), entry.clone()))
@@ -351,6 +356,7 @@ impl Parts {
                 .map_err(|error| format!("radius_tolerance_{suffix}: {error}"))?;
         }
         Ok(dialect
+            .with_max_m_codes(self.max_m_codes)
             .with_default_units(self.default_units)
             .with_default_plane(self.default_plane))
     }
@@ -546,16 +552,16 @@ impl TryFrom<AnyFile> for Dialect {
     fn try_from(file: AnyFile) -> Result<Self, String> {
         match file.format {
             None => file.into_0_3(),
-            Some(FormatValue::Integer(2)) => file.into_format_2(),
-            Some(FormatValue::Integer(n)) if n > 2 => Err(format!(
+            Some(IntegerValue::Integer(2)) => file.into_format_2(),
+            Some(IntegerValue::Integer(n)) if n > 2 => Err(format!(
                 "format: format {n} is newer than this nclex reads (format {FORMAT}); the file \
                  needs a newer nclex"
             )),
-            Some(FormatValue::Integer(n)) => Err(format!(
+            Some(IntegerValue::Integer(n)) => Err(format!(
                 "format: there is no format {n}; this nclex reads format {FORMAT}, and the files \
                  of 0.3, which have no `format`"
             )),
-            Some(FormatValue::Other(_)) => Err(format!("format: must be the integer {FORMAT}")),
+            Some(IntegerValue::Other(_)) => Err(format!("format: must be the integer {FORMAT}")),
         }
     }
 }
@@ -563,7 +569,7 @@ impl TryFrom<AnyFile> for Dialect {
 impl AnyFile {
     /// The keys of format 2 that the form of 0.3 does not have, and whether
     /// the file gives them.
-    fn format_2_keys(&self) -> [(&'static str, bool); 17] {
+    fn format_2_keys(&self) -> [(&'static str, bool); 18] {
         [
             ("name", self.name.is_some()),
             ("base", self.base.is_some()),
@@ -580,6 +586,7 @@ impl AnyFile {
             ("default_units", self.default_units.is_some()),
             ("default_plane", self.default_plane.is_some()),
             ("complete_codes", self.complete_codes.is_some()),
+            ("max_m_codes", self.max_m_codes.is_some()),
             ("words", self.words.is_some()),
             ("codes", self.codes.is_some()),
             ("add", self.add.is_some()),
@@ -716,6 +723,8 @@ impl AnyFile {
         } else {
             self.check_complete()?;
             let mut parts = Parts::of(&Dialect::generic_iso());
+            // The one field a complete file may leave out: none is no limit.
+            parts.max_m_codes = None;
             self.set_fields(&mut parts)?;
             parts
         };
@@ -876,6 +885,14 @@ impl AnyFile {
                 }
             }
         }
+        if let Some(limit) = self.max_m_codes.take() {
+            let limit = match limit {
+                IntegerValue::Integer(n) => u8::try_from(n).ok(),
+                IntegerValue::Other(_) => None,
+            }
+            .ok_or("max_m_codes: must be an integer from 0 to 255, 0 for no limit")?;
+            parts.max_m_codes = NonZeroU8::new(limit);
+        }
         if let Some(words) = self.words.take() {
             let given = [
                 words.tool,
@@ -978,6 +995,9 @@ pub(super) struct WrittenFile {
     default_units: &'static str,
     default_plane: &'static str,
     complete_codes: Vec<&'static str>,
+    /// Written only with a limit, as 0.4 wrote a dialect (D-3.5).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_m_codes: Option<u8>,
     words: WrittenWords,
     codes: WrittenCodes,
 }
@@ -1071,6 +1091,7 @@ impl From<Dialect> for WrittenFile {
                 .filter(|&address| dialect.has_complete_table(address))
                 .map(|address| if address == 'G' { "G" } else { "M" })
                 .collect(),
+            max_m_codes: dialect.max_m_codes().map(NonZeroU8::get),
             words: WrittenWords {
                 tool: address(WordRole::Tool),
                 radius_offset: address(WordRole::RadiusOffset),
