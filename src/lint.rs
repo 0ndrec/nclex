@@ -2204,7 +2204,7 @@ impl Rule for ArcProblems {
                 cx.report(at, Severity::Error, "arc-r-full-circle", message);
             }
             Some(Value::Number(radius)) => {
-                let tolerance = cx.dialect().arc_tolerance();
+                let tolerance = cx.dialect().arc_tolerance(state.units());
                 if !radius_reaches(start, end, radius, tolerance) {
                     let text = line.tokens().next_word(b'R').map_or("", |word| word.text());
                     cx.report(
@@ -2224,8 +2224,8 @@ impl Rule for ArcProblems {
                 let Ok(centre) = centre_from_words(centre, start, dialect) else {
                     return;
                 };
-                if let Some(units) = radius_mismatch(start, end, centre, dialect.radius_tolerance())
-                {
+                let tolerance = dialect.radius_tolerance(state.units());
+                if let Some(units) = radius_mismatch(start, end, centre, tolerance) {
                     cx.report(
                         at,
                         Severity::Error,

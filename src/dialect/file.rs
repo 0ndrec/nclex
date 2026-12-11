@@ -16,8 +16,8 @@ use serde::{Deserialize, Serialize, Serializer};
 
 use super::nctab::{self, Case, FileUnits, ProfileFile, Unused};
 use super::{
-    AsciiSet, Code, Dialect, DialectError, DialectErrorKind, WordAddresses, WordRole, shortest,
-    valid_name,
+    AsciiSet, Code, Dialect, DialectError, DialectErrorKind, Tolerance, WordAddresses, WordRole,
+    shortest, valid_name,
 };
 use crate::modal::{
     Compensation, Distance, Effect, FeedMode, LengthCompensation, Motion, Plane, Spindle, Units,
@@ -26,6 +26,9 @@ use crate::number::Decimal;
 
 /// The format this version reads and writes.
 const FORMAT: u8 = 2;
+
+/// The unit systems and the suffixes of their tolerance keys (D-3.4).
+const UNIT_KEYS: [(Units, &str); 2] = [(Units::Millimetre, "mm"), (Units::Inch, "inch")];
 
 /// The comment forms of a file.
 const SEMICOLON: &str = ";";
@@ -115,7 +118,10 @@ pub(super) struct AnyFile {
     base_revision: Option<u32>,
     block_skip: Option<String>,
     arc_centres: Option<String>,
-    radius_tolerance: Option<FileDecimal>,
+    arc_tolerance_mm: Option<FileDecimal>,
+    arc_tolerance_inch: Option<FileDecimal>,
+    radius_tolerance_mm: Option<FileDecimal>,
+    radius_tolerance_inch: Option<FileDecimal>,
     default_units: Option<String>,
     default_plane: Option<String>,
     complete_codes: Option<Vec<String>>,
@@ -129,6 +135,7 @@ pub(super) struct AnyFile {
     program_delimiters: Option<Vec<String>>,
     block_number: Option<String>,
     axes: Option<Vec<String>>,
+    // The form of 0.3 only: one arc tolerance in program units.
     arc_tolerance: Option<FileDecimal>,
     // nctab's profiles, the form of 0.3.
     id: Option<String>,
@@ -256,8 +263,8 @@ struct Parts {
     axes: Vec<char>,
     words: [char; 5],
     absolute_arc_centres: bool,
-    arc_tolerance: Decimal,
-    radius_tolerance: Decimal,
+    arc_tolerance: Tolerance,
+    radius_tolerance: Tolerance,
     default_units: Units,
     default_plane: Plane,
     complete: [bool; 2],
@@ -332,19 +339,20 @@ impl Parts {
                 .map_err(|error| format!("codes.{address}: {error}"))?;
         }
         let [g, m] = self.complete;
-        dialect
+        dialect = dialect
             .with_complete_table('G', g)
             .and_then(|d| d.with_complete_table('M', m))
-            .map_err(at("complete_codes"))?
-            .with_arc_tolerance(self.arc_tolerance)
-            .map_err(at("arc_tolerance"))?
-            .with_radius_tolerance(self.radius_tolerance)
-            .map_err(at("radius_tolerance"))
-            .map(|dialect| {
-                dialect
-                    .with_default_units(self.default_units)
-                    .with_default_plane(self.default_plane)
-            })
+            .map_err(at("complete_codes"))?;
+        for (units, suffix) in UNIT_KEYS {
+            dialect = dialect
+                .with_arc_tolerance(units, self.arc_tolerance.of(units))
+                .map_err(|error| format!("arc_tolerance_{suffix}: {error}"))?
+                .with_radius_tolerance(units, self.radius_tolerance.of(units))
+                .map_err(|error| format!("radius_tolerance_{suffix}: {error}"))?;
+        }
+        Ok(dialect
+            .with_default_units(self.default_units)
+            .with_default_plane(self.default_plane))
     }
 }
 
@@ -555,14 +563,20 @@ impl TryFrom<AnyFile> for Dialect {
 impl AnyFile {
     /// The keys of format 2 that the form of 0.3 does not have, and whether
     /// the file gives them.
-    fn format_2_keys(&self) -> [(&'static str, bool); 14] {
+    fn format_2_keys(&self) -> [(&'static str, bool); 17] {
         [
             ("name", self.name.is_some()),
             ("base", self.base.is_some()),
             ("base_revision", self.base_revision.is_some()),
             ("block_skip", self.block_skip.is_some()),
             ("arc_centres", self.arc_centres.is_some()),
-            ("radius_tolerance", self.radius_tolerance.is_some()),
+            ("arc_tolerance_mm", self.arc_tolerance_mm.is_some()),
+            ("arc_tolerance_inch", self.arc_tolerance_inch.is_some()),
+            ("radius_tolerance_mm", self.radius_tolerance_mm.is_some()),
+            (
+                "radius_tolerance_inch",
+                self.radius_tolerance_inch.is_some(),
+            ),
             ("default_units", self.default_units.is_some()),
             ("default_plane", self.default_plane.is_some()),
             ("complete_codes", self.complete_codes.is_some()),
@@ -656,13 +670,15 @@ impl AnyFile {
             gcodes: self.gcodes.unwrap_or_default(),
             mcodes: self.mcodes.unwrap_or_default(),
         };
-        let tolerance = match self.arc_tolerance {
-            Some(tolerance) => tolerance.value("arc_tolerance")?,
-            None => Dialect::ARC_TOLERANCE,
+        let dialect = profile.dialect()?;
+        // One value in program units, as 0.3 had: both unit systems'.
+        let Some(tolerance) = self.arc_tolerance else {
+            return Ok(dialect);
         };
-        profile
-            .dialect()?
-            .with_arc_tolerance(tolerance)
+        let tolerance = tolerance.value("arc_tolerance")?;
+        dialect
+            .with_arc_tolerance(Units::Millimetre, tolerance)
+            .and_then(|d| d.with_arc_tolerance(Units::Inch, tolerance))
             .map_err(|error| format!("arc_tolerance: {error}"))
     }
 
@@ -673,6 +689,14 @@ impl AnyFile {
                 "`{key}` is a key of nctab's profiles, not of format 2: a file of that form has \
                  no `format` key, or is read with dialect::nctab"
             ));
+        }
+        if self.arc_tolerance.is_some() {
+            return Err(
+                "`arc_tolerance` is the key of nclex 0.3: format 2 gives the arc \
+                        tolerance for each unit system, with `arc_tolerance_mm` and \
+                        `arc_tolerance_inch`"
+                    .to_owned(),
+            );
         }
         let Some(name) = self.name.take() else {
             return Err("missing key `name`".to_owned());
@@ -729,8 +753,13 @@ impl AnyFile {
             ("block_number", self.block_number.is_some()),
             ("axes", self.axes.is_some()),
             ("arc_centres", self.arc_centres.is_some()),
-            ("arc_tolerance", self.arc_tolerance.is_some()),
-            ("radius_tolerance", self.radius_tolerance.is_some()),
+            ("arc_tolerance_mm", self.arc_tolerance_mm.is_some()),
+            ("arc_tolerance_inch", self.arc_tolerance_inch.is_some()),
+            ("radius_tolerance_mm", self.radius_tolerance_mm.is_some()),
+            (
+                "radius_tolerance_inch",
+                self.radius_tolerance_inch.is_some(),
+            ),
             ("default_units", self.default_units.is_some()),
             ("default_plane", self.default_plane.is_some()),
             ("complete_codes", self.complete_codes.is_some()),
@@ -744,6 +773,39 @@ impl AnyFile {
             )),
             None => Ok(()),
         }
+    }
+
+    /// Replaces each tolerance the file gives, one unit system at a time
+    /// (D-3.2, D-3.4).
+    fn set_tolerances(&mut self, parts: &mut Parts) -> Result<(), String> {
+        let tolerances = [
+            (
+                "arc_tolerance_mm",
+                self.arc_tolerance_mm.take(),
+                &mut parts.arc_tolerance.mm,
+            ),
+            (
+                "arc_tolerance_inch",
+                self.arc_tolerance_inch.take(),
+                &mut parts.arc_tolerance.inch,
+            ),
+            (
+                "radius_tolerance_mm",
+                self.radius_tolerance_mm.take(),
+                &mut parts.radius_tolerance.mm,
+            ),
+            (
+                "radius_tolerance_inch",
+                self.radius_tolerance_inch.take(),
+                &mut parts.radius_tolerance.inch,
+            ),
+        ];
+        for (key, given, slot) in tolerances {
+            if let Some(tolerance) = given {
+                *slot = tolerance.string(key)?;
+            }
+        }
+        Ok(())
     }
 
     /// Replaces each field the file gives, whole (D-3.2).
@@ -791,12 +853,7 @@ impl AnyFile {
                 }
             };
         }
-        if let Some(tolerance) = self.arc_tolerance.take() {
-            parts.arc_tolerance = tolerance.string("arc_tolerance")?;
-        }
-        if let Some(tolerance) = self.radius_tolerance.take() {
-            parts.radius_tolerance = tolerance.string("radius_tolerance")?;
-        }
+        self.set_tolerances(parts)?;
         if let Some(units) = self.default_units.take() {
             parts.default_units = units_value(&units)?;
         }
@@ -914,8 +971,10 @@ pub(super) struct WrittenFile {
     block_number: String,
     axes: Vec<String>,
     arc_centres: &'static str,
-    arc_tolerance: String,
-    radius_tolerance: String,
+    arc_tolerance_mm: String,
+    arc_tolerance_inch: String,
+    radius_tolerance_mm: String,
+    radius_tolerance_inch: String,
     default_units: &'static str,
     default_plane: &'static str,
     complete_codes: Vec<&'static str>,
@@ -994,8 +1053,10 @@ impl From<Dialect> for WrittenFile {
             } else {
                 "incremental"
             },
-            arc_tolerance: dialect.arc_tolerance.to_string(),
-            radius_tolerance: dialect.radius_tolerance.to_string(),
+            arc_tolerance_mm: dialect.arc_tolerance.mm.to_string(),
+            arc_tolerance_inch: dialect.arc_tolerance.inch.to_string(),
+            radius_tolerance_mm: dialect.radius_tolerance.mm.to_string(),
+            radius_tolerance_inch: dialect.radius_tolerance.inch.to_string(),
             default_units: match dialect.default_units {
                 Units::Millimetre => "mm",
                 Units::Inch => "inch",

@@ -512,7 +512,8 @@ fn arc(
     let words = CentreWords::of(line);
     let centre = match words.radius {
         Some(Value::Number(radius)) => {
-            centre_from_radius(start, end, radius, clockwise, dialect.arc_tolerance())?
+            let tolerance = dialect.arc_tolerance(state.units());
+            centre_from_radius(start, end, radius, clockwise, tolerance)?
         }
         Some(Value::OutOfRange(_)) => return Err(Reason::Range),
         Some(Value::Expression(_)) | None => {

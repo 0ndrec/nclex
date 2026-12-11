@@ -531,7 +531,6 @@ fn a_dialect_built_from_its_parts_equals_the_original() {
                 .with_complete_table(address, dialect.has_complete_table(address))
                 .unwrap();
         }
-        let mut rebuilt = rebuilt;
         for units in [Units::Millimetre, Units::Inch] {
             rebuilt = rebuilt
                 .with_arc_tolerance(units, dialect.arc_tolerance(units))
