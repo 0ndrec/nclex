@@ -262,6 +262,12 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   non-goals; Python bindings move to the possibilities after 1.0. Goal G4 adds
   that no G or M code is read by its number, so that a control of one's own
   needs only data.
+- [Dialects: a guide](docs/dialects.md): making a dialect from a file based on
+  a built-in one, from a complete file or in code; every key and effect;
+  checking it on a program; converting files of 0.3 and reading nctab's
+  profiles. Its Rust examples run as doctests, and a test loads its dialect
+  files. The README's dialect file is now in format 2, and its list of
+  documents names the dialect and lint specifications.
 
 ## [0.3.1] - 2026-12-07
 
