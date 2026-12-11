@@ -1,5 +1,5 @@
 format = 2
-revision = 1
+revision = 2
 name = "fanuc-turn"
 comment = [";", "()"]
 program_delimiters = ["%"]
@@ -9,7 +9,6 @@ axes = ["X", "Y", "Z", "B", "C", "U", "W"]
 arc_centres = "incremental"
 arc_tolerance = "0.002"
 radius_tolerance = "0.001"
-tool_change = "t-word"
 complete_codes = ["G", "M"]
 
 [words]
@@ -77,7 +76,7 @@ speed = "S"
 [codes.M]
 "0" = { source = "nctab" }
 "1" = { source = "nctab" }
-"2" = { effects = ["spindle-stop"], source = "nctab" }
+"2" = { effects = ["spindle-stop", "program-end"], source = "nctab" }
 "3" = { effects = ["spindle-cw"], source = "nctab" }
 "4" = { effects = ["spindle-ccw"], source = "nctab" }
 "5" = { effects = ["spindle-stop"], source = "nctab" }
@@ -89,6 +88,6 @@ speed = "S"
 "12" = { source = "nctab" }
 "13" = { source = "nctab" }
 "19" = { effects = ["spindle-stop"], source = "nctab" }
-"30" = { effects = ["spindle-stop"], source = "nctab" }
+"30" = { effects = ["spindle-stop", "program-end"], source = "nctab" }
 "98" = { source = "nctab" }
 "99" = { source = "nctab" }

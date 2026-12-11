@@ -43,14 +43,14 @@ use alloc::string::{String, ToString as _};
 use alloc::vec::Vec;
 use core::fmt::{self, Write as _};
 
-use crate::dialect::{Dialect, Effects, GROUP_NAMES, GROUPS, ToolChange, WordRole, group};
+use crate::dialect::{Dialect, Effects, GROUP_NAMES, GROUPS, WordRole, group};
 use crate::lex::Token;
 use crate::lex::{DiagnosticCode, LineKind, TokenKind, Value};
-use crate::modal::{Distance, Effect, Motion, Spindle};
+use crate::modal::{Compensation, Distance, Effect, LengthCompensation, Motion, Spindle};
 use crate::number::Decimal;
 use crate::path::{CentreWords, centre_from_words, radius_mismatch, radius_reaches};
 use crate::program::{Line, Program, SeeTokens};
-use crate::state::{State, states};
+use crate::state::{State, States, states};
 
 /// How serious a [`Diagnostic`] is (N-2.1): the severity of the lexer's
 /// diagnostics too, one type for both.
@@ -892,6 +892,7 @@ impl Lint {
             };
             words.line = Some(line);
             words.kind = kind;
+            words.effects = line_effects(&walk, &words);
             for (rule, category, found) in &mut rules {
                 if !rule.done() {
                     let mut cx = Context {
@@ -1369,6 +1370,8 @@ pub(crate) struct LineWords<'p> {
     len: usize,
     centre: CentreWords<'p>,
     issues: bool,
+    /// The effects of the line's codes (§ 3), set by [`Lint::run`].
+    effects: EffectSet,
 }
 
 impl LineWords<'_> {
@@ -1384,6 +1387,7 @@ impl LineWords<'_> {
             len: 0,
             centre: CentreWords::default(),
             issues: false,
+            effects: EffectSet::EMPTY,
         }
     }
 
@@ -1395,6 +1399,7 @@ impl LineWords<'_> {
         self.len = 0;
         self.centre = CentreWords::default();
         self.issues = false;
+        self.effects = EffectSet::EMPTY;
     }
 }
 
@@ -1435,8 +1440,6 @@ impl<'p> SeeTokens<'p> for LineWords<'p> {
     }
 }
 
-impl LineWords<'_> {}
-
 impl LineWords<'_> {
     /// Whether the line has a word with `address`, whatever its value.
     fn has(&self, address: char) -> bool {
@@ -1459,15 +1462,9 @@ impl LineWords<'_> {
             .any(|(address, count)| count > 1 && counted(char::from(address)))
     }
 
-    /// Whether the line has the code `code` (N-3): a word with `address`
-    /// whose value is a number equal to `code`.
-    fn has_code(&self, address: char, code: i64) -> bool {
-        match self.codes() {
-            Some(codes) => codes
-                .iter()
-                .any(|&(a, _, whole)| char::from(a) == address && whole == Some(code)),
-            None => self.line.is_some_and(|line| has_code(line, address, code)),
-        }
+    /// Whether the line has `effect` (§ 3): one of its codes has it.
+    const fn has_effect(&self, effect: Effect) -> bool {
+        self.effects.contains(effect)
     }
 
     /// The `G` and `M` codes with a number, when there are few enough to keep.
@@ -1476,29 +1473,140 @@ impl LineWords<'_> {
     }
 }
 
-/// Whether the line has the code `code`: a word with `address` whose value is
-/// a number equal to `code` (`G41`, `G041`, `G41.0`).
-fn has_code(line: Line<'_>, address: char, code: i64) -> bool {
-    let Ok(address) = u8::try_from(address) else {
-        return false;
+/// The effects of the codes of a line (§ 3), each effect one bit; the cycles
+/// of all codes are one effect.
+#[derive(Clone, Copy)]
+struct EffectSet(u32);
+
+impl EffectSet {
+    const EMPTY: Self = Self(0);
+
+    /// The bit of an effect.
+    const fn bit(effect: Effect) -> u32 {
+        let index = match effect {
+            Effect::Motion(Motion::Rapid) => 0,
+            Effect::Motion(Motion::Linear) => 1,
+            Effect::Motion(Motion::ArcClockwise) => 2,
+            Effect::Motion(Motion::ArcCounterClockwise) => 3,
+            Effect::Motion(Motion::Cycle(_)) => 4,
+            Effect::CancelCycle => 5,
+            Effect::Plane(_) => 6,
+            Effect::Distance(Distance::Absolute) => 7,
+            Effect::Distance(Distance::Incremental) => 8,
+            Effect::Compensation(Compensation::Off) => 9,
+            Effect::Compensation(Compensation::Left) => 10,
+            Effect::Compensation(Compensation::Right) => 11,
+            Effect::LengthCompensation(LengthCompensation::Off) => 12,
+            Effect::LengthCompensation(LengthCompensation::Positive) => 13,
+            Effect::LengthCompensation(LengthCompensation::Negative) => 14,
+            Effect::Units(_) => 15,
+            Effect::FeedMode(_) => 16,
+            Effect::ReferenceReturn => 17,
+            Effect::Spindle(Spindle::Clockwise) => 18,
+            Effect::Spindle(Spindle::CounterClockwise) => 19,
+            Effect::Spindle(Spindle::Stopped) => 20,
+            Effect::Coolant(_) => 21,
+            Effect::ToolChange => 22,
+            Effect::ProgramEnd => 23,
+        };
+        1 << index
+    }
+
+    const fn insert(&mut self, effect: Effect) {
+        self.0 |= Self::bit(effect);
+    }
+
+    const fn contains(self, effect: Effect) -> bool {
+        self.0 & Self::bit(effect) != 0
+    }
+}
+
+/// The effects of the codes of the line `words` saw, from the walk's table.
+fn line_effects(walk: &States<'_>, words: &LineWords<'_>) -> EffectSet {
+    let mut set = EffectSet::EMPTY;
+    let mut add = |address: u8, whole: Option<i64>| {
+        if let Some(code) = whole.and_then(|whole| u16::try_from(whole).ok()) {
+            for effect in walk.effects(address, code) {
+                set.insert(effect);
+            }
+        }
     };
-    let mut tokens = line.tokens();
-    while let Some(token) = tokens.next_word(address) {
-        if let TokenKind::Word {
-            value: Value::Number(value),
-            ..
-        } = token.kind()
-        {
-            if value.to_i64() == Some(code) {
-                return true;
+    if let Some(codes) = words.codes() {
+        for &(address, _, whole) in codes {
+            add(address, whole);
+        }
+    } else if let Some(line) = words.line {
+        let mut tokens = line.tokens();
+        while let Some((address, value)) = tokens.next_word_value() {
+            if let ('G' | 'M', Value::Number(number)) = (address, value) {
+                add(if address == 'G' { b'G' } else { b'M' }, number.to_i64());
             }
         }
     }
-    false
+    set
 }
 
-/// A line that has the code `G41` or `G42` with no radius-offset word, while
-/// its state has no radius offset (N-4.1): a warning `comp-without-offset`.
+/// A code in a message (N-1.5): its address and its value with at least two
+/// integer digits.
+#[derive(Debug, Clone, Copy)]
+struct CodeName(char, u16);
+
+impl fmt::Display for CodeName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}{:02}", self.0, self.1)
+    }
+}
+
+/// The codes of `effect` in `dialect` (N-1.5): `G` before `M`, each in
+/// increasing value. Only an integer code has effects.
+fn codes_of(dialect: &Dialect, effect: Effect) -> impl Iterator<Item = CodeName> + '_ {
+    dialect.codes().filter_map(move |(address, code, entry)| {
+        let code = u16::try_from(code.to_i64()?).ok()?;
+        entry
+            .effects()
+            .contains(effect)
+            .then_some(CodeName(address, code))
+    })
+}
+
+/// The first code of `effect` in `dialect` (N-1.5).
+fn first_code(dialect: &Dialect, effect: Effect) -> Option<CodeName> {
+    codes_of(dialect, effect).next()
+}
+
+/// The first codes of two effects, those the dialect has, joined by `/`
+/// (`M03/M04`).
+struct EitherCode(Option<CodeName>, Option<CodeName>);
+
+impl EitherCode {
+    fn of(dialect: &Dialect, first: Effect, second: Effect) -> Self {
+        Self(first_code(dialect, first), first_code(dialect, second))
+    }
+}
+
+impl fmt::Display for EitherCode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match (self.0, self.1) {
+            (Some(first), Some(second)) => write!(f, "{first}/{second}"),
+            (Some(code), None) | (None, Some(code)) => write!(f, "{code}"),
+            (None, None) => Ok(()),
+        }
+    }
+}
+
+/// The codes that start the spindle (N-4.3, N-4.4); none when no code does.
+fn spindle_starts(dialect: &Dialect) -> Option<EitherCode> {
+    let starts = EitherCode::of(
+        dialect,
+        Effect::Spindle(Spindle::Clockwise),
+        Effect::Spindle(Spindle::CounterClockwise),
+    );
+    (starts.0.is_some() || starts.1.is_some()).then_some(starts)
+}
+
+/// A line that has the effect `comp-left` or `comp-right` (in the built-in
+/// dialects `G41`, `G42`) with no radius-offset word, while its state has no
+/// radius offset (N-4.1): a warning `comp-without-offset`.
 ///
 /// ```
 /// use nclex::dialect::Dialect;
@@ -1526,7 +1634,10 @@ impl Rule for CompWithoutOffset {
     }
 
     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, state: &State) {
-        if !cx.words().has_code('G', 41) && !cx.words().has_code('G', 42) {
+        let words = cx.words();
+        if !words.has_effect(Effect::Compensation(Compensation::Left))
+            && !words.has_effect(Effect::Compensation(Compensation::Right))
+        {
             return;
         }
         let offset = cx.dialect().address(WordRole::RadiusOffset);
@@ -1541,8 +1652,10 @@ impl Rule for CompWithoutOffset {
     }
 }
 
-/// A line that has the code `G43` or `G44` with no length-offset word
-/// (N-4.2): a warning `length-comp-without-offset`.
+/// A line that has the effect `length-comp-positive` or
+/// `length-comp-negative` (in the built-in dialects `G43`, `G44`) with no
+/// length-offset word (N-4.2): a warning `length-comp-without-offset`, which
+/// names the dialect's codes.
 ///
 /// ```
 /// use nclex::dialect::Dialect;
@@ -1569,16 +1682,22 @@ impl Rule for LengthCompWithoutOffset {
     }
 
     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {
-        if !cx.words().has_code('G', 43) && !cx.words().has_code('G', 44) {
+        let positive = Effect::LengthCompensation(LengthCompensation::Positive);
+        let negative = Effect::LengthCompensation(LengthCompensation::Negative);
+        let words = cx.words();
+        if !words.has_effect(positive) && !words.has_effect(negative) {
             return;
         }
-        let offset = cx.dialect().address(WordRole::LengthOffset);
-        if !cx.words().has(offset) {
+        let dialect = cx.dialect();
+        let offset = dialect.address(WordRole::LengthOffset);
+        if !words.has(offset) {
+            // The line has one of the effects, so the dialect has a code of it.
+            let codes = EitherCode::of(dialect, positive, negative);
             cx.report(
                 Some(line.index()),
                 Severity::Warning,
                 "length-comp-without-offset",
-                format_args!("G43/G44 without an {offset} word"),
+                format_args!("{codes} without an {offset} word"),
             );
         }
     }
@@ -1620,12 +1739,15 @@ impl Rule for CuttingWithoutSpindle {
         }
         self.decided = true;
         if state.spindle() == Spindle::Stopped {
-            cx.report(
-                Some(line.index()),
-                Severity::Warning,
-                "cutting-without-spindle",
-                "feed move before M03/M04 starts the spindle",
-            );
+            // Only when a code starts the spindle (N-1.5).
+            if let Some(starts) = spindle_starts(cx.dialect()) {
+                cx.report(
+                    Some(line.index()),
+                    Severity::Warning,
+                    "cutting-without-spindle",
+                    format_args!("feed move before {starts} starts the spindle"),
+                );
+            }
         }
     }
 
@@ -1635,7 +1757,9 @@ impl Rule for CuttingWithoutSpindle {
 }
 
 /// A line with a speed word whose spindle is stopped and that has neither
-/// the code `M3` nor `M4` (N-4.4): an info `speed-without-spindle`.
+/// the effect `spindle-cw` nor `spindle-ccw` (in the built-in dialects `M3`,
+/// `M4`) (N-4.4): an info `speed-without-spindle`. Only when a code of the
+/// dialect starts the spindle.
 ///
 /// ```
 /// use nclex::dialect::Dialect;
@@ -1650,7 +1774,10 @@ impl Rule for CuttingWithoutSpindle {
 /// ```
 #[derive(Debug, Clone, Default)]
 #[non_exhaustive]
-pub struct SpeedWithoutSpindle {}
+pub struct SpeedWithoutSpindle {
+    /// No code of the dialect starts the spindle (N-1.5).
+    off: bool,
+}
 
 impl Rule for SpeedWithoutSpindle {
     fn codes(&self) -> &'static [&'static str] {
@@ -1662,25 +1789,35 @@ impl Rule for SpeedWithoutSpindle {
     }
 
     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, state: &State) {
-        let speed = cx.dialect().address(WordRole::Speed);
-        if cx.words().has(speed)
+        let dialect = cx.dialect();
+        let speed = dialect.address(WordRole::Speed);
+        let words = cx.words();
+        if words.has(speed)
             && state.spindle() == Spindle::Stopped
-            && !cx.words().has_code('M', 3)
-            && !cx.words().has_code('M', 4)
+            && !words.has_effect(Effect::Spindle(Spindle::Clockwise))
+            && !words.has_effect(Effect::Spindle(Spindle::CounterClockwise))
         {
+            let Some(starts) = spindle_starts(dialect) else {
+                self.off = true;
+                return;
+            };
             cx.report(
                 Some(line.index()),
                 Severity::Info,
                 "speed-without-spindle",
-                format_args!("{speed} word without M03/M04 on the block"),
+                format_args!("{speed} word without {starts} on the block"),
             );
         }
+    }
+
+    fn done(&self) -> bool {
+        self.off
     }
 }
 
 /// A program whose last line's state is incremental (N-4.5): a warning
-/// `incremental-not-restored` on the last line, naming the dialect's lowest
-/// codes for incremental and absolute.
+/// `incremental-not-restored` on the last line, naming the dialect's first
+/// codes for incremental and absolute (N-1.5).
 ///
 /// ```
 /// use nclex::dialect::Dialect;
@@ -1698,20 +1835,6 @@ impl Rule for SpeedWithoutSpindle {
 #[non_exhaustive]
 pub struct IncrementalNotRestored {}
 
-/// The lowest G code of the dialect with the distance effect `mode` (any
-/// address if no G code has it), written with at least two integer digits.
-fn lowest_distance_code(dialect: &Dialect, mode: Distance) -> Option<String> {
-    // The codes come by address, then value: the G codes before the M codes.
-    let effect = Effect::Distance(mode);
-    let (address, code, _) = dialect
-        .codes()
-        .find(|(_, _, entry)| entry.effects().contains(effect))?;
-    Some(code.to_i64().map_or_else(
-        || alloc::format!("{address}{code}"),
-        |code| alloc::format!("{address}{code:02}"),
-    ))
-}
-
 impl Rule for IncrementalNotRestored {
     fn codes(&self) -> &'static [&'static str] {
         &["incremental-not-restored"]
@@ -1728,12 +1851,13 @@ impl Rule for IncrementalNotRestored {
             return;
         }
         let dialect = cx.dialect();
-        let Some(incremental) = lowest_distance_code(dialect, Distance::Incremental) else {
+        let lowest = |mode| first_code(dialect, Effect::Distance(mode));
+        let Some(incremental) = lowest(Distance::Incremental) else {
             return;
         };
         let at = Some(last.index());
         let code = "incremental-not-restored";
-        match lowest_distance_code(dialect, Distance::Absolute) {
+        match lowest(Distance::Absolute) {
             Some(absolute) => cx.report(
                 at,
                 Severity::Warning,
@@ -1809,9 +1933,10 @@ impl Rule for FeedMissing {
     }
 }
 
-/// A tool word not followed by the code `M6` before the next motion line
-/// (N-4.7): an info `tool-not-changed` on the line of the tool word. Only
-/// for a dialect that changes tools by `M6`.
+/// A tool word not followed by a code with the effect `tool-change` (in the
+/// built-in dialects `M6`) before the next motion line (N-4.7): an info
+/// `tool-not-changed` on the line of the tool word. Only when a code of the
+/// dialect changes tools.
 ///
 /// ```
 /// use nclex::dialect::Dialect;
@@ -1830,6 +1955,7 @@ impl Rule for FeedMissing {
 #[non_exhaustive]
 pub struct ToolNotChanged {
     pending: Option<usize>,
+    /// No code of the dialect changes tools (N-1.5).
     off: bool,
 }
 
@@ -1844,21 +1970,25 @@ impl Rule for ToolNotChanged {
 
     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, state: &State) {
         let dialect = cx.dialect();
-        if dialect.tool_change() != ToolChange::M6 {
-            self.off = true;
-            return;
-        }
-        if cx.words().has_code('M', 6) {
+        let tool = dialect.address(WordRole::Tool);
+        let words = cx.words();
+        if words.has_effect(Effect::ToolChange) {
             self.pending = None;
-        } else if cx.words().has(dialect.address(WordRole::Tool)) {
+        } else if words.has(tool) {
             self.pending = Some(line.index());
         } else if state.moves() {
             if let Some(pending) = self.pending.take() {
+                // Without a code that changes tools, no tool word could be
+                // followed by one.
+                let Some(change) = first_code(dialect, Effect::ToolChange) else {
+                    self.off = true;
+                    return;
+                };
                 cx.report(
                     Some(pending),
                     Severity::Info,
                     "tool-not-changed",
-                    "T word without M06 before the next motion",
+                    format_args!("{tool} word without {change} before the next motion"),
                 );
             }
         }
@@ -1869,8 +1999,10 @@ impl Rule for ToolNotChanged {
     }
 }
 
-/// A program in which no line has the code `M2` or `M30`, skipped blocks
-/// included (N-4.8): a whole-program warning `missing-program-end`.
+/// A program in which no line has the effect `program-end` (in the built-in
+/// dialects `M2`, `M30`), skipped blocks included (N-4.8): a whole-program
+/// warning `missing-program-end`, which names the dialect's codes. Only when
+/// a code of the dialect ends the program.
 ///
 /// ```
 /// use nclex::dialect::Dialect;
@@ -1900,18 +2032,35 @@ impl Rule for MissingProgramEnd {
     }
 
     fn line(&mut self, cx: &mut Context<'_>, _: Line<'_>, _: &State) {
-        self.found |= cx.words().has_code('M', 2) || cx.words().has_code('M', 30);
+        self.found |= cx.words().has_effect(Effect::ProgramEnd);
     }
 
     fn end(&mut self, cx: &mut Context<'_>, _: Line<'_>, _: &State) {
-        if !self.found {
-            cx.report(
-                None,
-                Severity::Warning,
-                "missing-program-end",
-                "no M02 or M30 in the program",
-            );
+        if self.found {
+            return;
         }
+        let ends: Vec<CodeName> = codes_of(cx.dialect(), Effect::ProgramEnd).collect();
+        if ends.is_empty() {
+            return;
+        }
+        // The last two joined by ` or `, any before them by `, ` (N-4.8).
+        let mut list = String::new();
+        for (i, code) in ends.iter().enumerate() {
+            let before = if i == 0 {
+                ""
+            } else if i + 1 == ends.len() {
+                " or "
+            } else {
+                ", "
+            };
+            let _ = write!(list, "{before}{code}");
+        }
+        cx.report(
+            None,
+            Severity::Warning,
+            "missing-program-end",
+            format_args!("no {list} in the program"),
+        );
     }
 
     fn done(&self) -> bool {
@@ -2125,12 +2274,22 @@ impl Rule for CycleWithoutCancel {
 
     fn end(&mut self, cx: &mut Context<'_>, last: Line<'_>, state: &State) {
         if let Some(Motion::Cycle(code)) = state.motion() {
-            cx.report(
-                Some(last.index()),
-                Severity::Warning,
-                "cycle-without-cancel",
-                format_args!("canned cycle G{code} is never cancelled by G80"),
-            );
+            let cycle = CodeName('G', code);
+            let at = Some(last.index());
+            match first_code(cx.dialect(), Effect::CancelCycle) {
+                Some(cancel) => cx.report(
+                    at,
+                    Severity::Warning,
+                    "cycle-without-cancel",
+                    format_args!("canned cycle {cycle} is never cancelled by {cancel}"),
+                ),
+                None => cx.report(
+                    at,
+                    Severity::Warning,
+                    "cycle-without-cancel",
+                    format_args!("canned cycle {cycle} is never cancelled (no code cancels it)"),
+                ),
+            }
         }
     }
 

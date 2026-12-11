@@ -32,7 +32,9 @@ use alloc::vec::Vec;
 
 use crate::dialect::{Dialect, Effects, WordRole};
 use crate::lex::{LineKind, Value};
-use crate::modal::{Compensation, Distance, Effect, FeedMode, Motion, Plane, Spindle, Units};
+use crate::modal::{
+    Compensation, Distance, Effect, FeedMode, LengthCompensation, Motion, Plane, Spindle, Units,
+};
 use crate::number::Decimal;
 use crate::program::{Change, Line, LineTokens, Lines, Program, SeeTokens};
 
@@ -61,6 +63,7 @@ pub struct State {
     plane: Plane,
     distance: Distance,
     compensation: Compensation,
+    length_compensation: LengthCompensation,
     units: Option<Units>,
     feed_mode: FeedMode,
     tool: Option<i64>,
@@ -101,6 +104,7 @@ impl State {
             plane,
             distance: Distance::Absolute,
             compensation: Compensation::Off,
+            length_compensation: LengthCompensation::Off,
             units: None,
             feed_mode: FeedMode::PerMinute,
             tool: None,
@@ -184,6 +188,28 @@ impl State {
     #[must_use]
     pub const fn compensation(&self) -> Compensation {
         self.compensation
+    }
+
+    /// Tool length compensation.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::modal::LengthCompensation;
+    /// use nclex::program::Program;
+    /// use nclex::state::states;
+    ///
+    /// let program = Program::new("G43 H1 Z50\nG0 X1\nG49\n", Dialect::fanuc_mill())?;
+    /// let modes: Vec<_> = states(&program).map(|(_, s)| s.length_compensation()).collect();
+    /// assert_eq!(modes, [
+    ///     LengthCompensation::Positive,
+    ///     LengthCompensation::Positive,
+    ///     LengthCompensation::Off,
+    /// ]);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
+    #[must_use]
+    pub const fn length_compensation(&self) -> LengthCompensation {
+        self.length_compensation
     }
 
     /// The units, once the program has set them.
@@ -467,11 +493,14 @@ impl State {
             Effect::Plane(plane) => self.plane = plane,
             Effect::Distance(distance) => self.distance = distance,
             Effect::Compensation(compensation) => self.compensation = compensation,
+            Effect::LengthCompensation(mode) => self.length_compensation = mode,
             Effect::Units(units) => self.units = Some(units),
             Effect::FeedMode(mode) => self.feed_mode = mode,
-            Effect::ReferenceReturn => {}
             Effect::Spindle(spindle) => self.spindle = spindle,
             Effect::Coolant(on) => self.coolant = on,
+            // The reference return moves the axes (M-2.6); lint reads the
+            // others (D-1.4). None changes a mode.
+            Effect::ReferenceReturn | Effect::ToolChange | Effect::ProgramEnd => {}
         }
     }
 
@@ -513,6 +542,7 @@ impl PartialEq for State {
             && self.plane == other.plane
             && self.distance == other.distance
             && self.compensation == other.compensation
+            && self.length_compensation == other.length_compensation
             && self.units == other.units
             && self.feed_mode == other.feed_mode
             && self.tool == other.tool
@@ -553,6 +583,7 @@ impl fmt::Debug for State {
             .field("plane", &self.plane)
             .field("distance", &self.distance)
             .field("compensation", &self.compensation)
+            .field("length_compensation", &self.length_compensation)
             .field("units", &self.units)
             .field("feed_mode", &self.feed_mode)
             .field("tool", &self.tool)
@@ -817,6 +848,14 @@ impl<'p> States<'p> {
         let line = self.lines.next()?;
         let kind = self.state.apply_seeing(line, &self.words, see);
         Some((line, kind))
+    }
+
+    /// The effects of the code `address``code` in the walk's dialect,
+    /// `address` being `G` or `M`, from the walk's table.
+    #[cfg(feature = "lint")]
+    #[inline]
+    pub(crate) fn effects(&self, address: u8, code: u16) -> Effects {
+        self.words.effects(address, code)
     }
 
     /// The state of the line [`advance`](Self::advance) last returned; before

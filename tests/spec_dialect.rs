@@ -330,7 +330,7 @@ fn tools_change_by_the_codes_that_have_the_effect_tool_change() {
     let turret = Dialect::fanuc_mill()
         .with_code('M', dec("6"), Code::new())
         .unwrap();
-    assert!(codes_of(&turret, Effect::ToolChange).is_empty());
+    assert_eq!(codes_of(&turret, Effect::ToolChange), Vec::<String>::new());
     // A tool change by `M106`, and none by `M6`.
     let changer = Code::new().with_effect(Effect::ToolChange).unwrap();
     let shop = turret.with_code('M', dec("106"), changer).unwrap();
@@ -380,8 +380,10 @@ fn length_compensation_where_the_dialect_knows_its_codes() {
         compensation(&Dialect::generic_iso()),
         [three[0].clone(), three[2].clone()]
     );
-    assert!(compensation(&Dialect::fanuc_turn()).is_empty());
-    assert!(compensation(&Dialect::siemens_iso()).is_empty());
+    for name in ["fanuc-turn", "siemens-iso"] {
+        let dialect = Dialect::built_in(name).unwrap();
+        assert_eq!(compensation(&dialect), [], "{name}");
+    }
 }
 
 #[test]

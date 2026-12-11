@@ -7,7 +7,7 @@ use super::{DialectError, DialectErrorKind};
 use crate::modal::Effect;
 
 /// The number of effect groups (D-1.4).
-pub(crate) const GROUPS: usize = 9;
+pub(crate) const GROUPS: usize = 12;
 
 /// The names of the effect groups, in the order of D-1.4.
 #[cfg(feature = "lint")]
@@ -16,27 +16,33 @@ pub(crate) const GROUP_NAMES: [&str; GROUPS] = [
     "plane",
     "distance",
     "compensation",
+    "length compensation",
     "units",
     "feed mode",
     "reference return",
     "spindle",
     "coolant",
+    "tool change",
+    "program end",
 ];
 
 /// The group of an effect, as an index in the order of D-1.4: motion, plane,
-/// distance, compensation, units, feed mode, reference return, spindle,
-/// coolant.
+/// distance, compensation, length compensation, units, feed mode, reference
+/// return, spindle, coolant, tool change, program end.
 pub(crate) const fn group(effect: Effect) -> usize {
     match effect {
         Effect::Motion(_) | Effect::CancelCycle => 0,
         Effect::Plane(_) => 1,
         Effect::Distance(_) => 2,
         Effect::Compensation(_) => 3,
-        Effect::Units(_) => 4,
-        Effect::FeedMode(_) => 5,
-        Effect::ReferenceReturn => 6,
-        Effect::Spindle(_) => 7,
-        Effect::Coolant(_) => 8,
+        Effect::LengthCompensation(_) => 4,
+        Effect::Units(_) => 5,
+        Effect::FeedMode(_) => 6,
+        Effect::ReferenceReturn => 7,
+        Effect::Spindle(_) => 8,
+        Effect::Coolant(_) => 9,
+        Effect::ToolChange => 10,
+        Effect::ProgramEnd => 11,
     }
 }
 
@@ -51,7 +57,7 @@ pub(crate) const fn group(effect: Effect) -> usize {
 /// let effects = Dialect::fanuc_mill().effects('M', 5);
 /// assert_eq!(effects.len(), 1);
 /// assert!(effects.contains(Effect::Spindle(Spindle::Stopped)));
-/// assert!(Dialect::fanuc_mill().effects('M', 6).is_empty());
+/// assert!(Dialect::fanuc_mill().effects('M', 1).is_empty());
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Effects([Option<Effect>; GROUPS]);
@@ -291,22 +297,4 @@ impl Code {
     pub fn description(&self) -> Option<&str> {
         self.description.as_deref()
     }
-}
-
-/// How the control changes tools (D-1.1): which lines of a program are tool
-/// changes for lint (N-1.2).
-///
-/// ```
-/// use nclex::dialect::{Dialect, ToolChange};
-///
-/// assert_eq!(Dialect::fanuc_mill().tool_change(), ToolChange::M6);
-/// assert_eq!(Dialect::fanuc_turn().tool_change(), ToolChange::TWord);
-/// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum ToolChange {
-    /// `M6` changes to the tool a `T` word selected.
-    M6,
-    /// The `T` word alone changes the tool, as on lathes with a turret.
-    TWord,
 }

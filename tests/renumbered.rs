@@ -192,7 +192,7 @@ fn check(source: &str, dialect: &Dialect, ours: &Dialect) -> Vec<&'static str> {
     lint(&program)
         .diagnostics()
         .iter()
-        .map(|d| d.code())
+        .map(nclex::lint::Diagnostic::code)
         .collect()
 }
 

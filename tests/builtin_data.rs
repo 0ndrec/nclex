@@ -435,7 +435,10 @@ fn generated_tables() -> String {
         "//! with `NCLEX_BLESS=1`.",
         "",
         "use super::{Builtin, row};",
-        "use crate::modal::{Compensation, Distance, Effect as E, FeedMode, Motion, Plane, Spindle, Units};",
+        "use crate::modal::{",
+        "    Compensation, Distance, Effect as E, FeedMode, LengthCompensation, Motion, Plane, Spindle,",
+        "    Units,",
+        "};",
         "",
     ]
     .join("\n");

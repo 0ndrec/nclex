@@ -1,7 +1,9 @@
 //! Modal data of dialects (state specification, section 1).
 
 use nclex::dialect::{Code, Dialect, DialectErrorKind, WordRole};
-use nclex::modal::{Compensation, Distance, Effect, FeedMode, Motion, Plane, Spindle, Units};
+use nclex::modal::{
+    Compensation, Distance, Effect, FeedMode, LengthCompensation, Motion, Plane, Spindle, Units,
+};
 
 /// The code `code` as a decimal.
 fn n(code: u16) -> nclex::number::Decimal {
@@ -58,6 +60,9 @@ fn specified_effects() -> Vec<(char, u16, Effect)> {
         (40, E::Compensation(Compensation::Off)),
         (41, E::Compensation(Compensation::Left)),
         (42, E::Compensation(Compensation::Right)),
+        (43, E::LengthCompensation(LengthCompensation::Positive)),
+        (44, E::LengthCompensation(LengthCompensation::Negative)),
+        (49, E::LengthCompensation(LengthCompensation::Off)),
         (53, E::ReferenceReturn),
         (73, E::Motion(Motion::Cycle(73))),
         (74, E::Motion(Motion::Cycle(74))),
@@ -73,14 +78,17 @@ fn specified_effects() -> Vec<(char, u16, Effect)> {
     ]);
     let m = [
         (2, E::Spindle(Spindle::Stopped)),
+        (2, E::ProgramEnd),
         (3, E::Spindle(Spindle::Clockwise)),
         (4, E::Spindle(Spindle::CounterClockwise)),
         (5, E::Spindle(Spindle::Stopped)),
+        (6, E::ToolChange),
         (7, E::Coolant(true)),
         (8, E::Coolant(true)),
         (9, E::Coolant(false)),
         (19, E::Spindle(Spindle::Stopped)),
         (30, E::Spindle(Spindle::Stopped)),
+        (30, E::ProgramEnd),
     ];
     g.into_iter()
         .map(|(code, effect)| ('G', code, effect))
@@ -88,26 +96,50 @@ fn specified_effects() -> Vec<(char, u16, Effect)> {
         .collect()
 }
 
+/// The table of M-1.1 as the built-in dialect `dialect` holds it: length
+/// compensation only for the codes it knows, and no tool change in
+/// `fanuc-turn`.
+fn built_in_effects(dialect: &Dialect) -> Vec<(char, u16, Effect)> {
+    specified_effects()
+        .into_iter()
+        .filter(|&(address, code, effect)| match effect {
+            Effect::LengthCompensation(_) => dialect.code(address, n(code)).is_some(),
+            Effect::ToolChange => dialect.name() != "fanuc-turn",
+            _ => true,
+        })
+        .collect()
+}
+
 #[test]
 fn built_in_dialects_map_the_specified_codes() {
-    let expected = specified_effects();
     for dialect in built_in() {
+        let expected = built_in_effects(&dialect);
         assert_eq!(all_effects(&dialect), expected, "{}", dialect.name());
         for &(address, code, effect) in &expected {
-            assert_eq!(self::effect(&dialect, address, code), Some(effect));
-            assert_eq!(
-                self::effect(&dialect, address.to_ascii_lowercase(), code),
-                Some(effect)
+            assert!(dialect.effects(address, code).contains(effect));
+            assert!(
+                dialect
+                    .effects(address.to_ascii_lowercase(), code)
+                    .contains(effect)
             );
         }
     }
+    let lengths = |name| {
+        let dialect = Dialect::built_in(name).unwrap();
+        [43, 44, 49].map(|code| !dialect.effects('G', code).is_empty())
+    };
+    assert_eq!(lengths("fanuc-mill"), [true; 3]);
+    assert_eq!(lengths("haas-mill"), [true; 3]);
+    assert_eq!(lengths("generic-iso"), [true, false, true]);
+    assert_eq!(lengths("fanuc-turn"), [false; 3]);
+    assert_eq!(lengths("siemens-iso"), [false; 3]);
 }
 
 #[test]
 fn other_codes_and_addresses_have_no_effect() {
     let dialect = Dialect::fanuc_mill();
     assert_eq!(effect(&dialect, 'G', 54), None);
-    assert_eq!(effect(&dialect, 'M', 6), None);
+    assert_eq!(effect(&dialect, 'M', 1), None);
     assert_eq!(effect(&dialect, 'X', 1), None);
     assert_eq!(effect(&dialect, 'é', 1), None);
 }
@@ -132,7 +164,8 @@ fn codes_can_be_mapped_remapped_and_unmapped() {
     assert_eq!(effect(&dialect, 'M', 7), Some(Effect::Coolant(true)));
     let effects = all_effects(&dialect);
     assert!(effects.is_sorted_by_key(|&(address, code, _)| (address, code)));
-    assert_eq!(effects.len(), specified_effects().len());
+    let base = Dialect::new("base").unwrap();
+    assert_eq!(effects.len(), all_effects(&base).len());
 }
 
 #[test]

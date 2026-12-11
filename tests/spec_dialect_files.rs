@@ -510,6 +510,8 @@ fn the_format_must_be_2() {
 #[test]
 fn unknown_keys_are_refused_at_every_level() {
     assert_refused(&minimal("colour = \"red\""), &["colour"]);
+    // Tools change by the codes of `tool-change` (D-1.4): no key says how.
+    assert_refused(&minimal("tool_change = \"m6\""), &["tool_change"]);
     assert_refused(
         &minimal("").replace("speed = \"S\"", "speed = \"S\"\nspindle = \"S\""),
         &["spindle"],
@@ -522,7 +524,7 @@ fn unknown_keys_are_refused_at_every_level() {
     );
     assert_refused(&minimal("").replace("[codes]", "[codes]\nT = {}"), &["T"]);
     assert_refused(
-        "format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 1\n[add.T]\n\"1\" = {}\n",
+        "format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 2\n[add.T]\n\"1\" = {}\n",
         &["T"],
     );
 }
@@ -554,7 +556,6 @@ fn missing_keys_are_named() {
         "arc_centres",
         "arc_tolerance",
         "radius_tolerance",
-        "tool_change",
         "complete_codes",
     ] {
         let text = without_lines(&minimal(""), &format!("{key} = "));
@@ -564,13 +565,13 @@ fn missing_keys_are_named() {
     assert_refused(&complete(WORDS), &["codes"]);
     assert_refused(&complete(&format!("{WORDS}\n[codes]\nG = {{}}\n")), &["M"]);
     assert_refused(&minimal("").replace("feed = \"F\"\n", ""), &["feed"]);
-    let based = "format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 1\n";
+    let based = "format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 2\n";
     for key in ["name", "base_revision"] {
         let text = without_lines(based, key);
         assert_refused(&text, &[key]);
     }
     assert_refused(
-        "format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 1\n[words]\ntool = \"T\"\n",
+        "format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 2\n[words]\ntool = \"T\"\n",
         &["radius_offset"],
     );
 }
@@ -578,10 +579,10 @@ fn missing_keys_are_named() {
 #[test]
 fn the_two_forms_are_not_mixed() {
     assert_refused(
-        &minimal("base = \"fanuc-mill\"\nbase_revision = 1"),
+        &minimal("base = \"fanuc-mill\"\nbase_revision = 2"),
         &["codes", "base"],
     );
-    assert_refused(&minimal("base_revision = 1"), &["base_revision", "base"]);
+    assert_refused(&minimal("base_revision = 2"), &["base_revision", "base"]);
     for table in ["add", "replace"] {
         assert_refused(
             &format!("{}\n[{table}.G]\n\"4\" = {{}}\n", minimal("")),
@@ -597,12 +598,12 @@ fn the_two_forms_are_not_mixed() {
 #[test]
 fn the_base_is_a_built_in_dialect_at_its_current_revision() {
     assert_refused(
-        "format = 2\nname = \"shop\"\nbase = \"fanuc-lathe\"\nbase_revision = 1\n",
+        "format = 2\nname = \"shop\"\nbase = \"fanuc-lathe\"\nbase_revision = 2\n",
         &["fanuc-lathe", "fanuc-mill"],
     );
     let message =
-        refused("format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 2\n");
-    for needle in ["base_revision", "2", "revision 1", "changelog"] {
+        refused("format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 1\n");
+    for needle in ["base_revision", "1", "revision 2", "changelog"] {
         assert!(message.contains(needle), "{message}");
     }
 }
@@ -631,7 +632,7 @@ fn code_keys_are_in_shortest_form() {
 #[test]
 fn code_conflicts_in_a_based_file_are_refused() {
     let based = |tables: &str| {
-        format!("format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 1\n{tables}")
+        format!("format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 2\n{tables}")
     };
     assert_refused(&based("[add.G]\n\"0\" = {}\n"), &["add", "G0", "replace"]);
     assert_refused(
@@ -732,7 +733,7 @@ fn names_follow_d_1_2() {
         &["name", "built-in"],
     );
     assert_refused(
-        "format = 2\nname = \"generic-iso\"\nbase = \"generic-iso\"\nbase_revision = 1\n",
+        "format = 2\nname = \"generic-iso\"\nbase = \"generic-iso\"\nbase_revision = 2\n",
         &["name", "built-in"],
     );
 }
@@ -744,11 +745,6 @@ fn values_outside_their_lists_are_refused() {
             "arc_centres = \"incremental\"",
             "arc_centres = \"relative\"",
             &["arc_centres", "relative"][..],
-        ),
-        (
-            "tool_change = \"t-word\"",
-            "tool_change = \"m06\"",
-            &["tool_change", "m06"],
         ),
         (
             "comment = [\";\", \"()\"]",
@@ -808,20 +804,11 @@ fn the_resulting_dialect_is_consistent() {
             "program_delimiters = [\"%\", \"%\"]",
             &["program_delimiters", "twice"],
         ),
-        (
-            "tool_change = \"t-word\"",
-            "tool_change = \"m6\"",
-            &["tool_change", "M6"],
-        ),
     ] {
         assert_refused(&minimal("").replace(from, to), needles);
     }
     assert_refused(
         &minimal("").replace("feed = \"F\"", "feed = \"T\""),
         &["feed", "'T'", "another role"],
-    );
-    assert_refused(
-        "format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 1\n[remove]\nM = [\"6\"]\n",
-        &["M6"],
     );
 }

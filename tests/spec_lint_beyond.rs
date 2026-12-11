@@ -160,7 +160,10 @@ fn n7_1_the_dialects_effects() {
 fn n7_1_many_codes_on_a_line() {
     assert_eq!(
         conflicts("G17 G21 G40 G49 G54 G80 G90 G94 G98 G0 G43 H1 G1 Z5"),
-        ["G0 and G1 are both in modal group motion"]
+        [
+            "G49 and G43 are both in modal group length compensation",
+            "G0 and G1 are both in modal group motion"
+        ]
     );
 }
 

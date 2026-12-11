@@ -36,8 +36,10 @@ use alloc::vec::Vec;
 
 use serde::Deserialize;
 
-use super::{Code, Dialect, ToolChange, WordRole, valid_name};
-use crate::modal::{Compensation, Distance, Effect, FeedMode, Motion, Plane, Spindle, Units};
+use super::{Code, Dialect, WordRole, valid_name};
+use crate::modal::{
+    Compensation, Distance, Effect, FeedMode, LengthCompensation, Motion, Plane, Spindle, Units,
+};
 use crate::number::Decimal;
 
 /// A dialect read from an nctab machine profile, with the profile's label.
@@ -253,8 +255,9 @@ pub(super) fn default_skip_address() -> String {
 }
 
 /// The codes of the state specification's table (M-1.1) other than the plane
-/// and distance codes, which a profile names itself: nctab's state walk gives
-/// them their effects whatever the profile's tables say.
+/// and distance codes, which a profile names itself, and the tool change,
+/// which its patterns give: nctab's state walk and rules give them their
+/// effects whatever the profile's tables say.
 const STATE_CODES: &[(char, u16, Effect)] = {
     use Effect as E;
     &[
@@ -269,6 +272,9 @@ const STATE_CODES: &[(char, u16, Effect)] = {
         ('G', 40, E::Compensation(Compensation::Off)),
         ('G', 41, E::Compensation(Compensation::Left)),
         ('G', 42, E::Compensation(Compensation::Right)),
+        ('G', 43, E::LengthCompensation(LengthCompensation::Positive)),
+        ('G', 44, E::LengthCompensation(LengthCompensation::Negative)),
+        ('G', 49, E::LengthCompensation(LengthCompensation::Off)),
         ('G', 53, E::ReferenceReturn),
         ('G', 73, E::Motion(Motion::Cycle(73))),
         ('G', 74, E::Motion(Motion::Cycle(74))),
@@ -286,6 +292,7 @@ const STATE_CODES: &[(char, u16, Effect)] = {
         ('G', 94, E::FeedMode(FeedMode::PerMinute)),
         ('G', 95, E::FeedMode(FeedMode::PerRevolution)),
         ('M', 2, E::Spindle(Spindle::Stopped)),
+        ('M', 2, E::ProgramEnd),
         ('M', 3, E::Spindle(Spindle::Clockwise)),
         ('M', 4, E::Spindle(Spindle::CounterClockwise)),
         ('M', 5, E::Spindle(Spindle::Stopped)),
@@ -294,6 +301,7 @@ const STATE_CODES: &[(char, u16, Effect)] = {
         ('M', 9, E::Coolant(false)),
         ('M', 19, E::Spindle(Spindle::Stopped)),
         ('M', 30, E::Spindle(Spindle::Stopped)),
+        ('M', 30, E::ProgramEnd),
     ]
 };
 
@@ -368,7 +376,6 @@ impl ProfileFile {
         let mut dialect = Dialect::generic_iso();
         dialect.codes = Cow::Borrowed(&[]);
         dialect.complete = 0;
-        dialect.tool_change = ToolChange::TWord;
         let dialect = self.words(dialect)?;
         let mut dialect = self.codes(dialect)?;
         dialect.name = Cow::Owned(self.id);
@@ -490,13 +497,7 @@ impl ProfileFile {
         }
         if self.toolchange_patterns.iter().any(|p| is_m6(p)) {
             let m6 = Decimal::from_valid_parts(6, 0);
-            if dialect.code('M', m6).is_none() {
-                dialect = dialect
-                    .with_code('M', m6, Code::new())
-                    .map_err(|error| error.to_string())?;
-            }
-            dialect = dialect
-                .with_tool_change(ToolChange::M6)
+            dialect = with_effect(dialect, 'M', m6, Effect::ToolChange)
                 .map_err(|error| format!("toolchange_patterns: {error}"))?;
         }
         Ok(dialect)
