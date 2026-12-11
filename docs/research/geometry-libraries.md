@@ -82,9 +82,10 @@ or viewers rather than libraries for analysis.
    stack.
 3. **No vector or geometry crate for the modal state.** The types M3 needs (a
    point of up to nine axes, a 2D vector in the active plane) are small, `Copy`,
-   and specific to NC. nalgebra is planned only for the rotate, mirror and
-   scale transforms of M5, in the stable 1.x series on Rust 1.100; see the
-   [roadmap](../roadmap.md#toolchain-after-10--rust-1100-and-nalgebra).
+   and specific to NC. nalgebra was planned only for the rotate, mirror and
+   scale transforms of the former M5, on Rust 1.100; transforms are a
+   [non-goal](../goals.md#non-goals) since 2026-12-10, so no linear-algebra
+   crate is planned.
 
 ## Agreement with nctab
 

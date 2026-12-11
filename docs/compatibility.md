@@ -5,7 +5,7 @@ nclex is a product of its own: its behaviour is defined by its
 [nctab](https://github.com/0ndrec/nctab), a terminal NC editor and toolkit, and
 uses nctab as a **reference implementation**: a differential test runs both on
 the same programs and requires the same results, so that nctab can move onto
-nclex (milestone M7) without changing what its users see.
+nclex (through Python bindings, after 1.0) without changing what its users see.
 
 This page is the single list of every place where the two differ. A difference
 is never silent: it is either listed here or a bug.
@@ -24,9 +24,10 @@ is never silent: it is either listed here or a bug.
 | Modal state of every line | `state` (`sim`) | `core.state.iter_states` | `states.jsonl` | corpus + 750 generated programs, 5 dialects |
 | Path length of every motion line, and totals | `path` (`sim`) | `ops.path.PathMeter` | `paths.jsonl` | corpus + 1000 generated programs rich in arcs (`I J K` and `R`, three planes, helical, incremental), 5 dialects, 0–6 decimals |
 | Dialects | `Dialect`, TOML files | machine profiles | `tests/data/nctab-profiles/` | the five built-in profiles |
+| Lint diagnostics, with their serialised fields | `lint` | `check.rules.check_program` | `lints.jsonl` | corpus + 600 generated programs, 5 dialects |
 
-Not compared yet, because nclex does not have it yet: lint rules (M4),
-transforms (M5), NC-aware diff (M6).
+Not compared: the lint rules beyond nctab's ([N-7](spec/lint.md)), which nctab
+does not have.
 
 ## How a difference is recorded
 

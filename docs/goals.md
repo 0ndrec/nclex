@@ -1,8 +1,12 @@
 # Goals
 
-nclex is a library for programs that read, check, transform and compare CNC
-programs. Each goal below is a promise with a way to check it; a goal without a
-check is a wish, and does not belong here.
+nclex is a library for programs that read, query and check CNC programs. Each
+goal below is a promise with a way to check it; a goal without a check is a
+wish, and does not belong here.
+
+Reliability and simplicity come before features: no goal is traded for a
+feature, and a feature is planned only if 1.0 needs it
+([roadmap](roadmap.md#how-scope-is-decided)).
 
 ## G1 — Lossless
 
@@ -46,10 +50,16 @@ dialect, and a file that is ambiguous or contradicts itself is refused
 ([dialect specification](spec/dialect.md)). nctab's machine profiles load
 through an adapter.
 
+No G or M code is read by its number in nclex (from 0.4): line kinds, queries,
+the modal state and lint take every meaning from the dialect, so a control of
+a user's own needs data (a file or a value), never a change to nclex.
+
 - **Check:** a test per built-in dialect against its corpus programs and its
   data file; a round-trip test for the dialect file form; a test per refused
   file case; a test that the codes without a source other than nctab never
-  grow in number.
+  grow in number; a test that renumbers the codes of a dialect and of a
+  program together and gets the same line kinds, query results, states and
+  diagnostics.
 
 ## G5 — Agreement with the reference
 
@@ -100,15 +110,21 @@ dependencies), only with the `sim` feature: it gives path geometry the same
 
 ## Non-goals
 
-These are out of scope for the 0.x series. Reopening one needs an issue that
-explains the use case.
+These are out of scope for the 0.x and 1.x series. Reopening one needs an issue
+that explains the use case.
 
 - **Executing macro programs.** Fanuc Custom Macro B and similar are lexed and
   kept intact, but not evaluated.
-- **Machine kinematics, acceleration and cycle time.** Path geometry is
-  measured; how a machine moves along it is not modelled, in 0.x or 1.x. A
-  cycle-time estimate is a large task of its own and is considered from 2.0
-  at the earliest ([roadmap](roadmap.md#20-and-later--cycle-time)).
+- **A machine model.** Canned cycles are not expanded into their moves, work
+  offsets and machine coordinates are not tracked, and how a machine moves
+  along the path (kinematics, acceleration, cycle time) is not modelled. Path
+  geometry is measured in program coordinates.
+- **Transforms and diff.** nclex does not shift, scale, rotate, renumber or
+  compare programs. Its edits replace exactly the bytes they name
+  (`Program::replace`), the lossless primitive such tools are built on.
+- **A language server or an editor.** nclex gives positions, spans and
+  diagnostics; servers and user interfaces belong to the tools built on it,
+  such as nctab.
 - **3D-printer firmware dialects** (Marlin, Klipper, RepRap). Nothing prevents a
   dialect description for them later, but they are not designed for or tested.
 - **Generating programs from geometry** (CAM) and **talking to controllers** (DNC).

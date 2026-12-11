@@ -295,7 +295,7 @@ revision, and `Dialect::built_in_revision` tells which.
 
 **D-6.1 Adapter.** nctab's machine profiles have keys of their own. The module
 `dialect::nctab` reads them, with the `serde` feature, into a dialect, so that
-nctab can run on nclex (M7); with the differences of D-3.6 it also reads the
+nctab can run on nclex (after 1.0); with the differences of D-3.6 it also reads the
 files of nclex 0.3. The adapter
 follows nctab 0.2.1's loader: the keys are those of its profile model, `id` and
 `label` are required, the other keys default as in nctab, and an unknown key is

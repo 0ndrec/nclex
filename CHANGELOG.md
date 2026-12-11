@@ -156,6 +156,17 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   a built-in dialect's) is not converted until `id` is given a name of its
   own.
 
+### Documentation
+
+- The roadmap is narrowed to what 1.0 needs, with reliability and simplicity
+  before features: the lexer, the program store, dialects, queries, modal
+  state, path lengths and lint, whose rules fall into three categories
+  (syntax, structure, modal). The machine model, transforms (`edit`), diff,
+  cycle time and the move to Rust 1.100 and nalgebra are dropped and listed as
+  non-goals; Python bindings move to the possibilities after 1.0. Goal G4 adds
+  that no G or M code is read by its number, so that a control of one's own
+  needs only data.
+
 ## [0.3.1] - 2026-12-07
 
 Preparation for the dialect files of 0.4 (format 2): files of 0.3 keep loading
