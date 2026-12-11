@@ -52,11 +52,12 @@ fn value(dialect: &Dialect) -> Value {
     serde_json::to_value(dialect).unwrap()
 }
 
-/// A dialect of the values of `generic-iso` without codes or complete tables,
-/// in the plane ZX of the files here.
+/// A dialect of the values of `generic-iso` without codes, complete tables or
+/// a limit of M codes, in the plane ZX of the files here.
 fn bare(name: &'static str) -> Dialect {
     let dialect = Dialect::new(name)
         .unwrap()
+        .with_max_m_codes(None)
         .with_complete_table('G', false)
         .unwrap()
         .with_complete_table('M', false)
