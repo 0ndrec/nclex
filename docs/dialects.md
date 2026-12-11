@@ -125,6 +125,60 @@ base = "fanuc-mill"
 base_revision = 1
 ```
 
+### A base of your own
+
+When several machines share most of a dialect, keep what they share in a
+dialect of your own and base each machine on it. Below, `shop-common` is a
+file based on `fanuc-mill`, and the machine's file names
+`base = "shop-common"`. It has no `base_revision`: only built-in dialects
+have revisions. nclex reads no files, so a file on a base of your own is read
+in two steps ([D-3.7](spec/dialect.md)). First read it as a `DialectFile`,
+which tells the name of its base. Then call `based_on` with the base you found
+by that name:
+
+```rust
+# #[cfg(feature = "serde")] {
+use nclex::dialect::{Dialect, DialectFile};
+
+let common = r#"
+format = 2
+name = "shop-common"
+base = "fanuc-mill"
+base_revision = 4
+axes = ["X", "Y", "Z", "A"]
+"#;
+let vmc = r#"
+format = 2
+name = "vmc-3"
+base = "shop-common"
+default_units = "inch"
+"#;
+// Your own lookup by name: a map, a directory, a database.
+let find = |name: &str| -> Result<Dialect, Box<dyn std::error::Error>> {
+    match name {
+        "shop-common" => Ok(toml::from_str(common)?),
+        _ => Err(format!("no dialect {name}").into()),
+    }
+};
+let file: DialectFile = toml::from_str(vmc)?;
+let dialect = match file.base() {
+    Some(name) if Dialect::built_in(name).is_none() => {
+        let base = find(name)?;
+        file.based_on(&base)?
+    }
+    _ => file.into_dialect()?,
+};
+assert_eq!(dialect.name(), "vmc-3");
+assert_eq!(dialect.axes().collect::<String>(), "XYZA");
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+A complete file, a file based on a built-in dialect and a file of 0.3 read the
+same either way. A base may itself be based on another of your own, so bases
+chain. When you change `shop-common`, every machine based on it changes with
+it. To keep a machine as it is, freeze it (section 3).
+
 ## 3. A complete file
 
 A complete file gives every key and every code. It depends on no built-in
@@ -400,3 +454,5 @@ assert_eq!(dialect.name(), "router");
 7. Keep the file under version control. When nclex refuses its
    `base_revision`, read the changelog, then update the revision or freeze
    the dialect.
+8. For several machines, keep what they share in a dialect of your own and
+   base each machine on it (section 2).

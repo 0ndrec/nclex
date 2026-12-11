@@ -1,15 +1,18 @@
 //! Dialect files (feature `serde`; dialect specification, sections 3 and 4).
 //!
-//! A file with `format = 2` is nclex's own form: complete, or based on a
-//! built-in dialect by revision. A file without `format` is the form of 0.3,
-//! read by the nctab adapter with the differences of D-3.6. A dialect is always
-//! written in the complete form of format 2 (D-3.5).
+//! A file with `format = 2` is nclex's own form: complete, or based on
+//! another dialect, a built-in one by revision or one of the caller's own,
+//! which the caller gives ([`DialectFile`], D-3.7). A file without `format`
+//! is the form of 0.3, read by the nctab adapter with the differences of
+//! D-3.6. A dialect is always written in the complete form of format 2
+//! (D-3.5).
 
 use alloc::borrow::{Cow, ToOwned};
 use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
+use core::fmt;
 
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize, Serializer};
@@ -493,31 +496,70 @@ fn check_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The built-in dialect `base` at the revision the file names (D-4, case 5).
-fn base_dialect(base: &str, revision: Option<u32>) -> Result<Dialect, String> {
-    let (Some(dialect), Some(current)) =
+/// The base the file names: a built-in dialect at the revision the file
+/// names, or the dialect the caller gives (D-3.7; D-4, cases 4, 5, 12, 14).
+fn base_dialect(
+    base: &str,
+    revision: Option<u32>,
+    given: Option<&Dialect>,
+) -> Result<Dialect, String> {
+    if let (Some(dialect), Some(current)) =
         (Dialect::built_in(base), Dialect::built_in_revision(base))
-    else {
+    {
+        let Some(revision) = revision else {
+            return Err(
+                "missing key `base_revision`: the revision of the base's data the file was \
+                 written against"
+                    .to_owned(),
+            );
+        };
+        if revision != current {
+            return Err(format!(
+                "base_revision: the file was written against {base} revision {revision}, and \
+                 this nclex has revision {current}; the changelog lists what changed: review it \
+                 and set base_revision = {current}, or write the dialect in the complete form"
+            ));
+        }
+        return match given {
+            Some(given) if given.name() != base => Err(mismatch(base, given)),
+            Some(given) if *given != dialect => Err(format!(
+                "base: the dialect given as the base has the name {base} but is not the \
+                 built-in dialect {base}; give the built-in dialect, or read the file without \
+                 a base"
+            )),
+            _ => Ok(dialect),
+        };
+    }
+    if !valid_name(base) {
+        let error = DialectError::new(DialectErrorKind::InvalidName);
+        return Err(format!("base: {error}"));
+    }
+    let Some(given) = given else {
         return Err(format!(
-            "base: \"{base}\" is not a built-in dialect; they are {}",
+            "base: \"{base}\" is not a built-in dialect; they are {}. A file based on a dialect \
+             of your own is read as a DialectFile and given that dialect with \
+             DialectFile::based_on",
             Dialect::BUILT_IN.join(", ")
         ));
     };
-    let Some(revision) = revision else {
-        return Err(
-            "missing key `base_revision`: the revision of the base's data the file was written \
-             against"
-                .to_owned(),
-        );
-    };
-    if revision != current {
+    if given.name() != base {
+        return Err(mismatch(base, given));
+    }
+    if revision.is_some() {
         return Err(format!(
-            "base_revision: the file was written against {base} revision {revision}, and this \
-             nclex has revision {current}; the changelog lists what changed: review it and set \
-             base_revision = {current}, or write the dialect in the complete form"
+            "base_revision: \"{base}\" is not a built-in dialect and has no revisions; only a \
+             file based on a built-in dialect has `base_revision`"
         ));
     }
-    Ok(dialect)
+    Ok(given.clone())
+}
+
+/// The message for a given base that is not the one the file names.
+fn mismatch(base: &str, given: &Dialect) -> String {
+    format!(
+        "base: the file is based on \"{base}\", and the dialect given as its base is \"{}\"",
+        given.name()
+    )
 }
 
 /// Notes that `address``code` is in `table`: a code is in one of `add`,
@@ -544,9 +586,17 @@ impl TryFrom<AnyFile> for Dialect {
     type Error = String;
 
     fn try_from(file: AnyFile) -> Result<Self, String> {
-        match file.format {
-            None => file.into_0_3(),
-            Some(FormatValue::Integer(2)) => file.into_format_2(),
+        file.build(None)
+    }
+}
+
+impl AnyFile {
+    /// The dialect of the file, with the base the caller gives, if any
+    /// (D-3.7).
+    fn build(self, given: Option<&Dialect>) -> Result<Dialect, String> {
+        match self.format {
+            None => self.into_0_3(given),
+            Some(FormatValue::Integer(2)) => self.into_format_2(given),
             Some(FormatValue::Integer(n)) if n > 2 => Err(format!(
                 "format: format {n} is newer than this nclex reads (format {FORMAT}); the file \
                  needs a newer nclex"
@@ -620,12 +670,18 @@ impl AnyFile {
 
     /// The form of 0.3: nctab's keys read by the adapter, with the
     /// differences of D-3.6.
-    fn into_0_3(self) -> Result<Dialect, String> {
+    fn into_0_3(self, given: Option<&Dialect>) -> Result<Dialect, String> {
         if let Some((key, _)) = self.format_2_keys().into_iter().find(|&(_, given)| given) {
             return Err(format!(
                 "`{key}` is a key of dialect files of format 2: the file lacks `format = 2` at \
                  its top, or is a file of nclex 0.3, which has no `{key}`"
             ));
+        }
+        if given.is_some() {
+            return Err(
+                "a file of nclex 0.3 names no base, so it is given none: read it without one"
+                    .to_owned(),
+            );
         }
         let Some(id) = self.id else {
             return Err("missing key `id`".to_owned());
@@ -682,8 +738,9 @@ impl AnyFile {
             .map_err(|error| format!("arc_tolerance: {error}"))
     }
 
-    /// Format 2, complete (D-3.1) or based on a built-in dialect (D-3.2).
-    fn into_format_2(mut self) -> Result<Dialect, String> {
+    /// Format 2, complete (D-3.1) or based on another dialect (D-3.2), with
+    /// the base the caller gives, if any (D-3.7).
+    fn into_format_2(mut self, given: Option<&Dialect>) -> Result<Dialect, String> {
         if let Some((key, _)) = self.nctab_keys().into_iter().find(|&(_, given)| given) {
             return Err(format!(
                 "`{key}` is a key of nctab's profiles, not of format 2: a file of that form has \
@@ -705,15 +762,21 @@ impl AnyFile {
         let mut parts = if let Some(base) = self.base.take() {
             if self.codes.is_some() {
                 return Err(format!(
-                    "codes: a file based on a built-in dialect (base = \"{base}\") changes its \
+                    "codes: a file based on another dialect (base = \"{base}\") changes its \
                      codes with add, replace and remove, and has no codes"
                 ));
             }
-            let mut parts = Parts::of(&base_dialect(&base, self.base_revision)?);
+            let mut parts = Parts::of(&base_dialect(&base, self.base_revision, given)?);
             self.set_fields(&mut parts)?;
             self.change_codes(&mut parts, &base)?;
             parts
         } else {
+            if given.is_some() {
+                return Err(
+                    "the file names no base with `base`, so it is given none: read it without one"
+                        .to_owned(),
+                );
+            }
             self.check_complete()?;
             let mut parts = Parts::of(&Dialect::generic_iso());
             self.set_fields(&mut parts)?;
@@ -742,7 +805,7 @@ impl AnyFile {
         ];
         if let Some((key, _)) = based.into_iter().find(|&(_, given)| given) {
             return Err(format!(
-                "{key}: only a file based on a built-in dialect, which names it with `base`, has \
+                "{key}: only a file based on another dialect, which names it with `base`, has \
                  `{key}`"
             ));
         }
@@ -769,7 +832,7 @@ impl AnyFile {
         match fields.into_iter().find(|&(_, given)| !given) {
             Some((key, _)) => Err(format!(
                 "missing key `{key}`: a complete file of format 2 gives every field, or names a \
-                 built-in dialect to start from with `base`"
+                 dialect to start from with `base`"
             )),
             None => Ok(()),
         }
@@ -1086,3 +1149,147 @@ impl From<Dialect> for WrittenFile {
         }
     }
 }
+
+/// A dialect file read as a file, before it is a dialect (dialect
+/// specification, D-3.7): the first of two steps, which checks the keys and
+/// the types of their values. The second, [`into_dialect`](Self::into_dialect)
+/// or [`based_on`](Self::based_on), makes every other check and gives the
+/// dialect.
+///
+/// A file based on a dialect of the caller's own names it by name, and is read
+/// only in two steps: nclex reads no files, so the caller finds the base by
+/// [`base`](Self::base) and gives it. Every other file reads the same in one
+/// step, as a [`Dialect`], and in two.
+///
+/// ```
+/// use nclex::dialect::{Dialect, DialectFile};
+///
+/// // What the shop's controls share, on a built-in dialect.
+/// let common: Dialect = toml::from_str(
+///     "format = 2\nname = \"shop-common\"\nbase = \"fanuc-mill\"\nbase_revision = 4\n\
+///      axes = [\"X\", \"Y\", \"Z\", \"A\"]\n",
+/// )?;
+/// // One machine, on the shop's own dialect.
+/// let file: DialectFile = toml::from_str(
+///     "format = 2\nname = \"vmc-3\"\nbase = \"shop-common\"\ndefault_units = \"inch\"\n",
+/// )?;
+/// assert_eq!(file.base(), Some("shop-common"));
+/// let vmc = file.based_on(&common)?;
+/// assert_eq!(vmc.name(), "vmc-3");
+/// assert_eq!(vmc.axes().collect::<String>(), "XYZA");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[derive(Deserialize)]
+#[serde(transparent)]
+pub struct DialectFile {
+    file: AnyFile,
+}
+
+impl fmt::Debug for DialectFile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DialectFile")
+            .field("name", &self.file.name)
+            .field("base", &self.base())
+            .finish_non_exhaustive()
+    }
+}
+
+impl DialectFile {
+    /// The name of the dialect the file is based on (D-3.2); `None` for a
+    /// complete file and for a file that is not of format 2.
+    ///
+    /// ```
+    /// use nclex::dialect::DialectFile;
+    ///
+    /// let file: DialectFile = toml::from_str("format = 2\nname = \"vmc-3\"\nbase = \"shop-common\"\n")?;
+    /// assert_eq!(file.base(), Some("shop-common"));
+    /// # Ok::<(), toml::de::Error>(())
+    /// ```
+    #[must_use]
+    pub fn base(&self) -> Option<&str> {
+        match self.file.format {
+            Some(FormatValue::Integer(2)) => self.file.base.as_deref(),
+            _ => None,
+        }
+    }
+
+    /// The dialect of a file that needs no base from the caller: a complete
+    /// file, a file based on a built-in dialect, a file of 0.3; the same
+    /// dialect as reading the file in one step (D-3.7).
+    ///
+    /// ```
+    /// use nclex::dialect::{Dialect, DialectFile};
+    ///
+    /// let file: DialectFile = toml::from_str(
+    ///     "format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 4\n",
+    /// )?;
+    /// assert_eq!(file.base(), Some("fanuc-mill"));
+    /// let shop = file.into_dialect()?;
+    /// assert_eq!(shop.axes().collect::<String>(), "XYZABC");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// A [`DialectFileError`] for a file that breaks a rule of D-4, among
+    /// them a file based on a dialect that is not built in, which needs
+    /// [`based_on`](Self::based_on).
+    pub fn into_dialect(self) -> Result<Dialect, DialectFileError> {
+        self.file.build(None).map_err(DialectFileError::new)
+    }
+
+    /// The dialect of a file based on `base`, the dialect the file names
+    /// (D-3.7): one of the caller's own, read from its file or built in code,
+    /// or the built-in dialect of that name.
+    ///
+    /// ```
+    /// use nclex::dialect::{Dialect, DialectFile};
+    ///
+    /// let common = Dialect::new("shop-common")?.with_semicolon_comments(false);
+    /// let file: DialectFile = toml::from_str("format = 2\nname = \"vmc-3\"\nbase = \"shop-common\"\n")?;
+    /// let vmc = file.based_on(&common)?;
+    /// assert!(!vmc.semicolon_comments());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// A [`DialectFileError`] for a file that breaks a rule of D-4, among
+    /// them: a file that names no base; a `base` other than `base`'s name; a
+    /// built-in name with a dialect that is not that built-in dialect; a
+    /// `base_revision` with a base that is not built in.
+    pub fn based_on(self, base: &Dialect) -> Result<Dialect, DialectFileError> {
+        self.file.build(Some(base)).map_err(DialectFileError::new)
+    }
+}
+
+/// Why a [`DialectFile`] does not give a dialect (dialect specification,
+/// section 4): a message that names the key or code concerned and, where there
+/// is one, the fix.
+///
+/// ```
+/// use nclex::dialect::DialectFile;
+///
+/// let file: DialectFile = toml::from_str("format = 2\nname = \"vmc-3\"\nbase = \"shop-common\"\n")?;
+/// let error = file.into_dialect().unwrap_err();
+/// assert!(error.to_string().contains("DialectFile::based_on"));
+/// # Ok::<(), toml::de::Error>(())
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DialectFileError {
+    message: String,
+}
+
+impl DialectFileError {
+    const fn new(message: String) -> Self {
+        Self { message }
+    }
+}
+
+impl fmt::Display for DialectFileError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl core::error::Error for DialectFileError {}

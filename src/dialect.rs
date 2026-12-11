@@ -27,6 +27,9 @@ pub mod nctab;
 pub use codes::{Code, Effects};
 #[cfg(feature = "lint")]
 pub(crate) use codes::{GROUP_NAMES, GROUPS, group};
+#[cfg(feature = "serde")]
+#[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
+pub use file::{DialectFile, DialectFileError};
 
 /// The syntax of one family of NC controls.
 ///

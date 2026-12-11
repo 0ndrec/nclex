@@ -14,6 +14,14 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   warning `arc-zero-radius` for an arc with centre words whose centre is its
   start or end point while its radii agree, such as `G2 X10 Y0 I0 J0` from
   X10 Y0, the one arc that `ArcProblems` lets through.
+- A dialect file based on a dialect of the caller's own (D-3.2, D-3.7). Such
+  a file names its base by name and has no `base_revision`. It is read in two
+  steps: as a `DialectFile`, whose `base` tells the base's name, then with
+  `DialectFile::based_on`, given the base the caller found. nclex reads no
+  files. Bases chain, so a shop derives each machine from a dialect of its own.
+  Every other file reads the same in one step and in two
+  (`DialectFile::into_dialect`). Errors in the second step are
+  `DialectFileError`.
 
 ### Changed
 
