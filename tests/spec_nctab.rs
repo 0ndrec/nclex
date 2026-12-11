@@ -122,6 +122,31 @@ const PROFILES: [Expected; 5] = [
     },
 ];
 
+/// The effects and codes of the profile of a built-in dialect whose data is
+/// nctab's (D-5.1) are those of the built-in dialect, but for the length
+/// compensation codes, which the adapter makes known in every profile.
+fn assert_same_codes_as_built_in(dialect: &Dialect) {
+    let name = dialect.name();
+    let built_in = Dialect::built_in(name).unwrap();
+    let length = |address: char, code: Decimal| {
+        address == 'G'
+            && ["43", "44", "49"].map(dec).contains(&code)
+            && built_in.code(address, code).is_none()
+    };
+    let ours: Vec<_> = effects(dialect)
+        .into_iter()
+        .filter(|&(address, code, _)| !length(address, code))
+        .collect();
+    assert_eq!(ours, effects(&built_in), "{name}: effects");
+    let codes: Vec<_> = dialect
+        .codes()
+        .map(|(a, c, _)| (a, c))
+        .filter(|&(a, c)| !length(a, c))
+        .collect();
+    let built: Vec<_> = built_in.codes().map(|(a, c, _)| (a, c)).collect();
+    assert_eq!(codes, built, "{name}: codes");
+}
+
 #[test]
 fn nctab_profiles_read_as_specified() {
     for expected in &PROFILES {
@@ -165,25 +190,15 @@ fn nctab_profiles_read_as_specified() {
         // codes those of the built-in dialect, with nctab's descriptions; but
         // the adapter makes the length compensation codes known in every
         // profile, as nctab reads them by number, where the built-in dialect
-        // gives them effects only if its data knows them.
-        let built_in = Dialect::built_in(name).unwrap();
-        let length = |address: char, code: Decimal| {
-            address == 'G'
-                && ["43", "44", "49"].map(dec).contains(&code)
-                && built_in.code(address, code).is_none()
-        };
-        let ours: Vec<_> = effects(dialect)
-            .into_iter()
-            .filter(|&(address, code, _)| !length(address, code))
-            .collect();
-        assert_eq!(ours, effects(&built_in), "{name}: effects");
-        let codes: Vec<_> = dialect
-            .codes()
-            .map(|(a, c, _)| (a, c))
-            .filter(|&(a, c)| !length(a, c))
-            .collect();
-        let built: Vec<_> = built_in.codes().map(|(a, c, _)| (a, c)).collect();
-        assert_eq!(codes, built, "{name}: codes");
+        // gives them effects only if its data knows them. `generic-iso`
+        // follows its sources from its revision 5 (D-5.1), and its profile
+        // keeps the effects of M-1.1, those of `fanuc-mill`'s profile.
+        if name == "generic-iso" {
+            let fanuc = read(&profile_text("fanuc-mill")).unwrap().into_dialect();
+            assert_eq!(effects(dialect), effects(&fanuc), "{name}: effects");
+        } else {
+            assert_same_codes_as_built_in(dialect);
+        }
         let raw: toml::Table = toml::from_str(&text).unwrap();
         for (table, address) in [("gcodes", 'G'), ("mcodes", 'M')] {
             for (key, description) in raw[table].as_table().unwrap() {

@@ -185,7 +185,7 @@ on one of them has to follow at most once.
       those codes (D-5.2); a revision rises once a release and only when the
       dialect changes, not its sources or layout, and CI compares the data
       files with the last release (D-5.3)
-- [ ] `generic-iso` sourced from public documents, GOST 20999-83 and NIST
+- [x] `generic-iso` sourced from public documents, GOST 20999-83 and NIST
       RS274NGC ([research](research/code-dictionaries.md)); in the other
       dialects the codes without a source only go down in number (D-5.2),
       and do not hold back a release

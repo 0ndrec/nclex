@@ -5,7 +5,7 @@
 //! `generated_tables_are_current`; run it with `NCLEX_BLESS=1` to rewrite them.
 #![cfg(feature = "serde")]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
@@ -18,7 +18,7 @@ use serde::Deserialize;
 
 /// The codes without a source (D-5.2), from nctab's profiles: a debt that only
 /// goes down. Lower it when research gives a code its source; never raise it.
-const UNSOURCED: usize = 359;
+const UNSOURCED: usize = 311;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -374,30 +374,40 @@ fn m_1_1() -> Vec<(char, u16, &'static str)> {
     codes
 }
 
+/// The tolerances of revision 4 and the default modes of revision 3, which
+/// every built-in dialect keeps (D-5.1).
+fn assert_tolerances_and_default_modes(name: &str, file: &DataFile) {
+    assert_eq!(
+        [
+            file.arc_tolerance_mm.as_str(),
+            &file.arc_tolerance_inch,
+            &file.radius_tolerance_mm,
+            &file.radius_tolerance_inch,
+        ],
+        ["0.002", "0.0002", "0.001", "0.0001"],
+        "{name}"
+    );
+    assert_eq!(file.default_units, "mm", "{name}");
+    let plane = if name == "fanuc-turn" { "zx" } else { "xy" };
+    assert_eq!(file.default_plane, plane, "{name}");
+}
+
 /// Revision 1 keeps the behaviour of 0.3 and adds the dictionary of nctab's
 /// profile of the same name: its codes and those of M-1.1, the effects of
 /// M-1.1, both tables complete, no source throughout. Revision 2 gives
 /// effects to the codes 0.3 read by number: `program-end` to `M2` and `M30`,
 /// `tool-change` to `M6` but in `fanuc-turn`, and length compensation to
-/// `G43`, `G44` and `G49` where the dialect knows them (D-5.1).
+/// `G43`, `G44` and `G49` where the dialect knows them (D-5.1). `generic-iso`
+/// follows its sources from revision 5 instead (the next test).
 #[test]
 fn revision_4_is_the_nctab_dictionary_with_the_effects_of_m_1_1_default_modes_and_tolerances() {
-    for name in Dialect::BUILT_IN {
+    for name in Dialect::BUILT_IN
+        .into_iter()
+        .filter(|&name| name != "generic-iso")
+    {
         let file = data_file(name);
         assert_eq!(file.revision, 4, "{name}");
-        assert_eq!(
-            [
-                file.arc_tolerance_mm.as_str(),
-                &file.arc_tolerance_inch,
-                &file.radius_tolerance_mm,
-                &file.radius_tolerance_inch,
-            ],
-            ["0.002", "0.0002", "0.001", "0.0001"],
-            "{name}"
-        );
-        assert_eq!(file.default_units, "mm", "{name}");
-        let plane = if name == "fanuc-turn" { "zx" } else { "xy" };
-        assert_eq!(file.default_plane, plane, "{name}");
+        assert_tolerances_and_default_modes(name, &file);
         let path = root()
             .join("tests/data/nctab-profiles")
             .join(format!("{name}.toml"));
@@ -447,6 +457,131 @@ fn revision_4_is_the_nctab_dictionary_with_the_effects_of_m_1_1_default_modes_an
             assert_eq!(entry.source, None, "{name}: {key}");
             assert_eq!(entry.description, None, "{name}: {key}");
         }
+    }
+}
+
+const NIST: &str = "nist-rs274ngc-v3";
+const GOST: &str = "gost-20999-83";
+
+/// A code's effects, in any order, and its source.
+type Sourced = (BTreeSet<String>, Option<String>);
+
+/// The codes of revision 5 of `generic-iso` (D-5.1): NIST RS274NGC v3 first,
+/// GOST 20999-83 for the codes NIST does not have.
+/// `docs/research/code-dictionaries.md` gives each code, where the sources
+/// differ, and what is left out and why.
+fn generic_iso_revision_5() -> BTreeMap<(char, Decimal), Sourced> {
+    let none: &[&str] = &[];
+    let mut codes: Vec<(char, &str, &[&str], &str)> = vec![
+        ('G', "0", &["rapid"], NIST),
+        ('G', "1", &["linear"], NIST),
+        ('G', "2", &["arc-cw"], NIST),
+        ('G', "3", &["arc-ccw"], NIST),
+        ('G', "4", none, NIST),
+        ('G', "8", none, GOST),
+        ('G', "9", none, GOST),
+        ('G', "17", &["plane-xy"], NIST),
+        ('G', "18", &["plane-zx"], NIST),
+        ('G', "19", &["plane-yz"], NIST),
+        ('G', "20", &["inch"], NIST),
+        ('G', "21", &["mm"], NIST),
+        ('G', "28", &["reference-return"], NIST),
+        ('G', "30", &["reference-return"], NIST),
+        ('G', "40", &["comp-off"], NIST),
+        ('G', "41", &["comp-left"], NIST),
+        ('G', "42", &["comp-right"], NIST),
+        ('G', "43", &["length-comp-positive"], NIST),
+        ('G', "49", &["length-comp-off"], NIST),
+        ('G', "53", &["reference-return"], NIST),
+        ('G', "59.1", none, NIST),
+        ('G', "59.2", none, NIST),
+        ('G', "59.3", none, NIST),
+        ('G', "61", none, NIST),
+        ('G', "61.1", none, NIST),
+        ('G', "64", none, NIST),
+        ('G', "80", &["cancel-cycle"], NIST),
+        ('G', "90", &["absolute"], NIST),
+        ('G', "91", &["incremental"], NIST),
+        ('G', "94", &["feed-per-minute"], NIST),
+        ('G', "95", &["feed-per-revolution"], GOST),
+        ('G', "96", none, GOST),
+        ('G', "97", none, GOST),
+        ('G', "98", none, NIST),
+        ('G', "99", none, NIST),
+        ('M', "0", none, NIST),
+        ('M', "1", none, NIST),
+        (
+            'M',
+            "2",
+            &["spindle-stop", "coolant-off", "program-end"],
+            NIST,
+        ),
+        ('M', "3", &["spindle-cw"], NIST),
+        ('M', "4", &["spindle-ccw"], NIST),
+        ('M', "5", &["spindle-stop"], NIST),
+        ('M', "6", &["tool-change", "spindle-stop"], NIST),
+        ('M', "7", &["coolant-on"], NIST),
+        ('M', "8", &["coolant-on"], NIST),
+        ('M', "9", &["coolant-off"], NIST),
+        ('M', "10", none, GOST),
+        ('M', "11", none, GOST),
+        ('M', "19", &["spindle-stop"], GOST),
+        (
+            'M',
+            "30",
+            &["spindle-stop", "coolant-off", "program-end"],
+            NIST,
+        ),
+        ('M', "48", none, NIST),
+        ('M', "49", none, NIST),
+        ('M', "58", none, GOST),
+        ('M', "59", none, GOST),
+        ('M', "60", none, NIST),
+    ];
+    let keys = ["54", "55", "56", "57", "58", "59"];
+    codes.extend(keys.map(|key| ('G', key, none, NIST)));
+    let keys = ["81", "82", "83", "84", "85", "86", "87", "88", "89"];
+    codes.extend(keys.map(|key| ('G', key, &["cycle"][..], NIST)));
+    codes
+        .into_iter()
+        .map(|(address, key, effects, source)| {
+            let effects = effects.iter().map(|&effect| effect.to_owned()).collect();
+            (
+                (address, key.parse().unwrap()),
+                (effects, Some(source.to_owned())),
+            )
+        })
+        .collect()
+}
+
+/// Revision 5 of `generic-iso` takes every code from its sources (D-5.1).
+#[test]
+fn generic_iso_revision_5_takes_every_code_from_its_sources() {
+    let file = data_file("generic-iso");
+    assert_eq!(file.revision, 5);
+    assert_tolerances_and_default_modes("generic-iso", &file);
+    let expected = generic_iso_revision_5();
+    let g = expected
+        .keys()
+        .filter(|(address, _)| *address == 'G')
+        .count();
+    assert_eq!((g, expected.len() - g), (50, 19));
+    let actual: BTreeMap<(char, Decimal), Sourced> = [('G', &file.codes.g), ('M', &file.codes.m)]
+        .into_iter()
+        .flat_map(|(address, table)| {
+            table.iter().map(move |(key, entry)| {
+                let effects = entry.effects.iter().cloned().collect();
+                (
+                    (address, key.parse().unwrap()),
+                    (effects, entry.source.clone()),
+                )
+            })
+        })
+        .collect();
+    assert_eq!(actual, expected);
+    assert_eq!(file.complete_codes, ["G", "M"]);
+    for (key, entry) in file.codes.g.iter().chain(&file.codes.m) {
+        assert_eq!(entry.description, None, "{key}");
     }
 }
 

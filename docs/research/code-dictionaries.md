@@ -1,7 +1,8 @@
 # Code dictionaries of the built-in dialects
 
 Research for milestone M4 ([roadmap](../roadmap.md)), started 2026-12-07.
-Status: **in progress** (`generic-iso` sourced, 2026-12-07). It answers one question per built-in dialect: which G and M
+Status: **in progress** (`generic-iso` sourced in its revision 5, 2026-12-11). It
+answers one question per built-in dialect: which G and M
 codes the control knows and what each does, with a document behind every
 answer ([dialect specification](../spec/dialect.md), D-5.2).
 
@@ -21,9 +22,10 @@ correct programs.
 
 | Identifier | Document | Use | Access |
 |---|---|---|---|
-| `iso-6983-1-2009` | ISO 6983-1:2009, Annex E | the base vocabulary of `generic-iso` | paid; not yet available to the project |
-| `gost-20999-83` | GOST 20999-83, numerical control devices for metal-working equipment: coding of control program information; decree of Gosstandart of 28 March 1983, no. 1434; in force from 1 July 1984, replacing GOST 20999-78; identical to ST SEV 3585-82 | `generic-iso` until ISO 6983-1 is available | public text (Russian); listed as in force (catalogue of 2023) |
-| `nist-rs274ngc-v3` | T. R. Kramer, F. M. Proctor, E. Messina, The NIST RS274NGC Interpreter, Version 3, NISTIR 6556, 17 August 2000, [doi:10.6028/NIST.IR.6556](https://doi.org/10.6028/NIST.IR.6556) | codes and their effects in the RS-274 family | public; a work of the US government |
+| `nist-rs274ngc-v3` | T. R. Kramer, F. M. Proctor, E. Messina, The NIST RS274NGC Interpreter, Version 3, NISTIR 6556, 17 August 2000, [doi:10.6028/NIST.IR.6556](https://doi.org/10.6028/NIST.IR.6556) | the primary source of `generic-iso` (revision 5): codes and their effects, modal groups | public; a work of the US government |
+| `gost-20999-83` | GOST 20999-83, numerical control devices for metal-working equipment: coding of control program information; decree of Gosstandart of 28 March 1983, no. 1434; in force from 1 July 1984, replacing GOST 20999-78; identical to ST SEV 3585-82 | the second source of `generic-iso`: confirms NIST's codes and adds codes NIST lacks | public text (Russian); listed as in force (catalogue of 2023) |
+| — | ISO 6983-1:1982, first edition (withdrawn), the free preview of 9 of its 14 pages in the iTeh standards store | read for comparison; no code rests on it, as the preview is partial and the edition withdrawn | preview public |
+| — | ISO 6983-1:2009, second edition (confirmed 2025); its normative Annex E gives the G and M codes | not used | paid; its free previews hold only the front matter |
 | manufacturers' manuals | Haas mill operator's manual; Siemens SINUMERIK ISO dialects programming manual; Fanuc operator's manuals for milling and turning | the vendor dialects, each named down to the control and edition | Haas and Siemens public; Fanuc not public |
 
 Rules for using them:
@@ -31,6 +33,8 @@ Rules for using them:
 - Facts only: which code exists and what it does. Descriptions are nclex's own
   words; no text or table of a source is copied, and no paid document is kept
   in the repository.
+- Each fact is read in the document itself, at the table or clause given here,
+  not in a summary of it.
 - A code that two sources describe differently is recorded here with both, and
   the dialect follows the one for its control.
 - LinuxCNC's documentation may confirm a behaviour; LinuxCNC is GPL-2.0 and
@@ -51,85 +55,108 @@ Rules for using them:
 
 ### `generic-iso`
 
-Sources read: GOST 20999-83 (tables of addresses, preparatory and
-miscellaneous functions, canned cycles, and the recommended initial state) and
-NISTIR 6556 (modal groups, sections 3.5 and 3.6 on G and M codes). The two
-agree on the core of the language and differ at its edges: GOST 20999-83 is a
-coding standard that leaves many codes to the control maker, NIST describes one
-interpreter for machining centres.
+Read on 2026-12-11, each in its own text:
 
-**The codes of revision 1 against the sources.** Revision 1 is the M-1.1 table
-of 0.3 plus nctab's profile. For the codes of M-1.1:
+- NISTIR 6556: Table 4 (modal groups, p. 20), Table 5 (G codes, p. 22),
+  Table 7 (M codes, p. 38), sections 3.6.1 to 3.6.3 (program stop and end,
+  spindle, tool change; pp. 38–39).
+- GOST 20999-83: Table 4 (preparatory functions, with its notes 1 to 6),
+  Table 5 (what they do), Table 7 (miscellaneous functions: before or after
+  the block's motion, until cancelled or in the block only), Table 8 (what
+  they do), section 8 (the recommended initial state).
+- ISO 6983-1:1982, the free preview: clauses 3.11 (units), 8.3 (tool offset),
+  11 (constant surface speed), 12 (dwell), 13 (states at power-on and after
+  `M02`/`M30`).
 
-| Code | Effect in revision 1 | GOST 20999-83 | NIST RS274NGC v3 | Source for a sourced revision |
+**How revision 5 is made.** NIST RS274NGC v3 is the primary source: of the
+open documents it is the only one that gives each code it lists one meaning.
+GOST 20999-83 is a coding standard that leaves much to the maker of a control
+(its notes 1 to 4 to Table 4); it confirms NIST's codes and adds codes NIST
+does not have. A code is in the tables when a source defines it and either
+nclex can express what it does to the state (M-1.1), or it changes nothing the
+state holds. A code that would leave a part of the state wrong (the motion
+mode, the feed mode, a position) is left out, so that `unknown-code` says that
+nclex does not follow it rather than nclex following it wrongly. Each code
+names one source: NIST where NIST defines it, GOST otherwise.
+
+**The codes of revision 5.**
+
+| Code | Effects | Source | GOST 20999-83 | NIST RS274NGC v3 |
 |---|---|---|---|---|
-| G0, G1, G2, G3 | rapid, linear, arcs | same | same | both |
-| G17, G18, G19 | planes | same | same | both |
-| G20, G21 | inch, mm | not assigned: the standard asks for a units code without naming it | inch, mm (modal group 6) | `nist-rs274ngc-v3` |
-| G28, G30 | reference return | not assigned (G28 permanently, G30 free) | return to home position 1 and 2 | `nist-rs274ngc-v3` |
-| G40, G41, G42 | compensation off, left, right | same | same | both |
-| G53 | reference return | cancels the work offsets, for one block | a move in machine coordinates, for one block | both: the end point is not in program coordinates |
-| G73, G74, G76 | cycles | not assigned | not known | none: a debt (no source), Fanuc's peck, reverse tapping and fine boring cycles |
-| G80 | cancel cycle | same | same | both |
-| G81 to G89 | cycles | the nine canned cycles | the nine canned cycles, the same in each code | both |
-| G90, G91 | absolute, incremental | same | same | both |
-| G94 | feed per minute | same | same | both |
-| G95 | feed per revolution | same | not known | `gost-20999-83` |
-| M2, M30 | spindle stop | end of program: stops the spindle, the coolant and the feed, and returns the control to its initial state | end of program: stops the spindle and the coolant, and resets plane, distance, feed mode, compensation and motion mode | both, and both add `coolant-off` |
-| M3, M4, M5 | spindle cw, ccw, stop | same | same | both |
-| M7, M8, M9 | coolant on, on, off | coolant 2 and 1 on, all off | mist and flood on, all off | both |
-| M19 | spindle stop | spindle stop at an angle | not known | `gost-20999-83` |
+| G0 | rapid | `nist-rs274ngc-v3` | rapid positioning | rapid positioning |
+| G1 | linear | `nist-rs274ngc-v3` | linear interpolation | linear interpolation |
+| G2, G3 | arc-cw, arc-ccw | `nist-rs274ngc-v3` | circular interpolation | circular or helical interpolation |
+| G4 | none | `nist-rs274ngc-v3` | dwell; its group is left to the control (note 2) | dwell, not modal |
+| G8, G9 | none | `gost-20999-83` | acceleration, deceleration, in the block only | not known |
+| G17, G18, G19 | planes | `nist-rs274ngc-v3` | planes | planes |
+| G20, G21 | inch, mm | `nist-rs274ngc-v3` | not defined (the standard asks for a units code without numbering it) | inch, millimetre |
+| G28, G30 | reference-return | `nist-rs274ngc-v3` | not defined (G28 permanently) | return to home, to the secondary home |
+| G40, G41, G42 | comp-off, comp-left, comp-right | `nist-rs274ngc-v3` | cancel tool compensation; cutter compensation left, right | cancel; cutter radius compensation left, right |
+| G43 | length-comp-positive | `nist-rs274ngc-v3` | tool position offset, positive | tool length offset, plus |
+| G49 | length-comp-off | `nist-rs274ngc-v3` | not defined | cancel tool length offset |
+| G53 | reference-return | `nist-rs274ngc-v3` | cancels the work offset, in the block only | a move in machine coordinates, in the block only |
+| G54 to G59 | none | `nist-rs274ngc-v3` | work offsets 1 to 6 | work coordinate systems 1 to 6 |
+| G59.1, G59.2, G59.3 | none | `nist-rs274ngc-v3` | not known | work coordinate systems 7 to 9 |
+| G61, G61.1, G64 | none | `nist-rs274ngc-v3` | not defined | path control: exact path, exact stop, continuous |
+| G80 | cancel-cycle | `nist-rs274ngc-v3` | cancel canned cycle | cancel motion mode |
+| G81 to G89 | cycle | `nist-rs274ngc-v3` | canned cycles 1 to 9 | the nine canned cycles |
+| G90, G91 | absolute, incremental | `nist-rs274ngc-v3` | absolute, incremental | absolute, incremental |
+| G94 | feed-per-minute | `nist-rs274ngc-v3` | feed per minute | units per minute |
+| G95 | feed-per-revolution | `gost-20999-83` | feed per revolution | not known |
+| G96, G97 | none | `gost-20999-83` | constant cutting speed, revolutions per minute (the `S` word's meaning) | not known |
+| G98, G99 | none | `nist-rs274ngc-v3` | not defined | return level of canned cycles |
+| M0, M1 | none | `nist-rs274ngc-v3` | program stop, stop with confirmation: spindle, coolant and feed stop until restarted | program stop, optional stop: the program pauses |
+| M2, M30 | spindle-stop, coolant-off, program-end | `nist-rs274ngc-v3` | end of program, end of data: spindle, feed and coolant stop | end of program: spindle and coolant stop, and modes are reset |
+| M3, M4 | spindle-cw, spindle-ccw | `nist-rs274ngc-v3` | spindle clockwise, counter-clockwise | spindle clockwise, counter-clockwise |
+| M5 | spindle-stop | `nist-rs274ngc-v3` | spindle stop, and coolant off | spindle stop |
+| M6 | spindle-stop, tool-change | `nist-rs274ngc-v3` | tool change, which may stop the spindle and the coolant | tool change; the spindle is stopped after it, the coolant is not |
+| M7, M8 | coolant-on | `nist-rs274ngc-v3` | coolant 2 and 1 on | mist and flood on |
+| M9 | coolant-off | `nist-rs274ngc-v3` | coolant off | mist and flood off |
+| M10, M11 | none | `gost-20999-83` | clamp, unclamp | not known |
+| M19 | spindle-stop | `gost-20999-83` | spindle stop at a set angle | not known |
+| M48, M49 | none | `nist-rs274ngc-v3` | cancel M49; cancel manual overrides | overrides enabled, disabled |
+| M58, M59 | none | `gost-20999-83` | cancel M59; constant spindle speed | not known |
+| M60 | none | `nist-rs274ngc-v3` | not defined | pallet change and program stop |
 
-**Codes the sources know that revision 1 does not.** These are known codes,
-with no effect unless the table says otherwise, for the complete tables of
-`generic-iso`:
+That is 50 G codes and 19 M codes, each with a source.
 
-- In both: G4 (dwell), G43 (length offset), G54 to G59 (work offsets), G92
-  (set position, no motion); M0 and M1 (program stop, optional stop), M6
-  (tool change), M48 and M49 (overrides on and off).
-- GOST 20999-83 only: G6 (parabolic interpolation), G8 and G9 (acceleration
-  and deceleration), G33, G34, G35 (thread cutting at constant, rising and
-  falling lead), G44 (negative length offset), G63 (tapping), G93 (inverse
-  time feed), G96 and G97 (constant surface speed, revolutions per minute);
-  M10 and M11 (clamp, unclamp), M58 and M59 (constant spindle speed off and
-  on).
-- NIST only: G10 (set coordinate data), G38.2 (probe), G49 (length offset
-  off), G59.1 to G59.3, G61, G61.1, G64 (path control), G92.1 to G92.3, G93,
-  G98 and G99 (return level of cycles); M60 (pallet change and stop).
+**Where the sources differ.** Revision 5 follows NIST:
 
-**Questions this raises,** for the specification before a sourced revision is
-written:
+- `M5`: GOST 20999-83 also switches the coolant off; NIST stops only the
+  spindle.
+- `M0`, `M1`: GOST 20999-83 stops the spindle, the coolant and the feed until
+  the program is restarted; NIST only pauses the program. They get no effect.
+- `M6`: NIST stops the spindle after the tool change; GOST 20999-83 says the
+  tool change may stop it. Revision 5 gives `M6` `spindle-stop`, so that a cut
+  after a tool change needs the spindle started again.
+- `G43`, `G40`: in GOST 20999-83 and in ISO 6983-1:1982 (clause 8.3), `G43`
+  and `G44` are a tool position offset added to or subtracted from the axis
+  values of the block, whether for one block or several is left to the control
+  (note 4), and `G40` may cancel them (note 3). In NIST `G43` is a tool length
+  offset, modal, cancelled by `G49`, and `G40` cancels the cutter compensation
+  only.
+- Units: ISO 6983-1:1982 (clause 3.11.2) names `G70` and `G71` for inch and
+  metric input, GOST 20999-83 names no code, NIST names `G20` and `G21`.
+- `M2`, `M30`: both stop the spindle and the coolant; NIST also resets the
+  plane, distance mode, feed mode, compensation and motion mode, GOST 20999-83
+  and ISO 6983-1:1982 recommend a reset. nclex gives them no reset: it would
+  matter only after the end of the program, which lint reports already.
 
-1. *Inverse time feed.* Both sources know G93, a feed mode the effects of
-   D-1.4 cannot express; a G93 program's feeds are misread as feed per minute.
-   A new effect `feed-inverse-time` (a new name, so allowed by D-1.4) would
-   need a state for it (M-1.1) and a rule for path times, which nclex does not
-   compute yet.
-2. *Thread cutting and tapping.* G33 to G35 and G63 are motions in GOST
-   20999-83 and stay modal; as known codes without effect, the state keeps the
-   previous motion. A `cycle`-like effect for them, or an effect `thread`, is
-   for the specification.
-3. *Program stop.* GOST 20999-83 has M0 and M1 stop the spindle and the
-   coolant until cycle start; NIST has them only pause the program. The state
-   after M0 is the one before it in practice, so a sourced revision gives M0
-   and M1 no effect.
-4. *G73, G74, G76.* No source for `generic-iso` knows them. Keeping them (a
-   debt) leaves programs as they read in 0.3; removing them makes those codes
-   unknown in `generic-iso` and ends their cycle state there. The second is the
-   correct one for a generic ISO control; it changes behaviour and needs the
-   changelog.
-5. *Initial state.* GOST 20999-83 recommends that the control start, and
-   return after M2 and M30, in G1 (contouring), G17, G40, G80, G90, G94 and
-   millimetres; NIST resets the same groups at program end. The initial state
-   of nclex (M-2.2) agrees on G17, G40, G90 and G94 and leaves the motion
-   mode and the units unknown, because a program cannot rely on a
-   recommendation; that stays.
-6. *Return to the initial state after M2/M30.* Both sources reset plane,
-   distance, feed mode, compensation and motion mode at program end. nclex
-   gives M2 and M30 only stop effects; a reset effect would matter only to
-   text after the end of the program, which lint already reports.
+**Left out of revision 5,** so that `unknown-code` reports them:
 
-Codes the sources leave to the control maker (GOST's "not assigned" and
-"permanently not assigned") stay outside the complete tables of `generic-iso`:
-a program that uses one is written for a particular control, and
-`unknown-code` says so, which is its purpose.
+- `G73`, `G74`, `G76`: no source knows them (GOST 20999-83 leaves `G64` to
+  `G79` undefined; NIST does not have them). They were in revisions 1 to 4 from
+  nctab's profile, as Fanuc's peck drilling, reverse tapping and fine boring
+  cycles.
+- `G6` (parabolic interpolation), `G33` to `G35` (thread cutting), `G63`
+  (tapping), `G38.2` (probing): motions nclex does not model; known, they would
+  leave the previous motion mode in the state.
+- `G93` (inverse time feed): in both sources, but a feed mode nclex does not
+  model; known, it would leave feed per minute in the state.
+- `G10`, `G92`, `G92.1` to `G92.3`: they set coordinates or offsets. Known,
+  `G10`'s axis words would be read as a move, and so would `G92`'s in
+  incremental mode.
+- `G44`: NIST does not have it, and GOST 20999-83 leaves whether it holds for
+  one block or several to the control.
+- `G70`, `G71`: only the withdrawn edition of ISO 6983 names them, and on Fanuc
+  lathes the same numbers are cycles.

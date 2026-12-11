@@ -11,3 +11,13 @@
 #   title = "..."      # the document, down to the control model
 #   edition = "..."    # edition or year
 #   access = "..."     # where it can be obtained
+
+[nist-rs274ngc-v3]
+title = "T. R. Kramer, F. M. Proctor, E. Messina: The NIST RS274NGC Interpreter, Version 3 (NISTIR 6556)"
+edition = "17 August 2000"
+access = "https://doi.org/10.6028/NIST.IR.6556 (public; a work of the US government)"
+
+[gost-20999-83]
+title = "GOST 20999-83: numerical control devices for metal-working equipment, coding of control program information (identical to ST SEV 3585-82)"
+edition = "1983, in force from 1 July 1984"
+access = "public: its text, in Russian, is freely published; the repository keeps none of it"
