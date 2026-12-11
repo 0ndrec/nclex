@@ -41,7 +41,8 @@ describe what the control accepts, and the per-unit tolerances planned in the
 
 **N-2.1 Diagnostic.** A diagnostic has a line (an index into the program, or
 none for a finding about the whole program), a severity (error, warning or
-info, in that order of rank), a code (a stable kebab-case identifier), a
+info, in that order of rank: the severities of the lexer's diagnostics,
+[lexical § 7](lexical.md#7-diagnostics)), a code (a stable kebab-case identifier), a
 category (N-2.8) and a message (English text, for people; programs read the
 code).
 

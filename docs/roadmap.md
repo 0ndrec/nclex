@@ -139,7 +139,7 @@ contracts are settled before it, so that later releases only add to them:
   caller's own gives its own. A caller chooses the codes to report by
   category as well as by code (N-2.4, N-2.8). A check that fits none of the
   three is not a rule of nclex
-- [ ] One `Severity` for the diagnostics of the lexer and of lint, with `Info`
+- [x] One `Severity` for the diagnostics of the lexer and of lint, with `Info`
 - [ ] Meaning from the dialect only. Effects for the tool change, the program
       end and tool length compensation join those of M-1.1; lint's rules, line
       kinds and the motion-mode query read effects and never a G or M code by

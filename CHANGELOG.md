@@ -103,6 +103,11 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 
 ### Changed
 
+- One `Severity` for the diagnostics of the lexer and of lint (lexical § 7,
+  N-2.1): `lex::Severity` gains `Info`, `as_str` and `Display`, and is no
+  longer `#[non_exhaustive]`, as there are three severities and no others;
+  `lint::Severity` is the same type. The lexer still reports only warnings.
+
 - Lint is about 2.1 to 2.5 times faster: the rules read each line's words from
   the walk's own pass over its tokens instead of passes of their own, and the
   unknown-code rule keeps the dialect's answers for whole codes.

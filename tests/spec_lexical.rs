@@ -549,6 +549,22 @@ fn diagnostic_codes_are_stable() {
 }
 
 #[test]
+fn severities_rank_error_warning_info_and_no_others() {
+    // § 7: three severities, in this order of rank.
+    assert!(Severity::Info < Severity::Warning && Severity::Warning < Severity::Error);
+    // No others: a match needs no wildcard arm.
+    let name = |severity: Severity| match severity {
+        Severity::Info => "info",
+        Severity::Warning => "warning",
+        Severity::Error => "error",
+    };
+    for severity in [Severity::Info, Severity::Warning, Severity::Error] {
+        assert_eq!(severity.as_str(), name(severity));
+        assert_eq!(severity.to_string(), name(severity));
+    }
+}
+
+#[test]
 fn token_spans_cover_the_line() {
     let dialect = Dialect::fanuc_mill();
     let spans: Vec<_> = tokens("G1 X2", &dialect).map(|t| t.span()).collect();

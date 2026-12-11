@@ -543,6 +543,22 @@ fn n2_5_counts_and_clean() {
 }
 
 #[test]
+fn n2_1_the_severities_are_those_of_the_lexer() {
+    // One type: a lint severity is a lexer severity.
+    let info: nclex::lex::Severity = Severity::Info;
+    assert!(info < nclex::lex::Severity::Warning);
+    // A lexer diagnostic and lint's report of it compare directly.
+    let dialect = Dialect::fanuc_mill();
+    let lexer = nclex::lex::tokens("X1 @", &dialect)
+        .find_map(|token| token.diagnostic())
+        .unwrap();
+    let summary = Lint::new()
+        .only(["unexpected-char"])
+        .run(&program("X1 @\n"));
+    assert_eq!(summary.diagnostics()[0].severity(), lexer.severity());
+}
+
+#[test]
 fn n2_1_severities_rank_error_warning_info() {
     assert!(Severity::Error > Severity::Warning);
     assert!(Severity::Warning > Severity::Info);

@@ -176,6 +176,10 @@ addresses `O`, `G` and `M` are fixed, not dialect fields.
 Codes are stable public identifiers. Every diagnostic carries the byte span of the
 token it concerns.
 
+A severity is one of error, warning and info, in that order of rank, and there
+are no others. Lint's diagnostics have the same severities
+([lint N-2.1](lint.md)); the lexer reports only warnings.
+
 ## 8. Test vectors (dialect `fanuc-mill`)
 
 Token notation: `Word(address, value, "text")`, `Kind("text")`; numeric values are
