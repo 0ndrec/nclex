@@ -11,7 +11,8 @@ use nclex::lint::{
     ArcProblems, AxisWordsConflict, Category, CompWithoutOffset, Context, CuttingWithoutSpindle,
     CycleWithoutCancel, Diagnostic, DuplicateAddress, FeedMissing, IncrementalNotRestored,
     LengthCompWithoutOffset, Lint, MissingDelimiter, MissingProgramEnd, ModalGroupConflict,
-    ParseIssues, Rule, Severity, SpeedWithoutSpindle, ToolNotChanged, UnknownCode, lint,
+    ParseIssues, Rule, Severity, SpeedWithoutSpindle, ToolNotChanged, UnknownCode, ZeroRadiusArc,
+    lint,
 };
 use nclex::program::{Line, Program};
 use nclex::state::State;
@@ -326,6 +327,7 @@ fn n2_4_the_built_in_codes() {
             "cycle-without-cancel",
             "modal-group-conflict",
             "axis-words-conflict",
+            "arc-zero-radius",
         ]
     );
     assert_eq!(Lint::empty().codes().count(), 0);
@@ -597,6 +599,7 @@ fn built_in_rules() -> Vec<Box<dyn Rule>> {
         Box::new(CycleWithoutCancel::default()),
         Box::new(ModalGroupConflict::default()),
         Box::new(AxisWordsConflict::default()),
+        Box::new(ZeroRadiusArc::default()),
     ]
 }
 
@@ -639,6 +642,7 @@ const CATEGORIES: [(Category, &[&str]); 3] = [
             "arc-r-full-circle",
             "arc-r-too-small",
             "arc-radius-mismatch",
+            "arc-zero-radius",
         ],
     ),
 ];

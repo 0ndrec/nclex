@@ -2,7 +2,10 @@
 #![cfg(feature = "lint")]
 
 use nclex::dialect::{Code, Dialect};
-use nclex::lint::{AxisWordsConflict, Diagnostic, Lint, ModalGroupConflict, Rule, Severity};
+use nclex::lint::{
+    ArcProblems, AxisWordsConflict, Category, Diagnostic, Lint, ModalGroupConflict, Rule, Severity,
+    ZeroRadiusArc,
+};
 use nclex::modal::{Effect, Spindle};
 use nclex::program::Program;
 
@@ -177,7 +180,7 @@ fn n7_rules_run_by_default() {
         .collect();
     assert!(codes.contains(&"modal-group-conflict"), "{codes:?}");
     assert!(codes.contains(&"axis-words-conflict"), "{codes:?}");
-    assert_eq!(Lint::new().codes().last(), Some("axis-words-conflict"));
+    assert_eq!(Lint::new().codes().last(), Some("arc-zero-radius"));
 }
 
 // --------------------------------------------------------------------- N-7.2
@@ -286,4 +289,156 @@ fn n7_2_many_codes_on_a_line() {
         axis_conflicts("G17 G21 G40 G49 G80 G90 G94 G98 G54 G1 G28 Z0"),
         ["G1 and G28 both take the axis words"]
     );
+}
+
+// --------------------------------------------------------------------- N-7.3
+
+/// The lines of the warnings of `ZeroRadiusArc` on `source` under `dialect`;
+/// each must be `arc-zero-radius`, `arc has zero radius`.
+fn zero_radius_in(dialect: Dialect, source: &str) -> Vec<usize> {
+    run_in(ZeroRadiusArc::default(), dialect, source)
+        .into_iter()
+        .map(|(line, severity, code, message)| {
+            assert_eq!(
+                (severity, code.as_str(), message.as_str()),
+                (Severity::Warning, "arc-zero-radius", "arc has zero radius"),
+                "{source:?}"
+            );
+            line.unwrap()
+        })
+        .collect()
+}
+
+fn zero_radius(source: &str) -> Vec<usize> {
+    zero_radius_in(Dialect::fanuc_mill(), source)
+}
+
+#[test]
+fn n7_3_the_centre_at_the_start_or_the_end() {
+    // Centre words left at zero: centre, start and end are one point.
+    assert_eq!(zero_radius("G0 X10 Y0\nG2 X10 Y0 I0 J0\n"), [1]);
+    assert_eq!(zero_radius("G0 X10 Y0\nG3 X10 Y0 I0\n"), [1]);
+    // A missing centre word is 0 (M-4.6).
+    assert_eq!(zero_radius("G0 X5 Y5\nG2 X5 Y5 J0\n"), [1]);
+    // The centre at the start, the end within the radius tolerance (0.001 mm).
+    assert_eq!(zero_radius("G0 X0 Y0\nG3 X0.001 Y0 I0 J0\n"), [1]);
+    // The centre at the end, the start within it.
+    assert_eq!(zero_radius("G0 X0 Y0\nG2 X0.001 Y0 I0.001\n"), [1]);
+    // A helix: only the plane counts.
+    assert_eq!(zero_radius("G0 X0 Y0 Z0\nG2 X0 Y0 Z-5 I0 J0\n"), [1]);
+    // Modal: a line of axis words in arc mode.
+    assert_eq!(zero_radius("G0 X0 Y0\nG2 X0 Y0 I0 J0\nX0 Y0 I0\n"), [1, 2]);
+}
+
+#[test]
+fn n7_3_the_plane_and_its_centre_words() {
+    // ZX: the centre words are I and K; a J word is not one of them.
+    assert_eq!(zero_radius("G18 G0 X0 Z0\nG2 X0 Z0 I0 K0\n"), [1]);
+    assert_eq!(zero_radius("G18 G0 X0 Z0\nG2 X0 Z0 I0 J5\n"), [1]);
+    assert_eq!(zero_radius("G19 G0 Y1 Z1\nG3 Y1 Z1 J0 K0\n"), [1]);
+    // XY with only a centre word of another plane: no centre word of its own.
+    assert_eq!(zero_radius("G0 X0 Y0\nG2 X0 Y0 K0\n"), Vec::<usize>::new());
+}
+
+#[test]
+fn n7_3_absolute_centres() {
+    let absolute = || Dialect::new("abs").unwrap().with_absolute_arc_centres(true);
+    // The centre words are the centre itself (M-4.6).
+    assert_eq!(
+        zero_radius_in(absolute(), "G0 X3 Y4\nG2 X3 Y4 I3 J4\n"),
+        [1]
+    );
+    // I0 J0 is the origin, five from the start: a full circle.
+    assert_eq!(
+        zero_radius_in(absolute(), "G0 X3 Y4\nG2 X3 Y4 I0 J0\n"),
+        Vec::<usize>::new()
+    );
+}
+
+#[test]
+fn n7_3_not_a_zero_radius() {
+    for source in [
+        // A full circle, a half circle.
+        "G0 X0 Y0\nG2 X0 Y0 I5\n",
+        "G0 X0 Y0\nG2 X10 Y0 I5\n",
+        // The radii differ by more than the tolerance: arc-radius-mismatch.
+        "G0 X0 Y0\nG2 X0.002 Y0 I0 J0\n",
+        "G0 X0 Y0\nG2 X10 Y0 I10\n",
+        // R arcs: arc-r-full-circle and arc-r-too-small.
+        "G0 X0 Y0\nG2 X0 Y0 R0\n",
+        "G0 X0 Y0\nG2 X1 Y0 R0\n",
+        // Both R and centre words, neither: N-5.1 steps 1 and 2.
+        "G0 X0 Y0\nG2 X0 Y0 I0 R1\n",
+        "G0 X0 Y0\nG2 X0 Y0\n",
+        // The start unknown.
+        "G2 X0 Y0 I0 J0\n",
+        // A centre word without a number.
+        "G0 X0 Y0\nG2 X0 Y0 I[#1] J0\n",
+        "G0 X0 Y0\nG2 X0 Y0 I#1 J0\n",
+        // Not an arc: a linear move with centre words, a line of no motion.
+        "G0 X0 Y0\nG1 X0 Y0 I0 J0 F100\n",
+        "G0 X0 Y0\nG2 X1 Y0 I0.5\nG4 P1\n",
+    ] {
+        assert_eq!(zero_radius(source), Vec::<usize>::new(), "{source:?}");
+    }
+}
+
+#[test]
+fn n7_3_the_radius_tolerance_of_the_lines_units() {
+    // Inches: 0.0001.
+    assert_eq!(zero_radius("G20 G0 X0 Y0\nG3 X0.0001 Y0 I0\n"), [1]);
+    assert_eq!(
+        zero_radius("G20 G0 X0 Y0\nG3 X0.0002 Y0 I0\n"),
+        Vec::<usize>::new()
+    );
+    // The dialect's tolerance, compared exactly.
+    let loose = Dialect::new("loose")
+        .unwrap()
+        .with_radius_tolerance(nclex::modal::Units::Millimetre, "0.5".parse().unwrap())
+        .unwrap();
+    assert_eq!(zero_radius_in(loose, "G0 X0 Y0\nG2 X0.3 Y0.4 I0\n"), [1]);
+}
+
+#[test]
+fn n7_3_one_finding_per_line_with_arc_problems() {
+    // ArcProblems reports nothing where ZeroRadiusArc warns, and the other way
+    // round: never both on a line.
+    let program = Program::new(
+        "G0 X0 Y0\nG2 X0 Y0 I0 J0\nG2 X0.002 Y0 I0\nG2 X0.002 Y0 R0\n",
+        Dialect::fanuc_mill(),
+    )
+    .unwrap();
+    let found: Vec<_> = Lint::empty()
+        .with_rule(ArcProblems::default())
+        .with_rule(ZeroRadiusArc::default())
+        .run(&program)
+        .diagnostics()
+        .iter()
+        .map(|d| (d.line().unwrap(), d.code()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (1, "arc-zero-radius"),
+            (2, "arc-radius-mismatch"),
+            (3, "arc-r-full-circle")
+        ]
+    );
+}
+
+#[test]
+fn n7_3_a_modal_rule_that_runs_by_default() {
+    assert_eq!(ZeroRadiusArc::default().codes(), ["arc-zero-radius"]);
+    assert_eq!(ZeroRadiusArc::default().category(), Category::Modal);
+    let program = Program::new("G0 X0 Y0\nG2 X0 Y0 I0 J0\n", Dialect::fanuc_mill()).unwrap();
+    let summary = nclex::lint::lint(&program);
+    assert!(
+        summary
+            .diagnostics()
+            .iter()
+            .any(|d| d.code() == "arc-zero-radius" && d.line() == Some(1))
+    );
+    let only = Lint::new().only(["arc-zero-radius"]).run(&program);
+    assert_eq!(only.diagnostics().len(), 1);
+    assert_eq!(only.warnings(), 1);
 }
