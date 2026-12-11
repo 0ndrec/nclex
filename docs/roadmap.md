@@ -196,8 +196,9 @@ on one of them has to follow at most once.
       point was written ([L-5.1](spec/lexical.md))
 - [ ] Structure: more `M` codes in a block than the dialect allows, with no
       limit in a dialect that gives none
-- [ ] Modal: a zero-radius arc (`I J K` all zero, start and end equal), the
-      one arc that N-5 lets through
+- [x] Modal: a zero-radius arc (`I J K` all zero, start and end equal), the
+      one arc that N-5 lets through: a warning `arc-zero-radius`
+      ([N-7.3](spec/lint.md))
 - [ ] 0.5.0 published on crates.io by the release workflow
 
 ## M6 — Foundations for tools → 0.6.0
