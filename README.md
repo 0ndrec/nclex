@@ -198,20 +198,29 @@ assert!(lathe.is_axis('C') && !lathe.is_axis('Y'));
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-…or, with the `serde` feature, from a file in any serde format; the fields are
-those of nctab's machine profiles:
+…or, with the `serde` feature, from a file in any serde format, here based on
+a built-in dialect and saying only what differs. The
+[dialect guide](docs/dialects.md) shows every key and how to check a dialect:
 
 ```rust
 # #[cfg(feature = "serde")] {
 use nclex::dialect::Dialect;
+use nclex::modal::Effect;
 
 let dialect: Dialect = toml::from_str(r#"
-    id = "my-mill"
+    format = 2
+    name = "my-mill"
+    base = "fanuc-mill"
+    base_revision = 4
     comment = [";"]
     axes = ["X", "Y", "Z", "A"]
+
+    [add.M]
+    "88" = { effects = ["coolant-on"], description = "Through-spindle coolant on" }
 "#)?;
 assert!(dialect.semicolon_comments() && !dialect.paren_comments());
 assert!(dialect.is_axis('A') && !dialect.is_axis('B'));
+assert!(dialect.effects('M', 88).contains(Effect::Coolant(true)));
 # }
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
@@ -322,6 +331,9 @@ follow after 1.0.
 | [Streaming and decoding specification](docs/spec/stream.md) | Reading programs line by line from any `BufRead`; decoding files as the reference does |
 | [Query specification](docs/spec/query.md) | Search for text, words and codes; tool changes, motion modes, blocks |
 | [Modal state specification](docs/spec/state.md) | Code effects in dialects, the state of every line (`sim`), geometry |
+| [Lint specification](docs/spec/lint.md) | The rules of `lint` (`lint`), their codes, categories and messages |
+| [Dialect specification](docs/spec/dialect.md) | Dialect fields, codes and effects, files of format 2, built-in dialects and their revisions, nctab's profiles |
+| [Dialects: a guide](docs/dialects.md) | Making a dialect from a file or in code, every key and effect, checking it on a program |
 | [Compatibility with nctab](docs/compatibility.md) | What the differential test compares, and every difference from nctab |
 | [Testing](docs/testing.md) | Test-driven workflow and the kinds of tests we keep |
 | [Releasing](docs/releasing.md) | The crates.io quality bar and release checklist |

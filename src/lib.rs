@@ -83,3 +83,8 @@ pub mod text;
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
 struct ReadmeDoctests;
+
+// So do the examples of the dialect guide.
+#[cfg(doctest)]
+#[doc = include_str!("../docs/dialects.md")]
+struct DialectGuideDoctests;

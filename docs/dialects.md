@@ -1,0 +1,400 @@
+# Dialects: a guide
+
+A dialect tells nclex how one control reads a program: which characters start
+comments, which letters are axes, what each `G` and `M` code does. nclex reads
+no code by its number. Everything a code does comes from the dialect, so a
+control that differs from the built-in ones is described by data, never by a
+change to nclex.
+
+This guide shows how to make a dialect, from a file or in code, and how to
+check it. The [dialect specification](spec/dialect.md) is the reference: every
+rule below links to it. The examples in this guide are run by the tests
+(`tests/guide_dialects.rs`), so they stay correct as nclex changes.
+
+## 1. Start from a built-in dialect
+
+nclex has five built-in dialects. Their data starts from nctab's machine
+profiles and is kept under revisions ([D-5](spec/dialect.md)):
+
+| Name | Control | Plane before `G17`–`G19` |
+|---|---|---|
+| `fanuc-mill` | Fanuc milling | XY |
+| `fanuc-turn` | Fanuc turning | ZX |
+| `haas-mill` | Haas mills | XY |
+| `siemens-iso` | Siemens in ISO mode (`;` comments only) | XY |
+| `generic-iso` | a generic ISO 6983 control | XY |
+
+All five start in millimetres. When your control is close to one of them,
+start from it: a file based on it says only what differs (section 2). When it
+is not close to any, write a complete file (section 3) or build the dialect in
+code (section 5).
+
+```rust
+use nclex::dialect::Dialect;
+use nclex::modal::{Plane, Units};
+
+for name in Dialect::BUILT_IN {
+    let dialect = Dialect::built_in(name).unwrap();
+    assert_eq!(dialect.default_units(), Units::Millimetre);
+}
+assert_eq!(Dialect::fanuc_turn().default_plane(), Plane::ZX);
+assert_eq!(Dialect::built_in_revision("fanuc-mill"), Some(4));
+```
+
+## 2. A file based on a built-in dialect
+
+With the `serde` feature a dialect is read from a file in any serde format.
+The examples are TOML. This file describes a machining centre with a Fanuc
+control, a fourth axis, through-spindle coolant and no polar coordinates:
+
+```toml
+format = 2
+name = "shop-vmc"
+base = "fanuc-mill"
+base_revision = 4
+axes = ["X", "Y", "Z", "A"]   # the whole list: no B or C on this machine
+default_units = "inch"
+
+[add.G]
+"43.4" = { description = "Tool centre point control" }
+
+[add.M]
+"88" = { effects = ["coolant-on"], description = "Through-spindle coolant on" }
+"89" = { effects = ["coolant-off"], description = "Through-spindle coolant off" }
+
+[replace.M]
+"30" = { effects = ["spindle-stop", "coolant-off", "program-end"], description = "End of program" }
+
+[remove]
+G = ["15", "16"]   # polar coordinates
+```
+
+Load it with any serde format crate. Here the text is a shorter file, inline;
+from disk it is `std::fs::read_to_string("shop-vmc.toml")?`:
+
+```rust
+# #[cfg(feature = "serde")] {
+use nclex::dialect::Dialect;
+use nclex::modal::{Effect, Units};
+
+let text = r#"
+format = 2
+name = "shop-vmc"
+base = "fanuc-mill"
+base_revision = 4
+axes = ["X", "Y", "Z", "A"]
+default_units = "inch"
+
+[add.M]
+"88" = { effects = ["coolant-on"] }
+"#;
+let vmc: Dialect = toml::from_str(text)?;
+assert_eq!(vmc.name(), "shop-vmc");
+assert!(vmc.is_axis('A') && !vmc.is_axis('B'));
+assert_eq!(vmc.default_units(), Units::Inch);
+assert!(vmc.effects('M', 88).contains(Effect::Coolant(true)));
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+What a based file holds ([D-3.2](spec/dialect.md)):
+
+- `format = 2`, `name`, `base` and `base_revision` are required.
+- Any key of section 4 may be given, and replaces the base's value whole:
+  `axes` is the whole list, and `[words]`, if given, names all five
+  addresses. Each tolerance key is a value of its own.
+- `[add.G]`, `[add.M]` add codes the base does not know; `[replace.G]`,
+  `[replace.M]` replace the whole entry of a code it knows, effects and
+  description together; `[remove]` lists codes it knows that your control does
+  not. A based file has no `[codes]`.
+
+**`base_revision`** is the revision of the built-in dialect the file was
+written against. When a new nclex changes that dialect's data, it raises the
+revision, and your file is refused with a message that names both revisions.
+Nothing changes under you without notice. Read what changed in the
+[changelog](../CHANGELOG.md), under the dialect's name and new revision, then
+either update `base_revision` or freeze the dialect (section 3).
+
+```toml
+# refused: base_revision
+format = 2
+name = "shop-vmc"
+base = "fanuc-mill"
+base_revision = 1
+```
+
+## 3. A complete file
+
+A complete file gives every key and every code. It depends on no built-in
+data, so it means the same dialect in every later version of nclex. Here is a
+router whose control knows only `( )` comments and the codes it needs for its
+effects:
+
+```toml
+format = 2
+name = "shop-router"
+comment = ["()"]
+program_delimiters = ["%"]
+block_skip = "/"
+block_number = "N"
+axes = ["X", "Y", "Z"]
+arc_centres = "incremental"
+arc_tolerance_mm = "0.002"
+arc_tolerance_inch = "0.0002"
+radius_tolerance_mm = "0.001"
+radius_tolerance_inch = "0.0001"
+default_units = "mm"
+default_plane = "xy"
+complete_codes = []   # the tables list only the codes with effects
+
+[words]
+tool = "T"
+radius_offset = "D"
+length_offset = "H"
+feed = "F"
+speed = "S"
+
+[codes.G]
+"0" = { effects = ["rapid"], description = "Rapid positioning" }
+"1" = { effects = ["linear"] }
+"2" = { effects = ["arc-cw"] }
+"3" = { effects = ["arc-ccw"] }
+"17" = { effects = ["plane-xy"] }
+"20" = { effects = ["inch"] }
+"21" = { effects = ["mm"] }
+"90" = { effects = ["absolute"] }
+"91" = { effects = ["incremental"] }
+
+[codes.M]
+"3" = { effects = ["spindle-cw"] }
+"5" = { effects = ["spindle-stop"] }
+"6" = { effects = ["tool-change"] }
+"30" = { effects = ["spindle-stop", "program-end"] }
+```
+
+You rarely write one by hand. nclex always writes a dialect in the complete
+form, keys in a fixed order ([D-3.5](spec/dialect.md)), so the easy way to get
+one is to load a based file and write it back. This is also how a dialect is
+frozen against changes to its base:
+
+```rust
+# #[cfg(feature = "serde")] {
+use nclex::dialect::Dialect;
+
+let based = "format = 2\nname = \"shop-vmc\"\nbase = \"fanuc-mill\"\nbase_revision = 4\n";
+let vmc: Dialect = toml::from_str(based)?;
+let complete = toml::to_string(&vmc)?;
+assert!(complete.starts_with("format = 2\nname = \"shop-vmc\"\n"));
+assert!(!complete.contains("base"));
+// It reads back as the same dialect.
+assert_eq!(toml::from_str::<Dialect>(&complete)?, vmc);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+A built-in dialect cannot be written back under its own name: a file cannot
+take the name of a built-in dialect ([D-1.2](spec/dialect.md)). Base a file on
+it under a name of your own, as above.
+
+## 4. The keys
+
+| Key | Values | Meaning | Rule |
+|---|---|---|---|
+| `name` | 1 to 64 characters from `a–z`, `0–9`, `-`, starting with a letter; not a built-in name | Names the dialect, in messages such as `unknown-code` | [D-1.2](spec/dialect.md) |
+| `comment` | `[";"]`, `["()"]` or both | `;` to the end of the line, `( … )` | [L-3](spec/lexical.md) |
+| `program_delimiters` | a list of single characters | Characters that start and end a program, such as `%` | L-3 |
+| `block_skip` | one character, or `""` for none | The block-skip mark, such as `/` | L-3 |
+| `block_number` | one letter | The address of block numbers, such as `N` | L-3 |
+| `axes` | a list of letters | The addresses of axis words | L-3 |
+| `arc_centres` | `"incremental"` or `"absolute"` | `I J K` as offsets from the start point, or as a point | [M-1.3](spec/state.md) |
+| `arc_tolerance_mm`, `arc_tolerance_inch` | a decimal string of at least 0 | How far the half chord of an `R` arc may exceed `\|R\|`, in a line in those units | M-1.5 |
+| `radius_tolerance_mm`, `radius_tolerance_inch` | a decimal string of at least 0 | How far the end radius of an `I J K` arc may differ from its start radius, in a line in those units | [N-1.4](spec/lint.md) |
+| `default_units` | `"mm"` or `"inch"` | The units of the lines before the first `G20` or `G21` | M-2.2 |
+| `default_plane` | `"xy"`, `"zx"` or `"yz"` | The plane of the lines before the first plane code | M-2.2 |
+| `complete_codes` | `[]`, `["G"]`, `["M"]` or `["G", "M"]` | The addresses whose tables list every code the control knows | [D-1.3](spec/dialect.md) |
+| `[words]` | `tool`, `radius_offset`, `length_offset`, `feed`, `speed`: one letter each | The addresses of the tool, offset, feed and speed words | M-1.2 |
+| `[codes.G]`, `[codes.M]` | code entries | The codes the control knows (section 6) | D-1.3 |
+
+Tolerances are strings (`"0.002"`, not `0.002`) so that they are read exactly
+as written. The built-in dialects have 0.002 and 0.001 in millimetres, and
+0.0002 and 0.0001 in inches, as inch programs are written with one decimal
+more.
+
+Letters and characters must not clash ([D-2.1](spec/dialect.md)). The axes,
+the block address, the five word addresses and the letters whose meaning is
+fixed (`G`, `M`, `O`, `I`, `J`, `K`, `R`) are pairwise different. The block
+skip, the program delimiters and the comment characters are pairwise
+different, and none is a letter or a digit.
+
+## 5. A dialect in code
+
+The same dialect can be built in code. `Dialect::new` starts from the fields
+and codes of `generic-iso`, and each builder checks the dialect. A builder
+that would break a rule returns an error and leaves the dialect unchanged.
+
+```rust
+use nclex::dialect::{Code, Dialect, WordRole};
+use nclex::modal::{Effect, Plane, Units};
+
+let lathe = Dialect::new("shop-lathe")?
+    .with_axes(['X', 'Z', 'C'])?
+    .with_default_plane(Plane::ZX)
+    .with_default_units(Units::Inch)
+    .with_arc_tolerance(Units::Inch, "0.0005".parse()?)?
+    .with_code(
+        'M',
+        "88".parse()?,
+        Code::new()
+            .with_effect(Effect::Coolant(true))?
+            .with_description("Through-spindle coolant on")?,
+    )?
+    .with_complete_table('M', false)?;
+assert!(lathe.is_axis('C') && !lathe.is_axis('Y'));
+assert!(lathe.effects('M', 88).contains(Effect::Coolant(true)));
+
+// A letter changes roles in two steps, through a letter that has none:
+// here `T` becomes an axis and the tool address moves to `Q`.
+let lathe = lathe
+    .with_address(WordRole::Tool, 'Q')?
+    .with_axes(['X', 'Z', 'C', 'T'])?;
+assert_eq!(lathe.address(WordRole::Tool), 'Q');
+assert!(Dialect::new("shop")?.with_axes(['X', 'T']).is_err());
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+## 6. Codes and effects
+
+A code is a key in `[codes.G]` or `[codes.M]` (or `[add.…]`, `[replace.…]`),
+written as its value without the address, in its shortest form: `"0"`, `"1"`,
+`"54.1"`, never `"01"`, `"G1"` or `"54.10"` ([D-3.3](spec/dialect.md)). In
+TOML a key with a point must be quoted. An unquoted `54.1` is a table `54`
+holding `1`, and nclex refuses it with a message that shows the quoted key.
+
+Each entry has `effects`, a list that may be empty, and an optional
+`description` of 1 to 80 characters. `{}` is a code the control knows that
+changes no state. Only whole codes from 0 to 65535 may have effects: `G43.4`
+can be known, with a description, but has none.
+
+The effects ([D-1.4](spec/dialect.md)):
+
+| Group | Effects |
+|---|---|
+| motion | `rapid`, `linear`, `arc-cw`, `arc-ccw`, `cycle` (the code is the cycle), `cancel-cycle` |
+| plane | `plane-xy`, `plane-zx`, `plane-yz` |
+| distance | `absolute`, `incremental` |
+| compensation | `comp-off`, `comp-left`, `comp-right` |
+| length compensation | `length-comp-off`, `length-comp-positive`, `length-comp-negative` |
+| units | `inch`, `mm` |
+| feed mode | `feed-per-minute`, `feed-per-revolution` |
+| reference return | `reference-return` |
+| spindle | `spindle-cw`, `spindle-ccw`, `spindle-stop` |
+| coolant | `coolant-on`, `coolant-off` |
+| tool change | `tool-change` |
+| program end | `program-end` |
+
+A code has at most one effect of each group. `M30` may stop the spindle, turn
+the coolant off and end the program. No code may both start and stop the
+spindle. `tool-change` and `program-end` change no state, but lint reads them.
+A `T` word followed by a move with no `tool-change` code in between gets the
+info `tool-not-changed` ([N-4.7](spec/lint.md)), and a program with no
+`program-end` code gets `missing-program-end` (N-4.8). A dialect with no code
+of `tool-change`, such as `fanuc-turn`, which selects tools by the `T` word
+alone, gets no `tool-not-changed`.
+
+**Complete tables.** `complete_codes` names the addresses whose table lists
+every code the control knows. For those addresses lint warns `unknown-code`
+on any other code ([N-3.3](spec/lint.md)). Leave an address out when its table
+lists only the codes you need for their effects, so that every other code is
+not a warning. The router above does that for both addresses.
+
+## 7. Check the dialect on a program
+
+Run a program you know through the state walk and lint (features `sim` and
+`lint`), and look at what changes:
+
+```rust
+# #[cfg(feature = "lint")] {
+use nclex::dialect::{Code, Dialect};
+use nclex::lint::lint;
+use nclex::modal::Effect;
+use nclex::program::Program;
+use nclex::state::states;
+
+let source = "%\nO1\nT1 M6\nS1000 M3\nM88\nG0 X0 Y0\nG5 X1\nM30\n%\n";
+
+// fanuc-mill does not know M88 or G5.
+let program = Program::new(source, Dialect::fanuc_mill())?;
+let unknown: Vec<_> = lint(&program)
+    .diagnostics()
+    .iter()
+    .filter(|d| d.code() == "unknown-code")
+    .map(|d| d.message().to_owned())
+    .collect();
+assert_eq!(unknown, ["M88 is not in profile fanuc-mill", "G5 is not in profile fanuc-mill"]);
+
+// In the shop's dialect M88 turns the coolant on.
+let coolant = Code::new().with_effect(Effect::Coolant(true))?;
+let shop = Dialect::fanuc_mill().with_code('M', "88".parse()?, coolant)?;
+let program = Program::new(source, shop)?;
+let coolant_on: Vec<_> = states(&program).map(|(_, state)| state.coolant()).collect();
+assert_eq!(coolant_on[3..6], [false, true, true]);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+A file that breaks a rule is refused, never repaired. The message names the
+key or code and, where there is one, the fix ([D-4](spec/dialect.md)): a
+missing key, a key of the other form, a code key not in its shortest form, two
+effects of one group, a letter with two roles, a tolerance written as a number.
+
+```toml
+# refused: arc_tolerance_mm
+format = 2
+name = "shop-vmc"
+base = "fanuc-mill"
+base_revision = 4
+arc_tolerance_mm = 0.002   # a number, not a string
+```
+
+## 8. Older files and nctab's profiles
+
+**Files of nclex 0.3**, without `format`, are still read until 1.0, as 0.3
+read them ([D-3.6](spec/dialect.md)). Convert them once: the example program
+writes the dialect in format 2 next to the original and never changes the
+original.
+
+```bash
+cargo run --example convert_dialect --features serde -- shop.toml
+# writes shop.format2.toml
+```
+
+**nctab's machine profiles** are read by the adapter `dialect::nctab::Profile`
+([D-6](spec/dialect.md)), as nctab reads them:
+
+```rust
+# #[cfg(feature = "serde")] {
+use nclex::dialect::nctab::Profile;
+
+let profile: Profile = toml::from_str("id = \"router\"\nlabel = \"Router\"\nunits = \"inch\"")?;
+assert_eq!(profile.label(), "Router");
+let dialect = profile.into_dialect();
+assert_eq!(dialect.name(), "router");
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+## 9. Checklist
+
+1. Start from the closest built-in dialect, or from a complete file if none is
+   close.
+2. Set the axes, the comment forms and the word addresses your control uses.
+3. Set `default_units` and `default_plane` to what the control assumes before
+   a program sets them.
+4. Add, replace or remove codes from the control's manual. Give each code
+   that changes the state its effects, and `tool-change` and `program-end` to
+   the codes that change tools and end programs.
+5. Decide which tables are complete.
+6. Run a few known programs through the state walk and lint (section 7).
+7. Keep the file under version control. When nclex refuses its
+   `base_revision`, read the changelog, then update the revision or freeze
+   the dialect.
