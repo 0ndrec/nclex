@@ -159,7 +159,7 @@ contracts are settled before it, so that later releases only add to them:
       units, so 0.002 was coarser in an inch program. LinuxCNC, for
       comparison, accepts 0.00005 in or 0.00127 mm for `R` and about 0.028 mm
       (configurable) for the radius difference of `I J K` arcs
-- [ ] 0.4.0 published on crates.io by the release workflow
+- [x] 0.4.0 published on crates.io by the release workflow
 
 ## M5 — Dialect data → 0.5.0
 
