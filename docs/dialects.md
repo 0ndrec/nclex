@@ -14,7 +14,8 @@ rule below links to it. The examples in this guide are run by the tests
 ## 1. Start from a built-in dialect
 
 nclex has five built-in dialects. Their data starts from nctab's machine
-profiles and is kept under revisions ([D-5](spec/dialect.md)):
+profiles, `generic-iso`'s from public documents, and is kept under revisions
+([D-5](spec/dialect.md)):
 
 | Name | Control | Plane before `G17`–`G19` |
 |---|---|---|
@@ -22,7 +23,7 @@ profiles and is kept under revisions ([D-5](spec/dialect.md)):
 | `fanuc-turn` | Fanuc turning | ZX |
 | `haas-mill` | Haas mills | XY |
 | `siemens-iso` | Siemens in ISO mode (`;` comments only) | XY |
-| `generic-iso` | a generic ISO 6983 control | XY |
+| `generic-iso` | a generic ISO 6983 control, after NIST RS274NGC and GOST 20999-83 | XY |
 
 All five start in millimetres. When your control is close to one of them,
 start from it: a file based on it says only what differs (section 2). When it

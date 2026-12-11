@@ -37,8 +37,10 @@ This is the table nctab builds into its state walk and its rules; the nctab
 adapter gives it to every profile, the tool change as the profile says
 ([D-6.2](dialect.md)). The built-in dialects hold it in their data (D-5.1),
 with two differences: the length compensation codes only where the dialect
-knows them, and no tool change in `fanuc-turn`. A dialect can map or unmap
-any code.
+knows them, and no tool change in `fanuc-turn`; `generic-iso` follows its
+sources from its revision 5 instead (no `G73`, `G74`, `G76`; `M6` also stops
+the spindle, `M2` and `M30` also the coolant). A dialect can map or unmap any
+code.
 From 0.4 the effects are part of a dialect's code table ([D-1.3, D-1.4](dialect.md)),
 and a code may have one effect of each group.
 

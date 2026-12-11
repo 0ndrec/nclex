@@ -306,6 +306,25 @@ N-1.4), where 0.3 had one value whatever the units: in millimetres those of
 revision 3, 0.002 for `R` arcs and 0.001 for `I J K` arcs, and in inches the
 same with one decimal more, 0.0002 and 0.0001.
 
+Revision 5 of `generic-iso` is the first with a source for every code. NIST
+RS274NGC v3 is its primary source, as the one open document that gives each
+code it lists one meaning; GOST 20999-83 confirms NIST's codes and adds codes
+NIST does not have. A code is known when a source defines it and either its
+effect on the state is one of D-1.4, or it changes nothing the state holds; a
+code that would leave a part of the state wrong (the motion mode, the feed
+mode, a position) stays unknown, so that `unknown-code` reports it. Where the
+sources differ, revision 5 follows NIST. Against revision 4:
+
+- `G73`, `G74` and `G76` are unknown: no source knows them;
+- `M6` also has `spindle-stop`, and `M2` and `M30` also `coolant-off`;
+- `G8`, `G9`, `G55` to `G59`, `G59.1` to `G59.3`, `G61`, `G61.1`, `G64`,
+  `G96`, `G97`, `G98`, `G99`, `M10`, `M11`, `M48`, `M49`, `M58`, `M59` and
+  `M60` are known, without effect.
+
+The codes, their sources, where the sources differ and what was left out and
+why are in `docs/research/code-dictionaries.md`. `Dialect::new` and
+`Dialect::default` take the codes of `generic-iso`, so they have these too.
+
 **D-5.2 Sources.** `data/sources.toml` lists the documents the data comes from,
 each with an identifier, title, edition or year, and where it can be obtained.
 A source is a document about the controls: a standard (ISO 6983-1, GOST
