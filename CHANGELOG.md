@@ -8,6 +8,17 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-11
+
+Lint (milestone 4, feature `lint`) and dialect files of format 2 (feature
+`serde`): what a control would refuse in a program, or what is probably a
+mistake, in 24 codes of three categories (syntax, structure, modal), checked
+against nctab's check. Every meaning now comes from the dialect: no G or M
+code is read by its number, so a control of one's own needs data, not a change
+to nclex ([dialect guide](docs/dialects.md)). The API of 0.3 breaks where
+marked **Breaking** below; dialect files of 0.3 keep loading, deprecated, and
+convert with the example `convert_dialect`.
+
 ### Added
 
 - Dialects hold codes as in the [dialect specification](docs/spec/dialect.md)
@@ -474,7 +485,8 @@ The first release: the lexer (milestone 1). Minimum supported Rust version: 1.85
   allocation; line splitting alone about 970 MiB/s (`cargo bench`, x86-64
   desktop, Windows, Rust 1.100).
 
-[Unreleased]: https://github.com/0ndrec/nclex/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/0ndrec/nclex/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/0ndrec/nclex/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/0ndrec/nclex/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/0ndrec/nclex/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/0ndrec/nclex/compare/v0.2.0...v0.2.1

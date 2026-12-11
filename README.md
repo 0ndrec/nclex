@@ -16,11 +16,12 @@
 **A lossless, dialect-aware lexer and toolkit for CNC programs (ISO 6983 / RS-274
 "G-code"), built for tools that must handle programs of millions of lines exactly.**
 
-> **Status: 0.3.** The lexer (milestone 1), the program store with edits,
-> streaming and queries (milestone 2), and modal state with path lengths
-> (milestone 3, feature `sim`) are released. Lint and dialect files (0.4) are in
-> progress, and the API may change between 0.x versions. 1.0 freezes these
-> parts and adds no others: see the [roadmap](docs/roadmap.md).
+> **Status: 0.4.** The lexer (milestone 1), the program store with edits,
+> streaming and queries (milestone 2), modal state with path lengths
+> (milestone 3, feature `sim`), and lint with dialect files of format 2
+> (milestone 4, features `lint` and `serde`) are released. The API may change
+> between 0.x versions. 1.0 freezes these parts and adds no others: see the
+> [roadmap](docs/roadmap.md).
 
 ## Why
 
@@ -49,6 +50,7 @@ shared foundation:
 cargo add nclex                    # lexer, program store, streaming, queries
 cargo add nclex --features serde   # also load dialects from TOML or JSON
 cargo add nclex --features sim     # also modal state and path lengths
+cargo add nclex --features lint    # also lint (with sim)
 ```
 
 ## Examples
@@ -302,6 +304,40 @@ let lengths = path_lengths(&program, 3);
 assert_eq!(lengths.cutting().to_string(), "97.832");
 assert_eq!(lengths.total().to_string(), "150.832");
 assert_eq!((lengths.measured(), lengths.unmeasured()), (5, 2));
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+### Lint
+
+With the `lint` feature, nclex reports what a control would refuse in a
+program, or what is probably a mistake. Each code has one category, syntax,
+structure or modal, and messages name the dialect's own codes:
+
+```rust
+# #[cfg(feature = "lint")] {
+use nclex::dialect::Dialect;
+use nclex::lint::{Category, Lint, Severity, lint};
+use nclex::program::Program;
+
+let source = "%\nO1000\nT1 M6\nG0 X0 Y0 S1000 M3\nG1 X10 F200\nG2 X20 Y0 R4.9\nG91 G0 Z5\nM30\n%\n";
+let program = Program::new(source, Dialect::fanuc_mill())?;
+
+let summary = lint(&program);
+let found: Vec<_> = summary
+    .diagnostics()
+    .iter()
+    .map(|d| (d.line(), d.severity(), d.code(), d.message()))
+    .collect();
+assert_eq!(found, [
+    (Some(5), Severity::Error, "arc-r-too-small", "chord is longer than 2*R4.9"),
+    (Some(8), Severity::Warning, "incremental-not-restored",
+     "program ends in G91 (G90 is never restored)"),
+]);
+assert_eq!((summary.errors(), summary.warnings()), (1, 1));
+
+// Choose what to report by code or by category.
+assert!(Lint::new().only_in([Category::Structure]).run(&program).is_clean());
 # }
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
