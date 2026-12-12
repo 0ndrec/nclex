@@ -739,6 +739,7 @@ impl Lint {
             .with_rule(ModalGroupConflict::default())
             .with_rule(AxisWordsConflict::default())
             .with_rule(ZeroRadiusArc::default())
+            .with_rule(TooManyMCodes::default())
     }
 
     /// No rule at all, to run only the rules given with
@@ -834,7 +835,7 @@ impl Lint {
     ///
     /// let codes: Vec<_> = Lint::new().codes().collect();
     /// assert_eq!(codes.first(), Some(&"unclosed-comment"));
-    /// assert_eq!(codes.last(), Some(&"arc-zero-radius"));
+    /// assert_eq!(codes.last(), Some(&"too-many-m-codes"));
     /// ```
     pub fn codes(&self) -> impl Iterator<Item = &'static str> + '_ {
         self.rules
@@ -1447,6 +1448,15 @@ impl LineWords<'_> {
         letter(address)
             .and_then(|index| self.counts.get(index))
             .is_some_and(|&count| count > 0)
+    }
+
+    /// The number of the line's words with `address`, up to 255: a line
+    /// with 255 or more is asked its tokens again.
+    fn count(&self, address: char) -> u8 {
+        letter(address)
+            .and_then(|index| self.counts.get(index))
+            .copied()
+            .unwrap_or(0)
     }
 
     /// Whether the line has two words or more with `address`.
@@ -2675,5 +2685,66 @@ impl Rule for ZeroRadiusArc {
                 message,
             );
         }
+    }
+}
+
+/// A line with more `M` words than the dialect allows in a block (N-7.4,
+/// D-1.5), whatever their values: the control refuses it. An error
+/// `too-many-m-codes`; a dialect with no limit judges no line.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::lint::{Lint, TooManyMCodes};
+/// use nclex::program::Program;
+///
+/// let program = Program::new("M3 M8 M7 M9 M5\n", Dialect::generic_iso())?;
+/// let summary = Lint::empty().with_rule(TooManyMCodes::default()).run(&program);
+/// let diagnostic = &summary.diagnostics()[0];
+/// assert_eq!(diagnostic.code(), "too-many-m-codes");
+/// assert_eq!(diagnostic.message(), "5 M codes in a block; generic-iso allows at most 4");
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct TooManyMCodes {}
+
+impl Rule for TooManyMCodes {
+    fn codes(&self) -> &'static [&'static str] {
+        &["too-many-m-codes"]
+    }
+
+    fn category(&self) -> Category {
+        Category::Structure
+    }
+
+    fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {
+        let dialect = cx.dialect();
+        let Some(limit) = dialect.max_m_codes() else {
+            return;
+        };
+        let counted = cx.words().count('M');
+        if counted <= limit.get() {
+            return;
+        }
+        let count = if counted == u8::MAX {
+            // The summary stops counting at 255: count the words themselves.
+            let mut words = line.tokens();
+            let mut count = 0_usize;
+            while words.next_word(b'M').is_some() {
+                count += 1;
+            }
+            count
+        } else {
+            usize::from(counted)
+        };
+        cx.report(
+            Some(line.index()),
+            Severity::Error,
+            "too-many-m-codes",
+            format_args!(
+                "{count} M codes in a block; {} allows at most {limit}",
+                dialect.name()
+            ),
+        );
     }
 }

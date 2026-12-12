@@ -14,6 +14,14 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   warning `arc-zero-radius` for an arc with centre words whose centre is its
   start or end point while its radii agree, such as `G2 X10 Y0 I0 J0` from
   X10 Y0, the one arc that `ArcProblems` lets through.
+- The M codes a block may have (D-1.5): `Dialect::max_m_codes` and
+  `with_max_m_codes`, and the key `max_m_codes` in dialect files, which a
+  complete file may leave out for no limit and which is written only when
+  there is one. Lint rule `TooManyMCodes` (N-7.4), built in, in the structure
+  category: an error `too-many-m-codes` for a block with more `M` words than
+  that. `generic-iso`, and so `Dialect::new`, allows four, from NIST
+  RS274NGC v3; the other built-in dialects, nctab's profiles and the files of
+  0.3 have no limit.
 
 ### Changed
 
@@ -23,8 +31,9 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   `M6` also stops the spindle, and `M2` and `M30` also switch the coolant off;
   `G8`, `G9`, `G55` to `G59`, `G59.1` to `G59.3`, `G61`, `G61.1`, `G64`, `G96`
   to `G99`, `M10`, `M11`, `M48`, `M49`, `M58`, `M59` and `M60` are known,
-  without effect. `Dialect::new` and `Dialect::default` take these codes. A
-  file based on `generic-iso` revision 4 is refused until it names revision 5.
+  without effect, and a block has at most four `M` words. `Dialect::new` and
+  `Dialect::default` take these codes and that limit. A file based on
+  `generic-iso` revision 4 is refused until it names revision 5.
   The codes without a source fall from 359 to 311.
 - The data files of the built-in dialects name a `source` only for a code with
   a document behind it. The 359 codes that come from nctab's profiles have

@@ -191,8 +191,11 @@ on one of them has to follow at most once.
       decimal-point programming is on), on the addresses a dialect names for
       it, off in a dialect that names none; the lexer already keeps whether a
       point was written ([L-5.1](spec/lexical.md))
-- [ ] Structure: more `M` codes in a block than the dialect allows, with no
-      limit in a dialect that gives none
+- [x] Structure: more `M` codes in a block than the dialect allows, with no
+      limit in a dialect that gives none: an error `too-many-m-codes`
+      ([N-7.4](spec/lint.md)); `generic-iso` allows four, as NIST RS274NGC
+      does, and the other built-in dialects give no limit until a source
+      gives theirs ([D-1.5](spec/dialect.md))
 - [x] Modal: a zero-radius arc (`I J K` all zero, start and end equal), the
       one arc that N-5 lets through: a warning `arc-zero-radius`
       ([N-7.3](spec/lint.md))

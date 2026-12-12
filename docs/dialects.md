@@ -214,6 +214,7 @@ it under a name of your own, as above.
 | `default_units` | `"mm"` or `"inch"` | The units of the lines before the first `G20` or `G21` | M-2.2 |
 | `default_plane` | `"xy"`, `"zx"` or `"yz"` | The plane of the lines before the first plane code | M-2.2 |
 | `complete_codes` | `[]`, `["G"]`, `["M"]` or `["G", "M"]` | The addresses whose tables list every code the control knows | [D-1.3](spec/dialect.md) |
+| `max_m_codes` | an integer from 0 to 255; may be left out | The most `M` words a block may have; 0 or none for no limit | [D-1.5](spec/dialect.md) |
 | `[words]` | `tool`, `radius_offset`, `length_offset`, `feed`, `speed`: one letter each | The addresses of the tool, offset, feed and speed words | M-1.2 |
 | `[codes.G]`, `[codes.M]` | code entries | The codes the control knows (section 6) | D-1.3 |
 
@@ -308,6 +309,13 @@ every code the control knows. For those addresses lint warns `unknown-code`
 on any other code ([N-3.3](spec/lint.md)). Leave an address out when its table
 lists only the codes you need for their effects, so that every other code is
 not a warning. The router above does that for both addresses.
+
+**M codes per block.** `max_m_codes` is the most `M` words your control
+accepts in one block; lint reports a block with more as the error
+`too-many-m-codes` ([N-7.4](spec/lint.md)). Give it only when you know your
+control's limit. Left out, or 0, there is no limit. `generic-iso`, and so
+`Dialect::new`, allows four, as NIST RS274NGC does; the other built-in
+dialects give none.
 
 ## 7. Check the dialect on a program
 

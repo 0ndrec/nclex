@@ -44,6 +44,7 @@ Three principles decide every rule below:
 | default plane | XY, ZX or YZ: the plane of the lines before the first code that sets it | M-2.2 |
 | codes | the G and M codes the control knows (D-1.3) | |
 | complete tables | the addresses whose code table lists every code the control knows (D-1.3) | N-3.3 |
+| M codes per block | the most `M` words a block may have, or no limit (D-1.5) | [N-7.4](lint.md) |
 
 **D-1.2 Name.** A name is 1 to 64 characters from `a–z`, `0–9` and `-`,
 starting with a letter. The names of the built-in dialects (D-5.1) are theirs:
@@ -97,6 +98,12 @@ What a code does is its effects alone: nclex reads no G or M code by its
 number ([G4](../goals.md)). A control whose codes differ from the built-in
 dialects' is described by data, a dialect value or file, never by a change to
 nclex.
+
+**D-1.5 M codes per block.** A dialect gives the most `M` words a block may
+have, a number from 1 to 255, or no limit. A control that accepts fewer than a
+block holds refuses the block, and lint reports it (N-7.4). With no limit, no
+block is judged by its number of `M` words; a dialect with no source for the
+limit of its control gives none.
 
 ## 2. Consistency
 
@@ -161,6 +168,14 @@ speed = "S"
 
 `codes.G` and `codes.M` must both be present; either may be empty (`{}`).
 
+`max_m_codes` (D-1.5) is the one key a complete file may leave out: it came
+after 0.4, and a file of 0.4 has none. Its value is an integer from 0 to 255,
+0 for no limit; no key is 0. It comes after `complete_codes`:
+
+```toml
+max_m_codes = 1                  # one M code per block; 0 for no limit
+```
+
 **D-3.2 Form based on a built-in dialect.** The file names a built-in dialect
 and the revision of its data (D-5.3) it was written against, and then says
 only what differs:
@@ -209,7 +224,9 @@ per unit system, `_mm` and `_inch`, as LinuxCNC has: one key holds one value.
 format 2, with no `base`; this is how a dialect based on a built-in is frozen,
 and how a file of 0.3 is converted (section 8). Keys come in the
 order of D-3.1, codes in increasing value, effects in the order of D-1.4, and
-every code key in its shortest form. Equal dialects give the same text, and a
+every code key in its shortest form. `max_m_codes` is written only when the
+dialect has a limit, so that a dialect without one is written as 0.4 wrote
+it. Equal dialects give the same text, and a
 written dialect reads back as an equal dialect, unless its name is one a file
 cannot take (D-4, case 12): a built-in dialect, or a dialect read from nctab's
 profiles or a file of 0.3 under a built-in name or another name outside D-1.2.
@@ -265,7 +282,8 @@ the key or code concerned and, where there is one, the fix:
    character.
 10. **Complete tables** naming an address other than `G` and `M`, or one twice;
     **default units** other than `"mm"` and `"inch"`; a **default plane**
-    other than `"xy"`, `"zx"` and `"yz"`.
+    other than `"xy"`, `"zx"` and `"yz"`; **`max_m_codes`** that is not an
+    integer from 0 to 255.
 11. **Decimals** written as numbers (the message shows the string form), or
    below 0.
 12. **Name** that is not a valid name or is the name of a built-in dialect.
@@ -319,11 +337,15 @@ sources differ, revision 5 follows NIST. Against revision 4:
 - `M6` also has `spindle-stop`, and `M2` and `M30` also `coolant-off`;
 - `G8`, `G9`, `G55` to `G59`, `G59.1` to `G59.3`, `G61`, `G61.1`, `G64`,
   `G96`, `G97`, `G98`, `G99`, `M10`, `M11`, `M48`, `M49`, `M58`, `M59` and
-  `M60` are known, without effect.
+  `M60` are known, without effect;
+- a block has at most four `M` words (D-1.5), as NIST RS274NGC v3 allows
+  (section 3.3.5); GOST 20999-83 gives no limit.
 
 The codes, their sources, where the sources differ and what was left out and
 why are in `docs/research/code-dictionaries.md`. `Dialect::new` and
-`Dialect::default` take the codes of `generic-iso`, so they have these too.
+`Dialect::default` take the codes and the limit of `generic-iso`, so they
+have these too. The other built-in dialects give no limit until a source
+gives theirs.
 
 **D-5.2 Sources.** `data/sources.toml` lists the documents the data comes from,
 each with an identifier, title, edition or year, and where it can be obtained.
@@ -331,7 +353,9 @@ A source is a document about the controls: a standard (ISO 6983-1, GOST
 20999-83), a public reference (NIST RS274NGC), or a manufacturer's manual,
 named down to the control model and edition. Descriptions are written in nclex's own words; no text or table is
 copied from a source. A code entry names its source as `source`, one of those
-identifiers. A code with no `source` comes from nctab's profiles (revision 1)
+identifiers. A data file gives a limit of M codes per block (D-1.5) only with
+its source, as `max_m_codes_source` after `max_m_codes`. A code with no
+`source` comes from nctab's profiles (revision 1)
 and has no document behind it yet: a debt. A test counts the codes without a
 source and fails if the count grows above the number recorded in the test,
 which only ever goes down, so a code that a revision adds has a source. The
@@ -390,6 +414,8 @@ refused, as nctab refuses it.
 - The tolerances, which nctab profiles do not have, are those of the built-in
   dialects: arc tolerance 0.002 mm and 0.0002 in (M-1.5), radius tolerance
   0.001 mm and 0.0001 in (N-1.4).
+- The M codes per block, which nctab profiles do not have, have no limit
+  (D-1.5).
 
 **D-6.3 One way.** The adapter only reads. A dialect is written in nclex's form
 (D-3.5); nctab's profiles stay nctab's files.

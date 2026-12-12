@@ -376,6 +376,8 @@ impl ProfileFile {
         let mut dialect = Dialect::generic_iso();
         dialect.codes = Cow::Borrowed(&[]);
         dialect.complete = 0;
+        // nctab's profiles give no limit of M codes (D-6.2).
+        dialect.max_m_codes = None;
         let dialect = self.words(dialect)?;
         let mut dialect = self.codes(dialect)?;
         dialect.default_units = match self.units {

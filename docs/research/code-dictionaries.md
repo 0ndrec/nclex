@@ -120,6 +120,14 @@ names one source: NIST where NIST defines it, GOST otherwise.
 
 That is 50 G codes and 19 M codes, each with a source.
 
+**M codes per block** (D-1.5): NIST RS274NGC v3 allows a line zero to four
+`M` words, and no two of one modal group (section 3.3.5). GOST 20999-83 gives
+no limit: its sections 2.4 and 2.5 limit only repeated dimension words and
+interpolation parameters, and `G` words of one group. `generic-iso` allows four, from NIST. The rule on two `M` words of
+one modal group is not taken: nclex's modal groups (D-1.4) hold the effects
+of the state, not NIST's groups of `M` codes, which also hold codes without
+effect (`M0`, `M1`, `M60` with `M2` and `M30`).
+
 **Where the sources differ.** Revision 5 follows NIST:
 
 - `M5`: GOST 20999-83 also switches the coolant off; NIST stops only the

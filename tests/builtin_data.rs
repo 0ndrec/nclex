@@ -7,6 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
+use std::num::NonZeroU8;
 use std::path::PathBuf;
 
 use nclex::dialect::{Dialect, WordRole};
@@ -39,6 +40,12 @@ struct DataFile {
     default_units: String,
     default_plane: String,
     complete_codes: Vec<String>,
+    /// The M codes per block (D-1.5), 0 or absent for no limit, and the
+    /// source of a limit (D-5.2).
+    #[serde(default)]
+    max_m_codes: u8,
+    #[serde(default)]
+    max_m_codes_source: Option<String>,
     words: Words,
     codes: Codes,
 }
@@ -230,6 +237,11 @@ fn every_built_in_dialect_equals_its_data_file() {
                 "{name}: complete table {address}"
             );
         }
+        assert_eq!(
+            dialect.max_m_codes(),
+            NonZeroU8::new(file.max_m_codes),
+            "{name}: M codes per block"
+        );
         let words = [
             (WordRole::Tool, &file.words.tool),
             (WordRole::RadiusOffset, &file.words.radius_offset),
@@ -291,6 +303,16 @@ fn every_source_is_listed_and_described() {
                     "{name}: code {key} has the unknown source {source:?}"
                 );
             }
+        }
+        // A limit of M codes has its source, and a source has its limit.
+        match (file.max_m_codes, &file.max_m_codes_source) {
+            (0, None) => {}
+            (0, Some(source)) => panic!("{name}: a source {source:?} for no limit"),
+            (limit, None) => panic!("{name}: the limit {limit} has no source"),
+            (limit, Some(source)) => assert!(
+                sources.contains_key(source),
+                "{name}: the limit {limit} has the unknown source {source:?}"
+            ),
         }
     }
 }
@@ -643,6 +665,7 @@ fn generated_tables() -> String {
         writeln!(out, "pub(super) const {constant}: Builtin = Builtin {{").unwrap();
         writeln!(out, "    revision: {},", file.revision).unwrap();
         writeln!(out, "    complete: {complete},").unwrap();
+        writeln!(out, "    max_m_codes: {},", file.max_m_codes).unwrap();
         let units = match file.default_units.as_str() {
             "mm" => "Millimetre",
             "inch" => "Inch",

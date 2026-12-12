@@ -118,7 +118,7 @@ time a move takes, is not a rule of nclex (see the non-goals in
 | Category | Codes |
 |---|---|
 | syntax | `unclosed-comment`, `word-no-value`, `bad-macro`, `unexpected-char`, `number-out-of-range` (N-3.1) |
-| structure | `duplicate-address` (N-3.2), `unknown-code` (N-3.3), `length-comp-without-offset` (N-4.2), `missing-program-end` (N-4.8), `missing-delimiter` (N-4.9), `modal-group-conflict` (N-7.1), `axis-words-conflict` (N-7.2) |
+| structure | `duplicate-address` (N-3.2), `unknown-code` (N-3.3), `length-comp-without-offset` (N-4.2), `missing-program-end` (N-4.8), `missing-delimiter` (N-4.9), `modal-group-conflict` (N-7.1), `axis-words-conflict` (N-7.2), `too-many-m-codes` (N-7.4) |
 | modal | `comp-without-offset` (N-4.1), `cutting-without-spindle` (N-4.3), `speed-without-spindle` (N-4.4), `incremental-not-restored` (N-4.5), `feed-missing` (N-4.6), `tool-not-changed` (N-4.7), `cycle-without-cancel` (N-4.10), the five codes of `ArcProblems` (N-5.1) and `arc-zero-radius` (N-7.3) |
 
 The sections of this specification follow where the rules come from (nctab's
@@ -363,3 +363,10 @@ lets through: with start and end equal it is `arc-r-full-circle`, and
 otherwise `R0` is `arc-r-too-small`. When the radii differ by more than `r_t`,
 the line is `arc-radius-mismatch` (N-5.1) and not `arc-zero-radius`, so a line
 has at most one of the two.
+
+**N-7.4 `TooManyMCodes`.** A line with more words of address `M` than the
+dialect's M codes per block (D-1.5), whatever their values, gets an error
+`too-many-m-codes`: `5 M codes in a block; generic-iso allows at most 4` (the
+number of `M` words, the dialect's name and its limit). The dialect gives the
+most its control accepts, so a block with more is one the control refuses. A
+dialect with no limit judges no line. Words in comments are not words (L-6).

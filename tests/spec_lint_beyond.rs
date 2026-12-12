@@ -4,7 +4,7 @@
 use nclex::dialect::{Code, Dialect};
 use nclex::lint::{
     ArcProblems, AxisWordsConflict, Category, Diagnostic, Lint, ModalGroupConflict, Rule, Severity,
-    ZeroRadiusArc,
+    TooManyMCodes, ZeroRadiusArc,
 };
 use nclex::modal::{Effect, Spindle};
 use nclex::program::Program;
@@ -180,7 +180,7 @@ fn n7_rules_run_by_default() {
         .collect();
     assert!(codes.contains(&"modal-group-conflict"), "{codes:?}");
     assert!(codes.contains(&"axis-words-conflict"), "{codes:?}");
-    assert_eq!(Lint::new().codes().last(), Some("arc-zero-radius"));
+    assert_eq!(Lint::new().codes().last(), Some("too-many-m-codes"));
 }
 
 // --------------------------------------------------------------------- N-7.2
@@ -441,4 +441,96 @@ fn n7_3_a_modal_rule_that_runs_by_default() {
     let only = Lint::new().only(["arc-zero-radius"]).run(&program);
     assert_eq!(only.diagnostics().len(), 1);
     assert_eq!(only.warnings(), 1);
+}
+
+// --------------------------------------------------------------------- N-7.4
+
+/// A dialect that allows `n` M codes in a block.
+fn allowing(n: u8) -> Dialect {
+    Dialect::new("shop")
+        .unwrap()
+        .with_max_m_codes(core::num::NonZeroU8::new(n))
+}
+
+fn too_many_in(dialect: Dialect, source: &str) -> Found {
+    run_in(TooManyMCodes::default(), dialect, source)
+}
+
+#[test]
+fn n7_4_more_m_codes_than_the_dialect_allows() {
+    assert_eq!(
+        too_many_in(Dialect::generic_iso(), "G0 X1\nM3 M8 M7 M9 M5\n"),
+        vec![(
+            Some(1),
+            Severity::Error,
+            "too-many-m-codes".to_owned(),
+            "5 M codes in a block; generic-iso allows at most 4".to_owned(),
+        )]
+    );
+    assert_eq!(
+        too_many_in(allowing(1), "M3 S1000 M8\n"),
+        vec![(
+            Some(0),
+            Severity::Error,
+            "too-many-m-codes".to_owned(),
+            "2 M codes in a block; shop allows at most 1".to_owned(),
+        )]
+    );
+}
+
+#[test]
+fn n7_4_every_m_word_counts_whatever_its_value() {
+    let lines = |source: &str| -> Vec<usize> {
+        too_many_in(allowing(1), source)
+            .into_iter()
+            .map(|(line, ..)| line.unwrap())
+            .collect()
+    };
+    // Unknown codes, expressions, fractions, lower case, a block skipped.
+    assert_eq!(lines("M999 M3\n"), [0]);
+    assert_eq!(lines("M#1 M3\n"), [0]);
+    assert_eq!(lines("M1.5 m3\n"), [0]);
+    assert_eq!(lines("/M3 M8\n"), [0]);
+    // One per line.
+    assert_eq!(lines("M3 M8\nM9\nM5 M9 M30\n"), [0, 2]);
+    // A word in a comment is no word (L-6), and each line is judged alone.
+    assert_eq!(lines("M3 (M8)\n"), Vec::<usize>::new());
+    assert_eq!(lines("M3 ;M8\n"), Vec::<usize>::new());
+    assert_eq!(lines("M3\nM8\n"), Vec::<usize>::new());
+}
+
+#[test]
+fn n7_4_the_count_is_exact_on_a_long_line() {
+    let source = "M1 ".repeat(300) + "\n";
+    let found = too_many_in(allowing(1), &source);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].3, "300 M codes in a block; shop allows at most 1");
+}
+
+#[test]
+fn n7_4_no_limit_judges_no_line() {
+    let source = "M3 M8 M7 M9 M5 M1 M0\n";
+    for name in ["fanuc-mill", "fanuc-turn", "haas-mill", "siemens-iso"] {
+        let dialect = Dialect::built_in(name).unwrap();
+        assert_eq!(too_many_in(dialect, source), Found::new(), "{name}");
+    }
+    assert_eq!(
+        too_many_in(Dialect::generic_iso().with_max_m_codes(None), source),
+        Found::new()
+    );
+    assert_eq!(too_many_in(allowing(4), "M3 M8 M7 M9\n"), Found::new());
+}
+
+#[test]
+fn n7_4_a_structure_rule_that_runs_by_default() {
+    assert_eq!(TooManyMCodes::default().codes(), ["too-many-m-codes"]);
+    assert_eq!(TooManyMCodes::default().category(), Category::Structure);
+    let program = Program::new("M3 M8 M7 M9 M5\n", Dialect::generic_iso()).unwrap();
+    let summary = nclex::lint::lint(&program);
+    assert!(
+        summary
+            .diagnostics()
+            .iter()
+            .any(|d| d.code() == "too-many-m-codes" && d.line() == Some(0))
+    );
 }
