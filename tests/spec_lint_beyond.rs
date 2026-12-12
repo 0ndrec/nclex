@@ -3,8 +3,8 @@
 
 use nclex::dialect::{Code, Dialect};
 use nclex::lint::{
-    ArcProblems, AxisWordsConflict, Category, Diagnostic, Lint, ModalGroupConflict, Rule, Severity,
-    TooManyMCodes, ZeroRadiusArc,
+    ArcProblems, AxisWordsConflict, Category, Diagnostic, ImpliedPoint, Lint, ModalGroupConflict,
+    Rule, Severity, TooManyMCodes, ZeroRadiusArc,
 };
 use nclex::modal::{Effect, Spindle};
 use nclex::program::Program;
@@ -180,7 +180,7 @@ fn n7_rules_run_by_default() {
         .collect();
     assert!(codes.contains(&"modal-group-conflict"), "{codes:?}");
     assert!(codes.contains(&"axis-words-conflict"), "{codes:?}");
-    assert_eq!(Lint::new().codes().last(), Some("too-many-m-codes"));
+    assert_eq!(Lint::new().codes().last(), Some("number-without-point"));
 }
 
 // --------------------------------------------------------------------- N-7.2
@@ -532,5 +532,112 @@ fn n7_4_a_structure_rule_that_runs_by_default() {
             .diagnostics()
             .iter()
             .any(|d| d.code() == "too-many-m-codes" && d.line() == Some(0))
+    );
+}
+
+// --------------------------------------------------------------------- N-7.5
+
+/// A dialect that names `addresses` for an implied point.
+fn implied(addresses: &str) -> Dialect {
+    Dialect::new("fanuc-shop")
+        .unwrap()
+        .with_implied_point(addresses.chars())
+        .unwrap()
+}
+
+fn without_point_in(dialect: Dialect, source: &str) -> Found {
+    run_in(ImpliedPoint::default(), dialect, source)
+}
+
+/// The texts named by the warnings of `source` under `implied("XYZ")`, with
+/// their lines.
+fn unpointed(source: &str) -> Vec<(usize, String)> {
+    without_point_in(implied("XYZ"), source)
+        .into_iter()
+        .map(|(line, _, _, message)| {
+            let text = message.split(' ').next().unwrap().to_owned();
+            (line.unwrap(), text)
+        })
+        .collect()
+}
+
+#[test]
+fn n7_5_a_number_without_a_point_on_a_named_address() {
+    assert_eq!(
+        without_point_in(implied("XYZ"), "G0 X10 Y2.5 Z0\n"),
+        vec![(
+            Some(0),
+            Severity::Warning,
+            "number-without-point".to_owned(),
+            "X10 has no decimal point: fanuc-shop reads it in least input increments".to_owned(),
+        )]
+    );
+}
+
+#[test]
+fn n7_5_one_warning_per_word_in_order() {
+    assert_eq!(
+        unpointed("G1 X10 Y-20 Z+3 F100\nG1 X1. Y2.\nZ5\n"),
+        [
+            (0, "X10".to_owned()),
+            (0, "Y-20".to_owned()),
+            (0, "Z+3".to_owned()),
+            (2, "Z5".to_owned()),
+        ]
+    );
+    // Lower case and leading zeros as written; a skipped block too.
+    assert_eq!(
+        unpointed("x010\n/Y7\n"),
+        [(0, "x010".to_owned()), (1, "Y7".to_owned())]
+    );
+}
+
+#[test]
+fn n7_5_what_is_not_judged() {
+    let none = Vec::<(usize, String)>::new();
+    // A point, before or after the digits.
+    assert_eq!(unpointed("X10. Y.5 Z-.25\n"), none);
+    // Zero, however written.
+    assert_eq!(unpointed("X0 Y00 Z-0\n"), none);
+    // Expressions, numbers out of range, comments.
+    assert_eq!(unpointed("X#1 Y[2+3]\n"), none);
+    assert_eq!(unpointed("X1234567890123456789012\n"), none);
+    assert_eq!(unpointed("G0 (X10) X1. ;Y20\n"), none);
+    // Addresses the dialect does not name.
+    assert_eq!(unpointed("G1 F100 S1200 T1 M3 A10\n"), none);
+}
+
+#[test]
+fn n7_5_block_numbers_are_not_words() {
+    let found = without_point_in(implied("NX"), "N10 X1.\nN20 X2\n");
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        found[0].3,
+        "X2 has no decimal point: fanuc-shop reads it in least input increments"
+    );
+}
+
+#[test]
+fn n7_5_a_dialect_naming_no_address_judges_no_word() {
+    for name in Dialect::BUILT_IN {
+        let dialect = Dialect::built_in(name).unwrap();
+        assert_eq!(
+            without_point_in(dialect, "G1 X10 Y20 Z30 F100\n"),
+            Found::new()
+        );
+    }
+}
+
+#[test]
+fn n7_5_a_syntax_rule_that_runs_by_default() {
+    assert_eq!(ImpliedPoint::default().codes(), ["number-without-point"]);
+    assert_eq!(ImpliedPoint::default().category(), Category::Syntax);
+    let program = Program::new("G0 X10\n", implied("X")).unwrap();
+    let summary = nclex::lint::lint(&program);
+    assert!(
+        summary
+            .diagnostics()
+            .iter()
+            .any(|d| d.code() == "number-without-point" && d.line() == Some(0))
     );
 }
