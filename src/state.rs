@@ -557,6 +557,21 @@ impl PartialEq for State {
 
 impl Eq for State {}
 
+impl State {
+    /// Whether `other` is this state exactly: equal, and with every decimal at
+    /// the same scale (M-3.3).
+    fn is_identical(&self, other: &Self) -> bool {
+        let parts = |value: Option<Decimal>| value.map(|v| (v.mantissa(), v.scale()));
+        self == other
+            && parts(self.feed) == parts(other.feed)
+            && parts(self.speed) == parts(other.speed)
+            && (0..AXES).all(|slot| {
+                parts(self.axes.start(slot)) == parts(other.axes.start(slot))
+                    && parts(self.axes.end(slot)) == parts(other.axes.end(slot))
+            })
+    }
+}
+
 impl fmt::Debug for State {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         /// The known positions, as `X: start → end`.
@@ -947,14 +962,17 @@ pub fn states_in(program: &Program, range: Range<usize>) -> States<'_> {
 }
 
 /// The state of any line of a program that changes, without walking from its
-/// first line (M-3.2, M-3.3).
+/// first line (M-3.2–M-3.6).
 ///
-/// The index keeps a snapshot of the state every `stride` lines, taken as walks
-/// pass them; [`state_at`](Self::state_at) starts from the nearest snapshot at or
-/// before the line, so it applies at most `stride` lines. After an edit,
-/// [`update`](Self::update) forgets the snapshots below the first changed line,
-/// and only those. An index belongs to one program: pass the same program to
-/// every call, and tell it about every edit.
+/// The index keeps snapshots of the state, one every `stride` lines, taken as
+/// walks pass them; [`state_at`](Self::state_at) starts from the nearest
+/// snapshot at or before the line that the index trusts. After an edit,
+/// [`update`](Self::update) keeps the snapshots above it, forgets those inside
+/// it and moves those below it; the first walk that reaches a moved snapshot
+/// checks it, so that the snapshots after an edit whose effect has ended are
+/// kept. An index notices a program it was not used with, or one edited without
+/// `update`, and starts over: it never gives a state that a fresh walk would
+/// not.
 ///
 /// ```
 /// use nclex::dialect::Dialect;
@@ -975,9 +993,22 @@ pub fn states_in(program: &Program, range: Range<usize>) -> States<'_> {
 #[derive(Debug, Clone)]
 pub struct StateIndex {
     stride: NonZeroUsize,
-    /// `snapshots[k]` is the state before line `k × stride`; the first is the
-    /// initial state, set on first use.
-    snapshots: Vec<State>,
+    /// The snapshots, by line; the first, before line 0, is set on first use.
+    snapshots: Vec<Snapshot>,
+    /// How many snapshots from the first are linked, and so trusted (M-3.3).
+    trusted: usize,
+    /// The stamp of the program the snapshots are of (M-3.5).
+    stamp: Option<u64>,
+}
+
+/// The state before a line (M-3.2).
+#[derive(Debug, Clone)]
+struct Snapshot {
+    line: usize,
+    state: State,
+    /// Whether the state is what applying the lines from the snapshot before
+    /// gives (M-3.3).
+    linked: bool,
 }
 
 impl StateIndex {
@@ -1015,6 +1046,8 @@ impl StateIndex {
         Self {
             stride,
             snapshots: Vec::new(),
+            trusted: 0,
+            stamp: None,
         }
     }
 
@@ -1069,26 +1102,140 @@ impl StateIndex {
         if line >= program.line_count() {
             return None;
         }
-        let stride = self.stride.get();
-        if self.snapshots.is_empty() {
-            self.snapshots.push(State::initial(program.dialect()));
-        }
-        let k = (line / stride).min(self.snapshots.len() - 1);
-        let mut state = self.snapshots.get(k)?.clone();
+        self.serve(program);
         let words = Words::of(program.dialect());
-        let mut next = k * stride;
-        for current in program.lines_in(next..line + 1) {
-            state.apply(current, &words);
-            next += 1;
-            // Only snapshots the walk goes past, before a line it applies.
-            if next <= line && next % stride == 0 && next / stride == self.snapshots.len() {
-                self.snapshots.push(state.clone());
+        loop {
+            // The last snapshot at or before the line, and the last trusted one.
+            let nearest = self
+                .snapshots
+                .partition_point(|snapshot| snapshot.line <= line)
+                .saturating_sub(1);
+            let from = nearest.min(self.trusted.saturating_sub(1));
+            if from == nearest {
+                return Some(self.walk(program, &words, from, line + 1).0);
             }
+            // The snapshot after the last trusted one is not linked: check it.
+            let end = self.snapshots.get(from + 1)?.line;
+            let (state, last) = self.walk(program, &words, from, end);
+            self.check(last + 1, state);
         }
-        Some(state)
     }
 
-    /// Forgets what an edit of the program changed (M-3.3).
+    /// Starts over, with the state before line 0 alone, unless the snapshots
+    /// are of `program` (M-3.5).
+    fn serve(&mut self, program: &Program) {
+        if self.stamp != Some(program.stamp()) || self.snapshots.is_empty() {
+            self.snapshots.clear();
+            self.snapshots.push(Snapshot {
+                line: 0,
+                state: State::initial(program.dialect()),
+                linked: true,
+            });
+            self.trusted = 1;
+            self.stamp = Some(program.stamp());
+        }
+    }
+
+    /// Applies the lines from snapshot `from`'s line up to `end` to its state,
+    /// taking snapshots on the way (M-3.2); gives the state before `end` and
+    /// the index of the last snapshot before it. No snapshot lies between
+    /// snapshot `from` and `end`, and `from` is trusted.
+    fn walk(
+        &mut self,
+        program: &Program,
+        words: &Words<'_>,
+        from: usize,
+        end: usize,
+    ) -> (State, usize) {
+        let Some(snapshot) = self.snapshots.get(from) else {
+            return (State::initial(program.dialect()), from);
+        };
+        let (mut state, mut last_line, mut last) = (snapshot.state.clone(), snapshot.line, from);
+        for current in program.lines_in(snapshot.line..end) {
+            let line = current.index();
+            if line - last_line >= self.stride.get() {
+                last += 1;
+                last_line = line;
+                self.snapshots.insert(
+                    last,
+                    Snapshot {
+                        line,
+                        state: state.clone(),
+                        linked: true,
+                    },
+                );
+                // A linked snapshot inside the trusted ones.
+                self.trusted += 1;
+            }
+            state.apply(current, words);
+        }
+        (state, last)
+    }
+
+    /// Checks snapshot `at`, the first that is not linked, against `state`, the
+    /// state a walk from the snapshots before it has there (M-3.3).
+    fn check(&mut self, at: usize, state: State) {
+        let Some(snapshot) = self.snapshots.get_mut(at) else {
+            return;
+        };
+        snapshot.linked = true;
+        self.trusted = at + 1;
+        if snapshot.state.is_identical(&state) {
+            // The snapshots linked to it are right again.
+            while self
+                .snapshots
+                .get(self.trusted)
+                .is_some_and(|snapshot| snapshot.linked)
+            {
+                self.trusted += 1;
+            }
+        } else {
+            snapshot.state = state;
+            if let Some(next) = self.snapshots.get_mut(at + 1) {
+                next.linked = false;
+            }
+        }
+    }
+
+    /// The walk of [`states_in`] over the lines `range` of `program`, starting
+    /// from the state the index gives for the line before the range rather
+    /// than from line 0 (M-3.6).
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::state::StateIndex;
+    ///
+    /// // From X0, each line moves X by 1.
+    /// let text = format!("G90 X0\n{}", "G91 X1\n".repeat(4000));
+    /// let program = Program::new(text, Dialect::fanuc_mill())?;
+    /// let mut index = StateIndex::new();
+    /// // Lines 3000 to 3002; later walks start from the snapshots this one takes.
+    /// let ends: Vec<_> = index
+    ///     .states_in(&program, 3000..3003)
+    ///     .map(|(line, state)| (line.index(), state.position('X').map(|x| x.to_string())))
+    ///     .collect();
+    /// assert_eq!(ends[2], (3002, Some("3002".to_owned())));
+    /// assert_eq!(ends.len(), 3);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
+    #[must_use]
+    pub fn states_in<'p>(&mut self, program: &'p Program, range: Range<usize>) -> States<'p> {
+        let mut walk = states(program);
+        let before = range.start.min(program.line_count());
+        if let Some(state) = before
+            .checked_sub(1)
+            .and_then(|line| self.state_at(program, line))
+        {
+            walk.state = state;
+        }
+        walk.lines = program.lines_in(range);
+        walk
+    }
+
+    /// Keeps the snapshots above an edit of the program, forgets those inside
+    /// it and moves those below it (M-3.3). A change that does not follow the
+    /// last one the index knows makes it forget every snapshot (M-3.5).
     ///
     /// ```
     /// use nclex::dialect::Dialect;
@@ -1104,11 +1251,39 @@ impl StateIndex {
     /// # Ok::<(), nclex::program::ProgramError>(())
     /// ```
     pub fn update(&mut self, change: &Change) {
-        self.invalidate(change.old_lines().start);
+        if self.stamp != Some(change.before()) {
+            // Not the next edit of the program the snapshots are of.
+            self.snapshots.clear();
+            self.trusted = 0;
+            self.stamp = None;
+            return;
+        }
+        self.stamp = Some(change.after());
+        let (old, new) = (change.old_lines(), change.new_lines());
+        let kept = self
+            .snapshots
+            .partition_point(|snapshot| snapshot.line <= old.start);
+        let inside = self
+            .snapshots
+            .partition_point(|snapshot| snapshot.line < old.end)
+            .max(kept);
+        self.snapshots.drain(kept..inside);
+        for snapshot in self.snapshots.get_mut(kept..).unwrap_or_default() {
+            snapshot.line = snapshot.line - old.end + new.end;
+        }
+        if let Some(first) = self.snapshots.get_mut(kept) {
+            first.linked = false;
+        }
+        self.trusted = self.trusted.min(kept);
     }
 
     /// Forgets the snapshots that depend on `line` or a later line: those after
     /// `line`.
+    ///
+    /// After an edit of the program, call [`update`](Self::update) instead: an
+    /// edit gives the program a new stamp, and an index asked about it without
+    /// having been given the change starts over, whatever it was told to forget
+    /// (M-3.5).
     ///
     /// ```
     /// use std::num::NonZeroUsize;
@@ -1119,13 +1294,18 @@ impl StateIndex {
     /// let program = Program::new(&"G1 X1\n".repeat(10), Dialect::fanuc_mill())?;
     /// let mut index = StateIndex::with_stride(NonZeroUsize::new(4).unwrap());
     /// index.state_at(&program, 9);
-    /// // Line 5 changed elsewhere: the snapshot before line 8 depends on it.
+    /// // The snapshot before line 8 depends on line 5; the one before line 4
+    /// // does not.
     /// index.invalidate(5);
     /// assert_eq!(index.snapshot_count(), 2);
     /// # Ok::<(), nclex::program::ProgramError>(())
     /// ```
     pub fn invalidate(&mut self, line: usize) {
-        self.snapshots.truncate(line / self.stride + 1);
+        let kept = self
+            .snapshots
+            .partition_point(|snapshot| snapshot.line <= line);
+        self.snapshots.truncate(kept);
+        self.trusted = self.trusted.min(kept);
     }
 }
 
@@ -1137,7 +1317,7 @@ impl Default for StateIndex {
 
 #[cfg(test)]
 mod tests {
-    use super::{State, Words, code, integer, number, slot};
+    use super::{State, StateIndex, Words, code, integer, number, slot};
     use crate::dialect::{Dialect, WordRole};
     use crate::lex::{LineKind, TokenKind, Value};
     use crate::modal::{Distance, Effect};
@@ -1314,5 +1494,65 @@ mod tests {
                 prop_assert_eq!(&fast, &reference, "line {:?}", line.content());
             }
         }
+    }
+
+    fn stride(n: usize) -> core::num::NonZeroUsize {
+        core::num::NonZeroUsize::new(n).unwrap()
+    }
+
+    /// The lines of the snapshots, and whether each is linked.
+    fn snapshots(index: &StateIndex) -> Vec<(usize, bool)> {
+        index.snapshots.iter().map(|s| (s.line, s.linked)).collect()
+    }
+
+    #[test]
+    fn an_edit_whose_effect_ends_keeps_every_snapshot_after_it() {
+        let mut program = Program::new("G1 X1 F100\n".repeat(1000), Dialect::fanuc_mill()).unwrap();
+        let mut index = StateIndex::with_stride(stride(100));
+        index.state_at(&program, 999);
+        let change = program.replace_lines(10..11, "G1 X1 F250\n").unwrap();
+        index.update(&change);
+        assert_eq!(index.trusted, 1);
+        assert!(!index.snapshots[1].linked);
+        // A state below the first moved snapshot checks it: it holds, and so do
+        // all the snapshots after it, without walking to them.
+        index.state_at(&program, 150);
+        assert_eq!(index.trusted, 10);
+        assert!(snapshots(&index).iter().all(|&(_, linked)| linked));
+    }
+
+    #[test]
+    fn an_edit_whose_effect_lasts_replaces_the_snapshots_a_walk_reaches() {
+        // From X0, each line moves X by 1; line 10 moves it by 2 from now on.
+        let text = format!("G90 X0\n{}", "G91 X1\n".repeat(999));
+        let mut program = Program::new(text, Dialect::fanuc_mill()).unwrap();
+        let mut index = StateIndex::with_stride(stride(100));
+        index.state_at(&program, 999);
+        let change = program.replace_lines(10..11, "G91 X2\n").unwrap();
+        index.update(&change);
+        index.state_at(&program, 250);
+        // The snapshots before lines 100 and 200 were replaced; the one before
+        // line 300 waits for a walk to reach it.
+        assert_eq!(index.trusted, 3);
+        assert_eq!(
+            snapshots(&index)[..4],
+            [(0, true), (100, true), (200, true), (300, false)]
+        );
+        let x = index.snapshots[2].state.axes.end(super::slot('X').unwrap());
+        assert_eq!(x.map(|x| x.to_string()).as_deref(), Some("200"));
+    }
+
+    #[test]
+    fn snapshots_move_with_the_lines_below_an_edit() {
+        let mut program = Program::new("G1 X1\n".repeat(1000), Dialect::fanuc_mill()).unwrap();
+        let mut index = StateIndex::with_stride(stride(100));
+        index.state_at(&program, 999);
+        let change = program.replace_lines(150..250, "G1 X1\n").unwrap();
+        index.update(&change);
+        let lines: Vec<_> = snapshots(&index).iter().map(|&(line, _)| line).collect();
+        // The one before line 200 was inside the edit; those from line 300 on
+        // move up by 99.
+        assert_eq!(lines, [0, 100, 201, 301, 401, 501, 601, 701, 801]);
+        assert_eq!(snapshots(&index)[2], (201, false));
     }
 }

@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 602b24e0bbc17feb05770b1f4b45788bde1dbc8cbdf0b54581eedfc4cbaebf43 # shrinks to text = "\n\n\n\nY0.5\nF100\nG0 X1.0\n\n\n\n\n\n\nG0", n = 1, edits = [((0.0, 0.0, "\n\nG81"), true)], probes = [0.22267365258804978]
+cc 7e21d4d4cd7efb1c48bb5bde57dda903f0c0c80a07ee967496ba763b97a233a6 # shrinks to text = "G18\n\n\n\nG91\n\nF100.0\n\n\n\nF100\n\n\n\n\n\n\nM3\n\n\n\nG0\n\n\n\n\n\nG0", n = 1, edits = [((0.25540125507590644, 0.17138678840932964, "\n\n\n"), true)], probes = [0.7444760711871543]

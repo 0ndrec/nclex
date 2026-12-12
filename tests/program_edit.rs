@@ -267,3 +267,18 @@ fn p5_5_an_edit_in_a_long_program_changes_one_line() {
     );
     assert_eq!(program.line_count(), 2002);
 }
+
+#[test]
+fn p5_4_changes_compare_and_print_as_their_lines() {
+    let mut program = Program::new("G0 X1\nM30\n", Dialect::fanuc_mill()).unwrap();
+    let mut other = Program::new("G0 X1\nM30\n", Dialect::fanuc_mill()).unwrap();
+    let change = program.replace_lines(1..1, "G1 X2\nG1 X3\n").unwrap();
+    let same_lines = other.replace_lines(1..1, "G1 X9\nG1 X8\n").unwrap();
+    assert_eq!(format!("{change:?}"), "Change { old: 1..1, new: 1..3 }");
+    assert_eq!(change, same_lines);
+    let hash = |change: &Change| {
+        use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+        BuildHasherDefault::<DefaultHasher>::default().hash_one(change)
+    };
+    assert_eq!(hash(&change), hash(&same_lines));
+}

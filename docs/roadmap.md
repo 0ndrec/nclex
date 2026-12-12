@@ -204,7 +204,7 @@ store, with no server or user interface of nclex's own.
       columns in characters and in UTF-16 code units, as editors count them;
       tokens and query matches with spans in the program's own coordinates;
       the token at an offset
-- [ ] Incremental state: a state index notices a program it was not built
+- [x] Incremental state: a state index notices a program it was not built
       for, or one changed without `update`; after an edit it keeps the
       snapshots past the line where the new state equals the old one; a walk
       starts from the nearest snapshot

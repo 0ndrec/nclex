@@ -1,6 +1,8 @@
 //! Edits never panic, and after any sequence of them the program is the one a
 //! fresh build of its source gives (P-5.1–P-5.6); a refused edit changes
-//! nothing. Queries over the result never panic.
+//! nothing. Queries over the result never panic. Positions go to offsets and
+//! back, and the token at an offset contains it (P-6). A state index told of
+//! every edit gives the states of a fresh walk, scales included (M-3.3).
 //!
 //! Input: a dialect byte, a 2-byte source length and the source, then edits of
 //! five bytes each (start 2 bytes, length, text length, by lines or by bytes)
@@ -9,8 +11,9 @@
 
 use libfuzzer_sys::fuzz_target;
 use nclex::dialect::Dialect;
-use nclex::program::Program;
+use nclex::program::{ColumnUnit, Program};
 use nclex::query::{Query, motion_mode_lines, tool_changes};
+use nclex::state::{StateIndex, states};
 
 /// Splits `n` bytes off the front of `data`, or what is left.
 fn take<'a>(data: &mut &'a [u8], n: usize) -> &'a [u8] {
@@ -45,6 +48,7 @@ fuzz_target!(|data: &[u8]| {
     };
     let source = String::from_utf8_lossy(take(&mut data, length)).into_owned();
     let mut program = Program::new(source, dialect.clone()).unwrap();
+    let mut index = StateIndex::with_stride(std::num::NonZeroUsize::new(3).unwrap());
 
     while let [low, high, span, text_len, by_lines, ..] = *data {
         data = &data[5..];
@@ -59,6 +63,7 @@ fuzz_target!(|data: &[u8]| {
         };
         match result {
             Ok(change) => {
+                index.update(&change);
                 let (old, new) = (change.old_lines(), change.new_lines());
                 assert_eq!(old.start, new.start);
                 assert_eq!(
@@ -80,5 +85,27 @@ fuzz_target!(|data: &[u8]| {
         let found = found + tool_changes(program.lines(), 'T').count();
         let found = found + motion_mode_lines(program.lines()).count();
         assert!(found <= 4 * program.source().len() + 4);
+
+        // Positions and the token at an offset, at a few offsets.
+        let len = program.source().len();
+        for offset in (0..=len + 1).step_by(len / 8 + 1) {
+            for unit in [ColumnUnit::Bytes, ColumnUnit::Chars, ColumnUnit::Utf16] {
+                if let Some(position) = program.position(offset, unit) {
+                    assert_eq!(program.offset(position, unit), Some(offset));
+                }
+            }
+            if let Some((line, token)) = program.token_at(offset) {
+                assert!(line.source_span(token.span()).contains(&offset));
+            }
+        }
+
+        // The index, at the edited line, the middle and the last line.
+        let count = program.line_count();
+        let edited = start.min(count - 1);
+        for line in [edited, count / 2, count - 1] {
+            let fresh = states(&program).nth(line).map(|(_, state)| state);
+            let state = index.state_at(&program, line);
+            assert_eq!(format!("{state:?}"), format!("{fresh:?}"));
+        }
     }
 });

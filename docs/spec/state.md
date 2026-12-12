@@ -140,19 +140,49 @@ in incremental mode is exact.
 in order by applying M-2.3 line by line. A walk over lines `a..b` starts from the
 state of line `a − 1`, which is computed first.
 
-**M-3.2 Index.** A state index keeps snapshots: the state before line `k ×
-stride` for `k = 0, 1, …` (stride 256 unless chosen otherwise, at least 1).
-Snapshots are taken lazily, as walks pass them. The state of line `i` is computed
-from the nearest snapshot at or before `i` by applying at most `stride` lines;
-past the last line there is no state.
+**M-3.2 Index.** A state index keeps snapshots: the state before line 0, and
+states before later lines, taken as walks pass them. A walk takes a snapshot
+before a line it applies, other than its first, when the line is `stride` or
+more lines past the snapshot before it (stride 256 unless chosen otherwise, at
+least 1); walks that start at line 0 therefore leave one every `stride` lines.
+The state of line `i` is computed from the nearest snapshot at or before `i`
+that the index trusts (M-3.3), by applying the lines from there; past the last
+line there is no state.
 
-**M-3.3 Edits.** The snapshot before line `s` depends only on lines `0..s`. After
-an edit whose first changed line is `c`, the index forgets the snapshots with
-`s > c`, and only those. A state asked for afterwards is the same as one computed
-by a fresh walk (checked by a property test over random edits). The index is
-used with one program; it does not see edits it is not told about.
+**M-3.3 Edits.** Every snapshot after the first is *linked* to the snapshot
+before it, or not: linked when its state is what applying the lines between the
+two to that snapshot's state gives. The snapshots a walk takes are linked, and
+the index trusts a snapshot when it and every snapshot before it are linked.
+After an edit whose old lines `a..b` became the new lines `a..c` (P-5.4),
+`update(change)` keeps the snapshots before lines up to `a`, forgets those
+before lines after `a` and before `b`, and moves the others by `c − b` lines;
+the first of the moved snapshots is no longer linked, and the others keep their
+links. A walk that reaches a snapshot that is not linked compares states: if its
+state is the snapshot's, value for value and with every decimal at the same
+scale, the snapshot is linked again, so that the snapshots after an edit whose
+effect has ended (a feed that a later line sets again) are kept; otherwise the
+walk's state replaces the snapshot's, which is then linked, and the snapshot
+after it is no longer linked. `invalidate(line)` forgets the snapshots after
+`line`. A state asked for after any edits is the same as one computed by a fresh
+walk, values and scales alike (checked by a property test over random edits).
 
 **M-3.4 Cost.** A walk allocates nothing per line; a state is a fixed-size value.
+
+**M-3.5 Program identity.** A program carries a stamp, a 64-bit number that a
+new program and every edit take from a counter of the process, so that two
+programs with the same stamp have the same source and dialect; a clone keeps its
+stamp. An edit's change records the stamps before and after it. An index
+remembers the stamp of the program it serves: asked for a state of a program
+with another stamp (another program, or one edited without `update`), it first
+forgets every snapshot; given by `update` a change that does not start from that
+stamp (a change of a program with another stamp, one already given, or one after
+an edit it was not told about), it forgets every snapshot too. An index
+therefore never gives a state that a fresh walk of the program it is given would
+not.
+
+**M-3.6 Walks from the index.** `StateIndex::states_in(program, range)` gives the
+walk of `states_in` (M-3.1), starting from the state the index gives for the
+line before the range, rather than from line 0.
 
 ## 4. Geometry
 
