@@ -651,6 +651,7 @@ fn lints_agree_with_the_reference() {
                     "axis-words-conflict",
                     "arc-zero-radius",
                     "too-many-m-codes",
+                    "number-without-point",
                 ]
                 .contains(&d.code())
             })

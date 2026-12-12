@@ -102,6 +102,8 @@ pub struct Dialect {
     complete: u8,
     /// The most `M` words a block may have (D-1.5), or no limit.
     max_m_codes: Option<NonZeroU8>,
+    /// The addresses of an implied decimal point (D-1.6), in upper case.
+    implied_point: AsciiSet,
     addresses: WordAddresses,
     absolute_arc_centres: bool,
     arc_tolerance: Tolerance,
@@ -303,6 +305,7 @@ impl Dialect {
             codes: Cow::Borrowed(data.codes),
             complete: data.complete,
             max_m_codes: NonZeroU8::new(data.max_m_codes),
+            implied_point: AsciiSet::EMPTY,
             addresses: WordAddresses::ISO,
             absolute_arc_centres: false,
             arc_tolerance: ARC_TOLERANCE,
@@ -903,6 +906,67 @@ impl Dialect {
     pub const fn with_max_m_codes(mut self, limit: Option<NonZeroU8>) -> Self {
         self.max_m_codes = limit;
         self
+    }
+
+    /// The addresses on which the control reads a number written without a
+    /// decimal point in its least input increment (D-1.6), in upper case and
+    /// alphabetical order: there `X10` is ten increments and `X10.` ten
+    /// millimetres or inches. Lint warns on such a number
+    /// (`number-without-point`, N-7.5). No built-in dialect names any.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    ///
+    /// assert_eq!(Dialect::fanuc_mill().implied_point().count(), 0);
+    /// ```
+    pub fn implied_point(&self) -> impl Iterator<Item = char> + '_ {
+        self.implied_point.chars()
+    }
+
+    /// Names the addresses of an implied decimal point, in either case, in
+    /// place of those named before; an empty list names none.
+    ///
+    /// ```
+    /// use nclex::dialect::{Dialect, DialectErrorKind};
+    ///
+    /// let shop = Dialect::new("shop")?.with_implied_point(['z', 'X'])?;
+    /// assert_eq!(shop.implied_point().collect::<String>(), "XZ");
+    /// let error = shop.with_implied_point(['G']).unwrap_err();
+    /// assert_eq!(error.kind(), DialectErrorKind::ImpliedPointOnCode('G'));
+    /// # Ok::<(), nclex::dialect::DialectError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`InvalidAddress`](DialectErrorKind::InvalidAddress) for a character
+    /// that is not an ASCII letter,
+    /// [`ImpliedPointOnCode`](DialectErrorKind::ImpliedPointOnCode) for `G` or
+    /// `M`, and [`RepeatedItem`](DialectErrorKind::RepeatedItem) for a letter
+    /// given twice.
+    pub fn with_implied_point(
+        mut self,
+        addresses: impl IntoIterator<Item = char>,
+    ) -> Result<Self, DialectError> {
+        let mut set = AsciiSet::EMPTY;
+        for address in addresses {
+            let b = match u8::try_from(address) {
+                Ok(b) if b.is_ascii_alphabetic() => b.to_ascii_uppercase(),
+                _ => return Err(DialectError::new(DialectErrorKind::InvalidAddress(address))),
+            };
+            if b == b'G' || b == b'M' {
+                return Err(DialectError::new(DialectErrorKind::ImpliedPointOnCode(
+                    char::from(b),
+                )));
+            }
+            if set.contains(b) {
+                return Err(DialectError::new(DialectErrorKind::RepeatedItem(
+                    char::from(b),
+                )));
+            }
+            set = set.with(b);
+        }
+        self.implied_point = set;
+        Ok(self)
     }
 
     /// The address of the words that play `role`, in upper case.
@@ -1508,6 +1572,9 @@ pub enum DialectErrorKind {
     InvalidDescription,
     /// A radius tolerance is at least 0.
     InvalidRadiusTolerance(Decimal),
+    /// `G` and `M` words are codes, which have no implied decimal point
+    /// (D-1.6).
+    ImpliedPointOnCode(char),
 }
 
 impl fmt::Display for DialectError {
@@ -1556,6 +1623,9 @@ impl fmt::Display for DialectError {
             ),
             DialectErrorKind::InvalidRadiusTolerance(t) => {
                 write!(f, "{t} cannot be a radius tolerance; it must be at least 0")
+            }
+            DialectErrorKind::ImpliedPointOnCode(c) => {
+                write!(f, "{c} words are codes; they have no implied decimal point")
             }
         }
     }

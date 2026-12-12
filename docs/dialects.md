@@ -215,6 +215,7 @@ it under a name of your own, as above.
 | `default_plane` | `"xy"`, `"zx"` or `"yz"` | The plane of the lines before the first plane code | M-2.2 |
 | `complete_codes` | `[]`, `["G"]`, `["M"]` or `["G", "M"]` | The addresses whose tables list every code the control knows | [D-1.3](spec/dialect.md) |
 | `max_m_codes` | an integer from 0 to 255; may be left out | The most `M` words a block may have; 0 or none for no limit | [D-1.5](spec/dialect.md) |
+| `implied_point` | a list of letters other than `G` and `M`; may be left out | The addresses on which a number without a decimal point is read in the control's least input increment | [D-1.6](spec/dialect.md) |
 | `[words]` | `tool`, `radius_offset`, `length_offset`, `feed`, `speed`: one letter each | The addresses of the tool, offset, feed and speed words | M-1.2 |
 | `[codes.G]`, `[codes.M]` | code entries | The codes the control knows (section 6) | D-1.3 |
 
@@ -316,6 +317,14 @@ accepts in one block; lint reports a block with more as the error
 control's limit. Left out, or 0, there is no limit. `generic-iso`, and so
 `Dialect::new`, allows four, as NIST RS274NGC does; the other built-in
 dialects give none.
+
+**Implied point.** On many controls a number without a decimal point is read
+in the least input increment: with an increment of 0.001 mm, `X10` is
+0.010 mm and `X10.` is 10 mm. List in `implied_point` the addresses on which
+your control's manual says it does this, and lint warns `number-without-point`
+on each such number other than zero ([N-7.5](spec/lint.md)). Left out, no
+address is judged. No built-in dialect lists any, as no source gives their
+controls' addresses.
 
 ## 7. Check the dialect on a program
 
