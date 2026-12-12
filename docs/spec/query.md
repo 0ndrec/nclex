@@ -1,8 +1,8 @@
 # Query specification
 
-Status: **normative from M2**. Queries find things in the lines of a
-[`Program`](program.md): text, words and G/M codes, tool changes, motion-mode
-lines and blocks by number. They give the reference's answers (the search,
+Status: **normative from M2**; S-3.4 from M6. Queries find things in the lines
+of a [`Program`](program.md): text, words and G/M codes, tool changes,
+motion-mode lines, blocks by number and the starts of programs. They give the reference's answers (the search,
 tool-stop, mode-stop and go-to-block functions of nctab 0.2.1), and the
 differential test compares them; the differences are marked **Deviation** and
 listed in [compatibility with nctab](../compatibility.md). A query reads lines in
@@ -67,9 +67,23 @@ the program's dialect ([D-1.4](dialect.md), L-6.3): in the built-in dialects
 **S-3.3 Blocks.** `block(lines, number)` is the first line whose block number
 (L-6.1) is `number`, or none.
 
+**S-3.4 Programs.** A line *starts a program* when its first word with the
+address `O` (fixed, L-6.3) has an integer value, its program number, whatever
+else the line holds: `O1000`, `O1000 (PART)`, `N5 O1000`, `%O0010`. `O1.5` and
+`O#1` start none. A number after `:` (`:1000`) starts none either: no dialect
+makes `:` an address, and the lexer reads it as an `Other` token (L-4.11).
+`program_index(lines)` reads the lines once and gives the
+program starts, in line order, and the line of the first start with a given
+number in O(log n) of the starts: a caller that meets a call such as
+`M98 P1000` or `G65 P1000` finds its target without scanning the program again.
+Which words call a program is the caller's to say: nclex finds targets, and
+neither finds nor follows calls. The index borrows the program, so the program
+cannot change while the index exists.
+
 ## 4. Cost
 
 **S-4.1** Every query is one pass over its lines. A line that cannot match (its
 content lacks the literal's first letter in either case, or the address letter)
 is skipped without reading its tokens. Results are produced lazily, and nothing
-is allocated per line or per match.
+is allocated per line or per match; the program index keeps one entry per
+program start.

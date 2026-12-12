@@ -5,7 +5,7 @@ use std::ops::Range;
 use nclex::dialect::Dialect;
 use nclex::number::Decimal;
 use nclex::program::Program;
-use nclex::query::{Query, QueryErrorKind, block, motion_mode_lines, tool_changes};
+use nclex::query::{Query, QueryErrorKind, block, motion_mode_lines, program_index, tool_changes};
 
 fn program(source: &str) -> Program {
     Program::new(source, Dialect::fanuc_mill()).unwrap()
@@ -238,4 +238,69 @@ fn s3_3_blocks_by_number() {
         block(program.lines_in(2..5), 20).map(|l| l.index()),
         Some(2)
     );
+}
+
+/// Line and number of every program start.
+fn starts(index: &nclex::query::ProgramIndex<'_>) -> Vec<(usize, i64)> {
+    index
+        .starts()
+        .iter()
+        .map(|start| (start.line().index(), start.number()))
+        .collect()
+}
+
+#[test]
+fn s3_4_lines_that_start_a_program() {
+    let program = program(
+        "%\nO1000 (MAIN)\nG0 X1\nM98 P2000\nM30\nN5 O2000\nG1 X2 F100 O3000\n%O0010\nO1.5\nO#1\n(O4000)\no20\nO-7\nO2000\nM99\n%\n:5000\n",
+    );
+    let index = program_index(program.lines());
+    assert_eq!(
+        starts(&index),
+        [
+            (1, 1000),
+            (5, 2000),
+            (6, 3000),
+            (7, 10),
+            (11, 20),
+            (12, -7),
+            (13, 2000)
+        ]
+    );
+}
+
+#[test]
+fn s3_4_the_target_of_a_call() {
+    let program = program("O1000\nM98 P2000\nM30\nO2000\nG1 X1\nM99\nO0500\nM99\nO2000\nM99\n");
+    let index = program_index(program.lines());
+    // The caller reads the call; the index finds its target.
+    let call = Query::word('P').find(program.lines()).next().unwrap();
+    let target = call.text()[1..].parse::<i64>().unwrap();
+    assert_eq!(
+        index.get(target).map(|line| line.index()),
+        Some(3),
+        "the first O2000"
+    );
+    assert_eq!(index.get(500).map(|line| line.content()), Some("O0500"));
+    assert_eq!(index.get(1000).map(|line| line.index()), Some(0));
+    assert!(index.get(3000).is_none());
+    assert!(index.get(i64::MIN).is_none() && index.get(i64::MAX).is_none());
+}
+
+#[test]
+fn s3_4_programs_in_a_range_of_lines() {
+    let program = program("O1\nO2\nO3\nO4\n");
+    let index = program_index(program.lines_in(1..3));
+    assert_eq!(starts(&index), [(1, 2), (2, 3)]);
+    assert!(index.get(1).is_none());
+    let none = program_index(program.lines_in(9..20));
+    assert!(none.starts().is_empty() && none.get(1).is_none());
+}
+
+#[test]
+fn s3_4_a_program_without_starts() {
+    let program = program("G0 X1\n(ONE)\nM30\n");
+    let index = program_index(program.lines());
+    assert!(index.starts().is_empty());
+    assert!(index.get(0).is_none());
 }

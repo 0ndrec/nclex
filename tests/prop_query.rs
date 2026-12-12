@@ -8,7 +8,7 @@ use std::ops::Range;
 use nclex::dialect::Dialect;
 use nclex::lex::LineKind;
 use nclex::program::Program;
-use nclex::query::{Query, motion_mode_lines};
+use nclex::query::{Query, motion_mode_lines, program_index};
 use proptest::prelude::*;
 
 /// Line and start of every match of `query` in `lines` of `program`.
@@ -113,5 +113,44 @@ proptest! {
             .map(|l| l.index())
             .collect();
         prop_assert_eq!(ranged, whole);
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(500))]
+
+    /// The program index lists the lines whose first `O` word has an integer
+    /// value, and finds the first line of each number (S-3.4), as a plain
+    /// scan of the tokens does.
+    #[test]
+    fn the_program_index_is_a_scan_of_first_o_words(
+        text in "(O[0-9]{1,3}(\\.[05])?|o#1|O|G1|X2|N3|\\(O9\\)|%|[ \r\n]){0,40}",
+        first in 0_usize..12,
+        len in 0_usize..12,
+    ) {
+        use nclex::lex::{TokenKind, Value};
+        let program = Program::new(text.as_str(), Dialect::fanuc_mill()).unwrap();
+        let range = first..first + len;
+        let expected: Vec<(usize, i64)> = program
+            .lines_in(range.clone())
+            .filter_map(|line| {
+                let value = line.tokens().find_map(|token| match token.kind() {
+                    TokenKind::Word { address: 'O', value } => Some(value),
+                    _ => None,
+                })?;
+                match value {
+                    Value::Number(number) => Some((line.index(), number.to_i64()?)),
+                    _ => None,
+                }
+            })
+            .collect();
+        let index = program_index(program.lines_in(range));
+        let found: Vec<(usize, i64)> =
+            index.starts().iter().map(|s| (s.line().index(), s.number())).collect();
+        prop_assert_eq!(&found, &expected);
+        for number in -1..1000 {
+            let first = expected.iter().find(|&&(_, n)| n == number).map(|&(line, _)| line);
+            prop_assert_eq!(index.get(number).map(|line| line.index()), first);
+        }
     }
 }

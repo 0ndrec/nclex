@@ -39,8 +39,8 @@
 //!   kind (motion, comment, …), block number and block skip.
 //! - [`program`]: a whole program in one buffer, with its lines and tokens,
 //!   and positions in it as editors count them.
-//! - [`query`]: finding text, words, codes, tool changes, motion modes and
-//!   blocks in a program.
+//! - [`query`]: finding text, words, codes, tool changes, motion modes,
+//!   blocks and the starts of programs in a program.
 //! - [`stream`]: reading a program line by line from any `BufRead`.
 //! - `state` (feature `sim`): the modal state of a program at every line.
 //! - `path` (feature `sim`): the length of every motion line, and of the path.
