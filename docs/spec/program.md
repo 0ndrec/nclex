@@ -1,6 +1,6 @@
 # Program store specification
 
-Status: **normative from M2**. A `Program` holds a whole program in one buffer and
+Status: **normative from M2**; section 6 from M6. A `Program` holds a whole program in one buffer and
 answers questions about its lines and tokens without creating an object per line
 or per token; it takes edits that lex only the lines they change. It adds no lexical rules of its own: everything it reports is what
 the [lexical specification](lexical.md) defines, and it is tested against
@@ -94,6 +94,54 @@ Only the lines of `new_lines()` are lexed: an edit never lexes an unchanged line
 columns after the edit, and adjusts the line column after it: time linear in the
 size of the program with a small constant, and no work proportional to the tokens
 of the unchanged lines beyond moving them.
+
+## 6. Source positions
+
+**P-6.1 Positions.** A position is a line and a column, both counted from 0, as
+editors count them: its line is the number of line terminators (L-1.1) before the
+offset, and its column is the length of the text from the start of that line to
+the offset. A source that ends with a terminator therefore has one position line
+more than it has lines: the empty line an editor shows after the last
+terminator, which is not a line of the program (L-1.2). Its only position is
+column 0, at the end of the source.
+
+**P-6.2 Units.** A column is counted in one of three units: bytes of UTF-8,
+characters (Unicode scalar values) or UTF-16 code units. They are the three
+position encodings of the Language Server Protocol 3.17: `utf-8`, `utf-32`, and
+`utf-16`, its default and the way JavaScript counts. A character is not what a
+reader sees as one: a letter followed by a combining accent is two characters.
+
+**P-6.3 Offset to position.** `position(offset, unit)` gives the position of the
+byte `offset`. There is none when the offset is past the end of the source,
+inside a character, or between the `\r` and the `\n` of a `\r\n` terminator,
+which editors treat as one line break. An offset at the start of a terminator is
+at the end of its line's content.
+
+**P-6.4 Position to offset.** `offset(position, unit)` is the inverse: for every
+offset that has a position, `offset` of that position is the offset. A column
+past the end of the line's content means the end of the content, as the Language
+Server Protocol prescribes. There is no offset when the line is past the last
+position line, or when the column falls inside a character: in UTF-16, between
+the two units of a character outside the Basic Multilingual Plane; in bytes,
+inside a character of several bytes.
+
+**P-6.5 Spans in the source.** Token spans and match spans are relative to their
+line (P-3.1, S-2.6). `Line::source_span(span)` turns a range of the line into the
+same range of the source by adding the line's start; it does not check that the
+range lies in the line. `Match::source_span()` is the match's range in the
+source.
+
+**P-6.6 Token at an offset.** `token_at(offset)` gives the token that contains
+the byte `offset`, with its line: the token whose range in the source has
+`start <= offset < end`. An offset at the end of a line's content, in a
+terminator or past the end of the source has none. A cursor sits between two
+bytes, so a caller that wants the token before the cursor asks for the offset
+before it.
+
+**P-6.7 Cost.** `position` finds the line in O(log lines) and then reads the
+line from its start to the offset; `offset` finds the line in O(1) and reads the
+line up to the column; `token_at` finds the line in O(log lines) and reads its
+tokens up to the offset. None of them allocates.
 
 [`text::lines`]: lexical.md#1-programs-and-lines
 [`lex::tokens`]: lexical.md#4-tokens-of-a-line
