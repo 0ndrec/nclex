@@ -128,6 +128,13 @@ one modal group is not taken: nclex's modal groups (D-1.4) hold the effects
 of the state, not NIST's groups of `M` codes, which also hold codes without
 effect (`M0`, `M1`, `M60` with `M2` and `M30`).
 
+**Implied point** (D-1.6): GOST 20999-83 allows a number with an implied
+decimal point or with an explicit one (section 3.1.2), leaves the place of an
+implied point to the format of each control (3.1.3), and reads a number
+without a point as an integer in a program written with points (3.1.4). NIST
+RS274NGC v3 reads a number without a point as written (3.3.2.1). Neither gives
+a control's addresses for an implied point, so `generic-iso` names none.
+
 **Where the sources differ.** Revision 5 follows NIST:
 
 - `M5`: GOST 20999-83 also switches the coolant off; NIST stops only the

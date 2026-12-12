@@ -22,6 +22,15 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   that. `generic-iso`, and so `Dialect::new`, allows four, from NIST
   RS274NGC v3; the other built-in dialects, nctab's profiles and the files of
   0.3 have no limit.
+- The addresses of an implied decimal point (D-1.6), on which the control
+  reads a number without a point in its least input increment:
+  `Dialect::implied_point` and `with_implied_point`, the error kind
+  `DialectErrorKind::ImpliedPointOnCode`, and the key `implied_point` in
+  dialect files, which a complete file may leave out and which is written
+  only when it names an address. Lint rule `ImpliedPoint` (N-7.5), built in,
+  in the syntax category: a warning `number-without-point` for each such
+  number other than zero. No built-in dialect names an address, so the rule
+  judges nothing until a dialect of your own does.
 
 ### Changed
 

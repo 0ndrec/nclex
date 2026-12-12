@@ -22,8 +22,8 @@ use std::time::Instant;
 use nclex::dialect::Dialect;
 use nclex::lint::{
     ArcProblems, AxisWordsConflict, CompWithoutOffset, CuttingWithoutSpindle, CycleWithoutCancel,
-    DuplicateAddress, FeedMissing, IncrementalNotRestored, LengthCompWithoutOffset, Lint,
-    MissingDelimiter, MissingProgramEnd, ModalGroupConflict, ParseIssues, Rule,
+    DuplicateAddress, FeedMissing, ImpliedPoint, IncrementalNotRestored, LengthCompWithoutOffset,
+    Lint, MissingDelimiter, MissingProgramEnd, ModalGroupConflict, ParseIssues, Rule,
     SpeedWithoutSpindle, TooManyMCodes, ToolNotChanged, UnknownCode, ZeroRadiusArc,
 };
 use nclex::program::Program;
@@ -230,6 +230,7 @@ fn budgets() -> Vec<Budget> {
         AxisWordsConflict: 0.3,
         ZeroRadiusArc: 0.3,
         TooManyMCodes: 0.3,
+        ImpliedPoint: 0.3,
     ]
 }
 

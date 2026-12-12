@@ -740,6 +740,7 @@ impl Lint {
             .with_rule(AxisWordsConflict::default())
             .with_rule(ZeroRadiusArc::default())
             .with_rule(TooManyMCodes::default())
+            .with_rule(ImpliedPoint::default())
     }
 
     /// No rule at all, to run only the rules given with
@@ -835,7 +836,7 @@ impl Lint {
     ///
     /// let codes: Vec<_> = Lint::new().codes().collect();
     /// assert_eq!(codes.first(), Some(&"unclosed-comment"));
-    /// assert_eq!(codes.last(), Some(&"too-many-m-codes"));
+    /// assert_eq!(codes.last(), Some(&"number-without-point"));
     /// ```
     pub fn codes(&self) -> impl Iterator<Item = &'static str> + '_ {
         self.rules
@@ -2746,5 +2747,78 @@ impl Rule for TooManyMCodes {
                 dialect.name()
             ),
         );
+    }
+}
+
+/// Each word on an address of the dialect's implied point (N-7.5, D-1.6)
+/// whose value is a number other than zero written without a decimal point:
+/// the control reads it in least input increments. A warning
+/// `number-without-point` per word; a dialect that names no address judges
+/// no word.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::lint::{ImpliedPoint, Lint};
+/// use nclex::program::Program;
+///
+/// let dialect = Dialect::new("fanuc-shop")?.with_implied_point(['X', 'Y', 'Z'])?;
+/// let program = Program::new("G0 X10 Y2.5 Z0\n", dialect)?;
+/// let summary = Lint::empty().with_rule(ImpliedPoint::default()).run(&program);
+/// assert_eq!(summary.diagnostics().len(), 1);
+/// assert_eq!(
+///     summary.diagnostics()[0].message(),
+///     "X10 has no decimal point: fanuc-shop reads it in least input increments"
+/// );
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct ImpliedPoint {}
+
+impl Rule for ImpliedPoint {
+    fn codes(&self) -> &'static [&'static str] {
+        &["number-without-point"]
+    }
+
+    fn category(&self) -> Category {
+        Category::Syntax
+    }
+
+    fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {
+        let dialect = cx.dialect();
+        let block = dialect.block_address();
+        // The named addresses that the line has words of, block numbers aside.
+        let words = cx.words();
+        let named = dialect
+            .implied_point()
+            .filter(|&address| address != block && words.has(address))
+            .filter_map(letter)
+            .fold(0_u32, |set, index| set | 1 << index);
+        if named == 0 {
+            return;
+        }
+        for token in line.tokens() {
+            let TokenKind::Word {
+                address,
+                value: Value::Number(number),
+            } = token.kind()
+            else {
+                continue;
+            };
+            let is_named = letter(address).is_some_and(|index| named & 1 << index != 0);
+            if !is_named || number.mantissa() == 0 || token.text().contains('.') {
+                continue;
+            }
+            cx.report(
+                Some(line.index()),
+                Severity::Warning,
+                "number-without-point",
+                format_args!(
+                    "{} has no decimal point: {} reads it in least input increments",
+                    token.text(),
+                    dialect.name()
+                ),
+            );
+        }
     }
 }

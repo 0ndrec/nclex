@@ -127,6 +127,7 @@ pub(super) struct AnyFile {
     default_plane: Option<String>,
     complete_codes: Option<Vec<String>>,
     max_m_codes: Option<IntegerValue>,
+    implied_point: Option<Vec<String>>,
     words: Option<WordsFile>,
     codes: Option<TablesFile>,
     add: Option<TablesFile>,
@@ -272,6 +273,7 @@ struct Parts {
     default_plane: Plane,
     complete: [bool; 2],
     max_m_codes: Option<NonZeroU8>,
+    implied_point: Vec<char>,
     codes: BTreeMap<(char, Decimal), Code>,
 }
 
@@ -296,6 +298,7 @@ impl Parts {
                 dialect.has_complete_table('M'),
             ],
             max_m_codes: dialect.max_m_codes(),
+            implied_point: dialect.implied_point().collect(),
             codes: dialect
                 .codes()
                 .map(|(address, code, entry)| ((address, code), entry.clone()))
@@ -355,6 +358,9 @@ impl Parts {
                 .with_radius_tolerance(units, self.radius_tolerance.of(units))
                 .map_err(|error| format!("radius_tolerance_{suffix}: {error}"))?;
         }
+        dialect = dialect
+            .with_implied_point(self.implied_point)
+            .map_err(at("implied_point"))?;
         Ok(dialect
             .with_max_m_codes(self.max_m_codes)
             .with_default_units(self.default_units)
@@ -569,7 +575,7 @@ impl TryFrom<AnyFile> for Dialect {
 impl AnyFile {
     /// The keys of format 2 that the form of 0.3 does not have, and whether
     /// the file gives them.
-    fn format_2_keys(&self) -> [(&'static str, bool); 18] {
+    fn format_2_keys(&self) -> [(&'static str, bool); 19] {
         [
             ("name", self.name.is_some()),
             ("base", self.base.is_some()),
@@ -587,6 +593,7 @@ impl AnyFile {
             ("default_plane", self.default_plane.is_some()),
             ("complete_codes", self.complete_codes.is_some()),
             ("max_m_codes", self.max_m_codes.is_some()),
+            ("implied_point", self.implied_point.is_some()),
             ("words", self.words.is_some()),
             ("codes", self.codes.is_some()),
             ("add", self.add.is_some()),
@@ -723,8 +730,10 @@ impl AnyFile {
         } else {
             self.check_complete()?;
             let mut parts = Parts::of(&Dialect::generic_iso());
-            // The one field a complete file may leave out: none is no limit.
+            // The two fields a complete file may leave out: none is no limit,
+            // and no address for an implied point.
             parts.max_m_codes = None;
+            parts.implied_point.clear();
             self.set_fields(&mut parts)?;
             parts
         };
@@ -893,6 +902,9 @@ impl AnyFile {
             .ok_or("max_m_codes: must be an integer from 0 to 255, 0 for no limit")?;
             parts.max_m_codes = NonZeroU8::new(limit);
         }
+        if let Some(addresses) = self.implied_point.take() {
+            parts.implied_point = chars("implied_point", &addresses)?;
+        }
         if let Some(words) = self.words.take() {
             let given = [
                 words.tool,
@@ -998,6 +1010,9 @@ pub(super) struct WrittenFile {
     /// Written only with a limit, as 0.4 wrote a dialect (D-3.5).
     #[serde(skip_serializing_if = "Option::is_none")]
     max_m_codes: Option<u8>,
+    /// Written only when it names an address, as 0.4 wrote a dialect.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    implied_point: Vec<String>,
     words: WrittenWords,
     codes: WrittenCodes,
 }
@@ -1092,6 +1107,7 @@ impl From<Dialect> for WrittenFile {
                 .map(|address| if address == 'G' { "G" } else { "M" })
                 .collect(),
             max_m_codes: dialect.max_m_codes().map(NonZeroU8::get),
+            implied_point: dialect.implied_point().map(String::from).collect(),
             words: WrittenWords {
                 tool: address(WordRole::Tool),
                 radius_offset: address(WordRole::RadiusOffset),

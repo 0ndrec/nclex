@@ -9,10 +9,10 @@ use std::rc::Rc;
 use nclex::dialect::Dialect;
 use nclex::lint::{
     ArcProblems, AxisWordsConflict, Category, CompWithoutOffset, Context, CuttingWithoutSpindle,
-    CycleWithoutCancel, Diagnostic, DuplicateAddress, FeedMissing, IncrementalNotRestored,
-    LengthCompWithoutOffset, Lint, MissingDelimiter, MissingProgramEnd, ModalGroupConflict,
-    ParseIssues, Rule, Severity, SpeedWithoutSpindle, TooManyMCodes, ToolNotChanged, UnknownCode,
-    ZeroRadiusArc, lint,
+    CycleWithoutCancel, Diagnostic, DuplicateAddress, FeedMissing, ImpliedPoint,
+    IncrementalNotRestored, LengthCompWithoutOffset, Lint, MissingDelimiter, MissingProgramEnd,
+    ModalGroupConflict, ParseIssues, Rule, Severity, SpeedWithoutSpindle, TooManyMCodes,
+    ToolNotChanged, UnknownCode, ZeroRadiusArc, lint,
 };
 use nclex::program::{Line, Program};
 use nclex::state::State;
@@ -329,6 +329,7 @@ fn n2_4_the_built_in_codes() {
             "axis-words-conflict",
             "arc-zero-radius",
             "too-many-m-codes",
+            "number-without-point",
         ]
     );
     assert_eq!(Lint::empty().codes().count(), 0);
@@ -602,6 +603,7 @@ fn built_in_rules() -> Vec<Box<dyn Rule>> {
         Box::new(AxisWordsConflict::default()),
         Box::new(ZeroRadiusArc::default()),
         Box::new(TooManyMCodes::default()),
+        Box::new(ImpliedPoint::default()),
     ]
 }
 
@@ -615,6 +617,7 @@ const CATEGORIES: [(Category, &[&str]); 3] = [
             "bad-macro",
             "unexpected-char",
             "number-out-of-range",
+            "number-without-point",
         ],
     ),
     (

@@ -186,11 +186,14 @@ on one of them has to follow at most once.
       RS274NGC ([research](research/code-dictionaries.md)); in the other
       dialects the codes without a source only go down in number (D-5.2),
       and do not hold back a release
-- [ ] Syntax: a number without a decimal point where the control reads it in
+- [x] Syntax: a number without a decimal point where the control reads it in
       its least input increment (`X10` is 0.010 mm on a Fanuc control unless
       decimal-point programming is on), on the addresses a dialect names for
       it, off in a dialect that names none; the lexer already keeps whether a
-      point was written ([L-5.1](spec/lexical.md))
+      point was written ([L-5.1](spec/lexical.md)): a warning
+      `number-without-point` ([N-7.5](spec/lint.md)) on the addresses of a
+      dialect's `implied_point` ([D-1.6](spec/dialect.md)), which no
+      built-in dialect names, as no source gives their controls'
 - [x] Structure: more `M` codes in a block than the dialect allows, with no
       limit in a dialect that gives none: an error `too-many-m-codes`
       ([N-7.4](spec/lint.md)); `generic-iso` allows four, as NIST RS274NGC

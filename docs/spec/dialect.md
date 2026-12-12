@@ -45,6 +45,7 @@ Three principles decide every rule below:
 | codes | the G and M codes the control knows (D-1.3) | |
 | complete tables | the addresses whose code table lists every code the control knows (D-1.3) | N-3.3 |
 | M codes per block | the most `M` words a block may have, or no limit (D-1.5) | [N-7.4](lint.md) |
+| implied point | the addresses whose numbers without a decimal point the control reads in its least input increment (D-1.6) | N-7.5 |
 
 **D-1.2 Name.** A name is 1 to 64 characters from `a–z`, `0–9` and `-`,
 starting with a letter. The names of the built-in dialects (D-5.1) are theirs:
@@ -104,6 +105,17 @@ have, a number from 1 to 255, or no limit. A control that accepts fewer than a
 block holds refuses the block, and lint reports it (N-7.4). With no limit, no
 block is judged by its number of `M` words; a dialect with no source for the
 limit of its control gives none.
+
+**D-1.6 Implied point.** A dialect names the addresses on which its control
+reads a number written without a decimal point in its least input increment,
+which GOST 20999-83 calls an implied decimal point (section 3.1): on a control
+whose increment is 0.001 mm, `X10` is 0.010 mm and `X10.` is 10 mm. The
+addresses are letters, in upper case, other than `G` and `M`, whose words are
+codes; none is named twice. The increment itself is not part of the dialect:
+lint reports such a number whatever it is (N-7.5). A dialect with no source
+for its control names none, and no built-in dialect names any: GOST leaves the
+implied point to each control (3.1.3), and NIST RS274NGC v3 reads a number
+without a point as written (3.3.2.1).
 
 ## 2. Consistency
 
@@ -168,12 +180,15 @@ speed = "S"
 
 `codes.G` and `codes.M` must both be present; either may be empty (`{}`).
 
-`max_m_codes` (D-1.5) is the one key a complete file may leave out: it came
-after 0.4, and a file of 0.4 has none. Its value is an integer from 0 to 255,
-0 for no limit; no key is 0. It comes after `complete_codes`:
+`max_m_codes` (D-1.5) and `implied_point` (D-1.6) are the two keys a complete
+file may leave out: they came after 0.4, and a file of 0.4 has neither. The
+value of `max_m_codes` is an integer from 0 to 255, 0 for no limit; no key is
+0. The value of `implied_point` is a list of letters; no key is `[]`. They
+come after `complete_codes`:
 
 ```toml
 max_m_codes = 1                  # one M code per block; 0 for no limit
+implied_point = ["X", "Z"]       # X10 is ten increments, X10. ten mm
 ```
 
 **D-3.2 Form based on a built-in dialect.** The file names a built-in dialect
@@ -225,8 +240,8 @@ format 2, with no `base`; this is how a dialect based on a built-in is frozen,
 and how a file of 0.3 is converted (section 8). Keys come in the
 order of D-3.1, codes in increasing value, effects in the order of D-1.4, and
 every code key in its shortest form. `max_m_codes` is written only when the
-dialect has a limit, so that a dialect without one is written as 0.4 wrote
-it. Equal dialects give the same text, and a
+dialect has a limit, and `implied_point` only when it names an address, so
+that a dialect without them is written as 0.4 wrote it. Equal dialects give the same text, and a
 written dialect reads back as an equal dialect, unless its name is one a file
 cannot take (D-4, case 12): a built-in dialect, or a dialect read from nctab's
 profiles or a file of 0.3 under a built-in name or another name outside D-1.2.
@@ -283,7 +298,8 @@ the key or code concerned and, where there is one, the fix:
 10. **Complete tables** naming an address other than `G` and `M`, or one twice;
     **default units** other than `"mm"` and `"inch"`; a **default plane**
     other than `"xy"`, `"zx"` and `"yz"`; **`max_m_codes`** that is not an
-    integer from 0 to 255.
+    integer from 0 to 255; **`implied_point`** naming a character that is not
+    a letter, or `G` or `M`, or one twice.
 11. **Decimals** written as numbers (the message shows the string form), or
    below 0.
 12. **Name** that is not a valid name or is the name of a built-in dialect.
@@ -415,7 +431,7 @@ refused, as nctab refuses it.
   dialects: arc tolerance 0.002 mm and 0.0002 in (M-1.5), radius tolerance
   0.001 mm and 0.0001 in (N-1.4).
 - The M codes per block, which nctab profiles do not have, have no limit
-  (D-1.5).
+  (D-1.5), and they name no address for an implied point (D-1.6).
 
 **D-6.3 One way.** The adapter only reads. A dialect is written in nclex's form
 (D-3.5); nctab's profiles stay nctab's files.
