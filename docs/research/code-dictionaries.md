@@ -46,6 +46,10 @@ Rules for using them:
   incremental moves use the addresses `U` and `W`, not `G91`; revision 1 of
   `fanuc-turn` gives `G90`/`G91` the distance effects of 0.3. The fix may need
   a dialect field beyond codes (distance by address).
+- **Haas lathes.** On 2026-12-12 neither the lathe operator's manual nor the
+  code reference on haascnc.com could be read: automated reading was refused
+  (HTTP 403) and the pages showed no content in a browser. No Haas lathe fact
+  is recorded here; `haas-turn` waits for a copy of the manual.
 - **Codes with several effects.** `M30` stops the spindle and, on many
   controls, the coolant; revision 1 keeps 0.3's single effect.
 - **Siemens in ISO mode.** Which ISO codes the ISO dialect mode accepts, and
