@@ -200,7 +200,7 @@ on one of them has to follow at most once.
 What editors, checkers and viewers built on nclex need around the program
 store, with no server or user interface of nclex's own.
 
-- [ ] Source helpers: a byte offset to its line and column and back, with
+- [x] Source helpers: a byte offset to its line and column and back, with
       columns in characters and in UTF-16 code units, as editors count them;
       tokens and query matches with spans in the program's own coordinates;
       the token at an offset

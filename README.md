@@ -142,10 +142,7 @@ let mut program = Program::new(source, Dialect::fanuc_mill())?;
 
 // Lower every feed of 300 to 250.
 let feed = Query::word('F').value("300".parse()?);
-while let Some(bytes) = feed.find(program.lines()).next().map(|m| {
-    let start = m.line().start() + m.span().start;
-    start..start + m.text().len()
-}) {
+while let Some(bytes) = feed.find(program.lines()).next().map(|m| m.source_span()) {
     program.replace(bytes, "F250")?;
 }
 assert_eq!(program.source(), "N10 G01 X010.500 Y-2. F250 (ROUGH)\r\nN20 X12.  F250\r\n");

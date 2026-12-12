@@ -8,6 +8,20 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 
 ## [Unreleased]
 
+### Added
+
+- Positions as editors count them (P-6): `Program::position` turns a byte
+  offset into a line and a column, and `Program::offset` turns them back, the
+  column in bytes, characters or UTF-16 code units (`ColumnUnit`), the three
+  position encodings of the Language Server Protocol. A source that ends with
+  a terminator has one more position line, the empty line an editor shows;
+  there is no position between the `\r` and the `\n` of a `\r\n`, and a
+  column past the end of a line is its end.
+- `Program::token_at`: the token that contains a byte offset, with its line
+  (P-6.6).
+- `Line::source_span` and `Match::source_span`: token and match spans in the
+  source, where they were only relative to their line (P-6.5).
+
 ## [0.5.0] - 2026-12-12
 
 Dialect data (milestone 5): `generic-iso` now comes from public documents,

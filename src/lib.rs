@@ -37,7 +37,8 @@
 //!   decoding files.
 //! - [`lex`]: the tokens of one line, their diagnostics, and the line's facts:
 //!   kind (motion, comment, …), block number and block skip.
-//! - [`program`]: a whole program in one buffer, with its lines and tokens.
+//! - [`program`]: a whole program in one buffer, with its lines and tokens,
+//!   and positions in it as editors count them.
 //! - [`query`]: finding text, words, codes, tool changes, motion modes and
 //!   blocks in a program.
 //! - [`stream`]: reading a program line by line from any `BufRead`.

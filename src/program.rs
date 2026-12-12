@@ -275,6 +275,114 @@ impl Program {
         }
     }
 
+    /// The position of the byte `offset`: its line and its column in `unit`,
+    /// as editors count them (P-6.1–P-6.3). There is none past the end of the
+    /// source, inside a character, or between the `\r` and the `\n` of a
+    /// `\r\n` terminator.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::{ColumnUnit, Position, Program};
+    ///
+    /// let program = Program::new("(\u{1f600})\r\nG0 X1\n", Dialect::fanuc_mill())?;
+    /// // 😀 is four bytes, one character and two UTF-16 units.
+    /// assert_eq!(program.position(5, ColumnUnit::Bytes), Some(Position { line: 0, column: 5 }));
+    /// assert_eq!(program.position(5, ColumnUnit::Chars), Some(Position { line: 0, column: 2 }));
+    /// assert_eq!(program.position(5, ColumnUnit::Utf16), Some(Position { line: 0, column: 3 }));
+    /// // Inside 😀, and between `\r` and `\n`.
+    /// assert_eq!(program.position(2, ColumnUnit::Utf16), None);
+    /// assert_eq!(program.position(7, ColumnUnit::Utf16), None);
+    /// // After the final terminator, an editor shows an empty line.
+    /// assert_eq!(program.position(14, ColumnUnit::Utf16), Some(Position { line: 2, column: 0 }));
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
+    #[must_use]
+    pub fn position(&self, offset: usize, unit: ColumnUnit) -> Option<Position> {
+        // False past the end of the source.
+        if !self.source.is_char_boundary(offset) {
+            return None;
+        }
+        let line = self.line(self.index_at(offset))?;
+        let content = line.content();
+        match content.get(..offset - line.start()) {
+            Some(before) => Some(Position {
+                line: line.index(),
+                column: unit.count(before),
+            }),
+            // Past the content: the end of a source that ends with a terminator,
+            // on the line after it, or between `\r` and `\n`.
+            None => (offset == self.source.len()).then_some(Position {
+                line: line.index() + 1,
+                column: 0,
+            }),
+        }
+    }
+
+    /// The offset at `position`, its column counted in `unit`: the inverse of
+    /// [`position`](Self::position) (P-6.4). A column past the end of the
+    /// line's content is the end of the content. There is none when the line
+    /// is past the last line an editor shows, or when the column falls inside
+    /// a character.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::{ColumnUnit, Position, Program};
+    ///
+    /// let program = Program::new("(\u{1f600})\nG0 X1", Dialect::fanuc_mill())?;
+    /// let at = |line, column| Position { line, column };
+    /// assert_eq!(program.offset(at(0, 3), ColumnUnit::Utf16), Some(5));
+    /// // Between the two UTF-16 units of 😀.
+    /// assert_eq!(program.offset(at(0, 2), ColumnUnit::Utf16), None);
+    /// // Past the end of the line.
+    /// assert_eq!(program.offset(at(1, 99), ColumnUnit::Utf16), Some(12));
+    /// assert_eq!(program.offset(at(2, 0), ColumnUnit::Utf16), None);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
+    #[must_use]
+    pub fn offset(&self, position: Position, unit: ColumnUnit) -> Option<usize> {
+        let Some(line) = self.line(position.line) else {
+            // The empty line an editor shows after a final terminator.
+            let last = self.line(self.line_count().saturating_sub(1))?;
+            return (position.line == self.line_count() && !last.terminator().is_empty())
+                .then_some(self.source.len());
+        };
+        let content = line.content();
+        let mut counted = 0;
+        for (index, c) in content.char_indices() {
+            if counted >= position.column {
+                return (counted == position.column).then_some(line.start() + index);
+            }
+            counted += unit.width(c);
+        }
+        // At or past the end of the content, or inside its last character.
+        (position.column >= counted).then_some(line.start() + content.len())
+    }
+
+    /// The token that contains the byte `offset`, with its line (P-6.6). There
+    /// is none at the end of a line's content, in a terminator, or past the end
+    /// of the source.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("G0 X1\nM30", Dialect::fanuc_mill())?;
+    /// let (line, token) = program.token_at(4).unwrap();
+    /// assert_eq!((line.index(), token.text()), (0, "X1"));
+    /// assert_eq!(line.source_span(token.span()), 3..5);
+    /// // The end of the first line's content: no token.
+    /// assert!(program.token_at(5).is_none());
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
+    #[must_use]
+    pub fn token_at(&self, offset: usize) -> Option<(Line<'_>, Token<'_>)> {
+        let line = self.line_at(offset)?;
+        let column = offset - line.start();
+        line.tokens()
+            .find(|token| token.span().contains(&column))
+            .map(|token| (line, token))
+    }
+
     /// Replaces the bytes `range` of the source with `text`, lexing only the
     /// lines that change (P-5.1).
     ///
@@ -594,6 +702,27 @@ impl<'p> Line<'p> {
     #[must_use]
     pub fn span(&self) -> Range<usize> {
         self.start()..widen(self.program.entry(self.index + 1).start)
+    }
+
+    /// The range `span` of the line, as token and match spans are, turned into
+    /// the same range of the source (P-6.5). It is not checked against the
+    /// line.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("M30\nG0 X1", Dialect::fanuc_mill())?;
+    /// let line = program.line(1).unwrap();
+    /// let x = line.tokens().nth(2).unwrap();
+    /// assert_eq!((x.span(), line.source_span(x.span())), (3..5, 7..9));
+    /// assert_eq!(&program.source()[line.source_span(x.span())], "X1");
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
+    #[must_use]
+    pub fn source_span(&self, span: Range<usize>) -> Range<usize> {
+        let start = self.start();
+        start.saturating_add(span.start)..start.saturating_add(span.end)
     }
 
     /// The line's tokens; their spans are relative to the line.
@@ -1238,6 +1367,80 @@ fn to_u32(offset: usize) -> u32 {
 /// A stored offset as `usize`; `u32` always fits on the targets nclex supports.
 fn widen(offset: u32) -> usize {
     usize::try_from(offset).unwrap_or(usize::MAX)
+}
+
+/// A line and a column of a program's source, both from 0, as editors count
+/// them (P-6.1): the line is the number of line terminators before the
+/// position, and the column the length of the line's text before it, in the
+/// [`ColumnUnit`] it was asked in.
+///
+/// A source that ends with a terminator has one position line more than it
+/// has lines: the empty line an editor shows after the last terminator.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::program::{ColumnUnit, Position, Program};
+///
+/// let program = Program::new("G0 X1\nM30\n", Dialect::fanuc_mill())?;
+/// assert_eq!(program.line_count(), 2);
+/// let end = program.position(program.source().len(), ColumnUnit::Utf16);
+/// assert_eq!(end, Some(Position { line: 2, column: 0 }));
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Position {
+    /// The line, from 0.
+    pub line: usize,
+    /// The column, from 0.
+    pub column: usize,
+}
+
+/// How a column is counted (P-6.2): the three position encodings of the
+/// Language Server Protocol 3.17.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::program::{ColumnUnit, Program};
+///
+/// // é is two bytes, one character and one UTF-16 unit.
+/// let program = Program::new("(\u{e9})X1", Dialect::fanuc_mill())?;
+/// let columns: Vec<_> = [ColumnUnit::Bytes, ColumnUnit::Chars, ColumnUnit::Utf16]
+///     .into_iter()
+///     .map(|unit| program.position(4, unit).unwrap().column)
+///     .collect();
+/// assert_eq!(columns, [4, 3, 3]);
+/// # Ok::<(), nclex::program::ProgramError>(())
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ColumnUnit {
+    /// Bytes of UTF-8: the protocol's `utf-8`.
+    Bytes,
+    /// Characters, Unicode scalar values as Rust's `char`: the protocol's
+    /// `utf-32`. A letter followed by a combining accent is two characters.
+    Chars,
+    /// UTF-16 code units, as JavaScript counts: the protocol's `utf-16`, its
+    /// default.
+    Utf16,
+}
+
+impl ColumnUnit {
+    /// The width of `c` in this unit.
+    const fn width(self, c: char) -> usize {
+        match self {
+            Self::Bytes => c.len_utf8(),
+            Self::Chars => 1,
+            Self::Utf16 => c.len_utf16(),
+        }
+    }
+
+    /// The length of `text` in this unit.
+    fn count(self, text: &str) -> usize {
+        match self {
+            Self::Bytes => text.len(),
+            Self::Chars => text.chars().count(),
+            Self::Utf16 => text.chars().map(char::len_utf16).sum(),
+        }
+    }
 }
 
 /// Why a program could not be built.
