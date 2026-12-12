@@ -208,10 +208,10 @@ store, with no server or user interface of nclex's own.
       for, or one changed without `update`; after an edit it keeps the
       snapshots past the line where the new state equals the old one; a walk
       starts from the nearest snapshot
-- [ ] Program index in `query`: the line where each program number (`O…`, or
-      `:` where the dialect allows it) starts, found in one pass, so that a
-      caller finds the target of `M98 P…` or `G65 P…` without scanning the
-      program; calls are found, not executed
+- [x] Program index in `query`: the line where each program number (`O…`)
+      starts, found in one pass, so that a caller finds the target of
+      `M98 P…` or `G65 P…` without scanning the program; calls are found, not
+      executed. `:` is left out: no dialect makes it an address
 - [ ] Statistics in one pass, as plain values: lines by kind and by
       terminator, the codes used, the tools, the range of feeds and speeds;
       with the modal state, the extent of each axis and the path totals
