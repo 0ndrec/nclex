@@ -25,6 +25,12 @@ profiles, `generic-iso`'s from public documents, and is kept under revisions
 | `siemens-iso` | Siemens in ISO mode (`;` comments only) | XY |
 | `generic-iso` | a generic ISO 6983 control, after NIST RS274NGC and GOST 20999-83 | XY |
 
+`fanuc-turn` reads `G90` and `G91` as absolute and incremental mode, as
+nctab's profile does. On a lathe where `G90` is a turning cycle and `U` and
+`W` are incremental moves of `X` and `Z`, its positions are wrong after such
+lines; nclex cannot yet describe those addresses
+([roadmap](roadmap.md#future-possibilities--after-10)).
+
 All five start in millimetres. When your control is close to one of them,
 start from it: a file based on it says only what differs (section 2). When it
 is not close to any, write a complete file (section 3) or build the dialect in

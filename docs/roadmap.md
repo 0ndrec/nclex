@@ -168,15 +168,6 @@ need nothing from nclex but data. Every change to built-in data in this
 milestone lands in one new revision of each built-in dialect, so a file based
 on one of them has to follow at most once.
 
-- [ ] Fanuc lathes' G code system A in `fanuc-turn`: `G90` is a turning cycle
-      rather than absolute mode, and `U` and `W` are incremental moves of `X`
-      and `Z`, given as dialect data; systems B and C, which keep `G90`/`G91`,
-      are dialects of a user's own ([D-5.1](spec/dialect.md))
-- [ ] `haas-turn`, a built-in dialect for Haas lathes, sourced from Haas's
-      lathe operator's manual (D-5.2), as nctab has no profile to start from:
-      millimetres and the plane ZX by default, and the lathe codes, `G90` a
-      turning cycle and `U` and `W` incremental moves among them, which need
-      the item above first
 - [x] A code with no document behind it has no `source` in the data files,
       instead of the identifier `nctab` on 359 codes, and the test counts
       those codes (D-5.2); a revision rises once a release and only when the
@@ -278,6 +269,14 @@ simplicity before features.
   built in code or a complete file per machine already meets. A first
   version is the branch `feat/dialect-file-any-base`
   ([#56](https://github.com/0ndrec/nclex/pull/56), closed)
+- Lathes: incremental moves by address (`U` and `W` for `X` and `Z`) as
+  dialect data, Fanuc lathes' G code system A in `fanuc-turn` (`G90` a
+  turning cycle rather than absolute mode), and a built-in `haas-turn` from
+  Haas's lathe operator's manual. Taken out of M5 on 2026-12-12: no source
+  could be read (Fanuc's manuals are not public, and haascnc.com refused to
+  be read), and incremental addresses need a new rule for positions (M-2.6),
+  not data alone. Until then `fanuc-turn` keeps the `G90` and `G91` of
+  nctab's profile, distance modes
 
 ## Removed
 
