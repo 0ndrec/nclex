@@ -16,11 +16,12 @@
 **A lossless, dialect-aware lexer and toolkit for CNC programs (ISO 6983 / RS-274
 "G-code"), built for tools that must handle programs of millions of lines exactly.**
 
-> **Status: 0.4.** The lexer (milestone 1), the program store with edits,
+> **Status: 0.5.** The lexer (milestone 1), the program store with edits,
 > streaming and queries (milestone 2), modal state with path lengths
-> (milestone 3, feature `sim`), and lint with dialect files of format 2
-> (milestone 4, features `lint` and `serde`) are released. The API may change
-> between 0.x versions. 1.0 freezes these parts and adds no others: see the
+> (milestone 3, feature `sim`), lint with dialect files of format 2
+> (milestone 4, features `lint` and `serde`), and dialect data from public
+> documents (milestone 5) are released. The API may change between 0.x
+> versions. 1.0 freezes these parts and adds no others: see the
 > [roadmap](docs/roadmap.md).
 
 ## Why

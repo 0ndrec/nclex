@@ -8,6 +8,17 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-12
+
+Dialect data (milestone 5): `generic-iso` now comes from public documents,
+NIST RS274NGC v3 and GOST 20999-83, every code with its source, and the data
+files of the built-in dialects record which codes still have none. Three lint
+rules go beyond nctab: an arc of zero radius, more `M` codes in a block than
+the dialect allows, and a number without a decimal point on the addresses a
+dialect names. Fanuc lathes' G code system A and a Haas lathe dialect wait
+past 1.0, as no source for them could be read; `fanuc-turn` keeps `G90` and
+`G91` as distance modes.
+
 ### Added
 
 - Lint rule `ZeroRadiusArc` (N-7.3), built in, in the modal category: a
@@ -531,7 +542,8 @@ The first release: the lexer (milestone 1). Minimum supported Rust version: 1.85
   allocation; line splitting alone about 970 MiB/s (`cargo bench`, x86-64
   desktop, Windows, Rust 1.100).
 
-[Unreleased]: https://github.com/0ndrec/nclex/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/0ndrec/nclex/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/0ndrec/nclex/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/0ndrec/nclex/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/0ndrec/nclex/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/0ndrec/nclex/compare/v0.2.1...v0.3.0
