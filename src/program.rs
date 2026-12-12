@@ -37,8 +37,10 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
+use core::hash::{Hash, Hasher};
 use core::iter::FusedIterator;
 use core::ops::Range;
+use core::sync::atomic::{AtomicU64, Ordering};
 
 use crate::dialect::Dialect;
 use crate::lex::{DiagnosticCode, LineFacts, Token, TokenKind, Value, tokens};
@@ -70,6 +72,8 @@ pub struct Program {
     /// The tokens of all lines, in order, each word followed by its value.
     slots: Vec<Slot>,
     token_count: usize,
+    /// Unique to this source and dialect in the process (M-3.5).
+    stamp: u64,
 }
 
 impl Program {
@@ -123,6 +127,7 @@ impl Program {
             lines,
             slots,
             token_count,
+            stamp: next_stamp(),
         })
     }
 
@@ -494,9 +499,13 @@ impl Program {
             entry.first = to_u32((widen(entry.first) + added_slots).saturating_sub(removed_slots));
         }
         self.token_count = self.token_count + added_tokens - removed_tokens;
+        let before = self.stamp;
+        self.stamp = next_stamp();
         Ok(Change {
             old: first..resync,
             new: first..first + added_lines,
+            before,
+            after: self.stamp,
         })
     }
 
@@ -556,6 +565,13 @@ impl Program {
         self.source.shrink_to_fit();
         self.lines.shrink_to_fit();
         self.slots.shrink_to_fit();
+    }
+
+    /// The program's stamp: unique to its source and dialect in the process,
+    /// and kept by a clone (M-3.5).
+    #[cfg(feature = "sim")]
+    pub(crate) const fn stamp(&self) -> u64 {
+        self.stamp
     }
 
     /// The index of the line whose text contains `offset`, the end of the
@@ -1139,7 +1155,8 @@ impl SeeTokens<'_> for () {
 
 /// The lines an edit changed (P-5.4): the lines
 /// [`old_lines`](Self::old_lines) were replaced by the lines
-/// [`new_lines`](Self::new_lines), from the same index on.
+/// [`new_lines`](Self::new_lines), from the same index on. Two changes are
+/// equal when they name the same lines.
 ///
 /// ```
 /// use nclex::dialect::Dialect;
@@ -1151,10 +1168,35 @@ impl SeeTokens<'_> for () {
 /// assert_eq!((change.old_lines(), change.new_lines()), (1..1, 1..3));
 /// # Ok::<(), nclex::program::ProgramError>(())
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone)]
 pub struct Change {
     old: Range<usize>,
     new: Range<usize>,
+    /// The program's stamps before and after the edit (M-3.5).
+    #[cfg_attr(
+        not(feature = "sim"),
+        allow(dead_code, reason = "read by the state index")
+    )]
+    before: u64,
+    #[cfg_attr(
+        not(feature = "sim"),
+        allow(dead_code, reason = "read by the state index")
+    )]
+    after: u64,
+}
+
+impl PartialEq for Change {
+    fn eq(&self, other: &Self) -> bool {
+        (&self.old, &self.new) == (&other.old, &other.new)
+    }
+}
+
+impl Eq for Change {}
+
+impl Hash for Change {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        (&self.old, &self.new).hash(state);
+    }
 }
 
 impl Change {
@@ -1188,6 +1230,18 @@ impl Change {
     #[must_use]
     pub fn new_lines(&self) -> Range<usize> {
         self.new.clone()
+    }
+
+    /// The program's stamp before the edit (M-3.5).
+    #[cfg(feature = "sim")]
+    pub(crate) const fn before(&self) -> u64 {
+        self.before
+    }
+
+    /// The program's stamp after the edit (M-3.5).
+    #[cfg(feature = "sim")]
+    pub(crate) const fn after(&self) -> u64 {
+        self.after
     }
 }
 
@@ -1357,6 +1411,13 @@ fn terminator_len(text: &str) -> usize {
         [.., b'\r' | b'\n'] => 1,
         _ => 0,
     }
+}
+
+/// A stamp no program has had (M-3.5). 2^64 stamps last more than five
+/// centuries at a billion a second, so the counter never wraps.
+fn next_stamp() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 /// An offset of a source that passed [`offset_limit`].

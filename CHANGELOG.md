@@ -21,6 +21,24 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   (P-6.6).
 - `Line::source_span` and `Match::source_span`: token and match spans in the
   source, where they were only relative to their line (P-6.5).
+- `StateIndex::states_in`: the walk of `states_in` over a range of lines,
+  starting from the index's nearest snapshot rather than from line 0 (M-3.6).
+
+### Changed
+
+- The state index keeps its snapshots across edits (M-3.3). `update` keeps
+  those above an edit, forgets those inside it and moves those below it; the
+  first walk that reaches a moved snapshot checks it, so that an edit whose
+  effect ends, such as a feed that a later line sets again, keeps every
+  snapshot after it. Until now an edit forgot every snapshot below it. On a
+  program of 1.15 million lines, 300 edits each followed by a state took 4 to
+  7 times less time.
+- The state index notices a program it was not used with, or one edited
+  without `update`, and starts over, where it gave states of the text it last
+  saw (M-3.5). Every program carries a stamp for this, which a clone keeps and
+  every edit renews; a `Change` records the stamps before and after it, and a
+  change that does not follow the last one the index knows also makes it start
+  over.
 
 ## [0.5.0] - 2026-12-12
 
