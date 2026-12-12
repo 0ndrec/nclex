@@ -38,7 +38,9 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   saw (M-3.5). Every program carries a stamp for this, which a clone keeps and
   every edit renews; a `Change` records the stamps before and after it, and a
   change that does not follow the last one the index knows also makes it start
-  over.
+  over. Calling `invalidate` after an edit, instead of `update`, still gives
+  the right states, but no longer keeps the snapshots above the edit: the
+  index sees the new stamp and starts over.
 
 ## [0.5.0] - 2026-12-12
 

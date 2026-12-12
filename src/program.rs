@@ -1156,7 +1156,7 @@ impl SeeTokens<'_> for () {
 /// The lines an edit changed (P-5.4): the lines
 /// [`old_lines`](Self::old_lines) were replaced by the lines
 /// [`new_lines`](Self::new_lines), from the same index on. Two changes are
-/// equal when they name the same lines.
+/// equal when they name the same lines, and print as those lines.
 ///
 /// ```
 /// use nclex::dialect::Dialect;
@@ -1168,7 +1168,7 @@ impl SeeTokens<'_> for () {
 /// assert_eq!((change.old_lines(), change.new_lines()), (1..1, 1..3));
 /// # Ok::<(), nclex::program::ProgramError>(())
 /// ```
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Change {
     old: Range<usize>,
     new: Range<usize>,
@@ -1183,6 +1183,19 @@ pub struct Change {
         allow(dead_code, reason = "read by the state index")
     )]
     after: u64,
+}
+
+#[allow(
+    clippy::missing_fields_in_debug,
+    reason = "a change prints as its lines, as it did before it had stamps"
+)]
+impl fmt::Debug for Change {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Change")
+            .field("old", &self.old)
+            .field("new", &self.new)
+            .finish()
+    }
 }
 
 impl PartialEq for Change {

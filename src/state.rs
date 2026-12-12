@@ -1280,6 +1280,11 @@ impl StateIndex {
     /// Forgets the snapshots that depend on `line` or a later line: those after
     /// `line`.
     ///
+    /// After an edit of the program, call [`update`](Self::update) instead: an
+    /// edit gives the program a new stamp, and an index asked about it without
+    /// having been given the change starts over, whatever it was told to forget
+    /// (M-3.5).
+    ///
     /// ```
     /// use std::num::NonZeroUsize;
     /// use nclex::dialect::Dialect;
@@ -1289,7 +1294,8 @@ impl StateIndex {
     /// let program = Program::new(&"G1 X1\n".repeat(10), Dialect::fanuc_mill())?;
     /// let mut index = StateIndex::with_stride(NonZeroUsize::new(4).unwrap());
     /// index.state_at(&program, 9);
-    /// // Line 5 changed elsewhere: the snapshot before line 8 depends on it.
+    /// // The snapshot before line 8 depends on line 5; the one before line 4
+    /// // does not.
     /// index.invalidate(5);
     /// assert_eq!(index.snapshot_count(), 2);
     /// # Ok::<(), nclex::program::ProgramError>(())
