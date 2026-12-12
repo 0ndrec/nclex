@@ -599,6 +599,24 @@ impl<'p> Match<'p> {
         self.span.clone()
     }
 
+    /// Where the match is in the source, in bytes (P-6.5).
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::query::Query;
+    ///
+    /// let program = Program::new("G0 X1\nG1 X2 F100", Dialect::fanuc_mill())?;
+    /// let m = Query::word('F').find(program.lines()).next().unwrap();
+    /// assert_eq!((m.span(), m.source_span()), (6..10, 12..16));
+    /// assert_eq!(&program.source()[m.source_span()], "F100");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn source_span(&self) -> Range<usize> {
+        self.line.source_span(self.span())
+    }
+
     /// The matched text.
     ///
     /// ```
