@@ -87,6 +87,39 @@ fn lexing_a_program_allocates_nothing() {
     // meanwhile.
     reading_a_program_allocates_nothing();
     streaming_allocates_nothing_after_the_longest_line();
+    statistics_allocate_only_their_entries();
+}
+
+/// T-2.5: statistics keep one entry per code and per tool, so lines whose
+/// codes and tools they already hold allocate nothing; T-3.5: motion
+/// statistics allocate nothing.
+fn statistics_allocate_only_their_entries() {
+    let source = include_str!("../corpus/macro_b.nc").repeat(20);
+    let program = nclex::program::Program::new(source, Dialect::fanuc_mill()).unwrap();
+    let mut stats = nclex::stats::statistics(program.lines());
+    assert!(!stats.codes().is_empty());
+
+    let before = ALLOCATIONS.load(Ordering::Relaxed);
+    for line in program.lines() {
+        stats.add(line);
+    }
+    let allocations = ALLOCATIONS.load(Ordering::Relaxed) - before;
+    assert_eq!(stats.lines(), 2 * program.line_count());
+    assert_eq!(allocations, 0);
+
+    #[cfg(feature = "sim")]
+    {
+        let source = include_str!("../corpus/pocket.nc").repeat(20);
+        let program = nclex::program::Program::new(source, Dialect::fanuc_mill()).unwrap();
+        let mut motion = nclex::stats::MotionStatistics::new(3);
+        let before = ALLOCATIONS.load(Ordering::Relaxed);
+        for (line, state) in nclex::state::states(&program) {
+            motion.add(line, &state);
+        }
+        let allocations = ALLOCATIONS.load(Ordering::Relaxed) - before;
+        assert!(motion.path().measured() > 0);
+        assert_eq!(allocations, 0);
+    }
 }
 
 /// One query of each kind.
