@@ -1,8 +1,8 @@
-//! Finding text, words, codes, tool changes, motion modes and blocks in the
-//! lines of a [`Program`](crate::program::Program).
+//! Finding text, words, codes, tool changes, motion modes, blocks and the
+//! starts of programs in the lines of a [`Program`](crate::program::Program).
 //!
 //! Queries read lines lazily, in order, and allocate nothing per line or per
-//! match. The behaviour is defined by the [query specification].
+//! match; the [`ProgramIndex`] keeps one entry per program start. The behaviour is defined by the [query specification].
 //!
 //! [query specification]: https://github.com/0ndrec/nclex/blob/main/docs/spec/query.md
 
@@ -848,6 +848,156 @@ impl FusedIterator for MotionModeLines<'_> {}
 #[must_use]
 pub fn block(mut lines: Lines<'_>, number: i64) -> Option<Line<'_>> {
     lines.find(|line| line.facts().block_number() == Some(number))
+}
+
+/// A line that starts a program, and its program number (S-3.4).
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::program::Program;
+/// use nclex::query::program_index;
+///
+/// let program = Program::new("O1000 (MAIN)\nM30\n", Dialect::fanuc_mill())?;
+/// let index = program_index(program.lines());
+/// let start = index.starts()[0];
+/// assert_eq!((start.line().content(), start.number()), ("O1000 (MAIN)", 1000));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[derive(Debug, Clone, Copy)]
+pub struct ProgramStart<'p> {
+    line: Line<'p>,
+    number: i64,
+}
+
+impl<'p> ProgramStart<'p> {
+    /// The line.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::query::program_index;
+    ///
+    /// let program = Program::new("%\nO10\nM30\n%\n", Dialect::fanuc_mill())?;
+    /// assert_eq!(program_index(program.lines()).starts()[0].line().index(), 1);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub const fn line(&self) -> Line<'p> {
+        self.line
+    }
+
+    /// The program number: the value of the line's first `O` word.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::query::program_index;
+    ///
+    /// let program = Program::new("O0010\nM99\n", Dialect::fanuc_mill())?;
+    /// assert_eq!(program_index(program.lines()).starts()[0].number(), 10);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub const fn number(&self) -> i64 {
+        self.number
+    }
+}
+
+/// The starts of the programs in some lines, found in one pass, and the line
+/// of each program number (S-3.4).
+///
+/// Created by [`program_index`]. It borrows the program, which therefore
+/// cannot change while the index exists.
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::program::Program;
+/// use nclex::query::program_index;
+///
+/// let program = Program::new("O1\nM98 P2\nM30\nO2\nG1 X1\nM99\n", Dialect::fanuc_mill())?;
+/// let index = program_index(program.lines());
+/// assert_eq!(index.starts().len(), 2);
+/// assert_eq!(index.get(2).map(|line| line.index()), Some(3));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[derive(Debug, Clone)]
+pub struct ProgramIndex<'p> {
+    /// In line order.
+    starts: Vec<ProgramStart<'p>>,
+    /// Indices into `starts`, by number and then by line.
+    by_number: Vec<usize>,
+}
+
+impl<'p> ProgramIndex<'p> {
+    /// The program starts, in line order.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::query::program_index;
+    ///
+    /// let program = Program::new("O20\nM99\nO10\nM99\n", Dialect::fanuc_mill())?;
+    /// let index = program_index(program.lines());
+    /// let numbers: Vec<_> = index.starts().iter().map(|start| start.number()).collect();
+    /// assert_eq!(numbers, [20, 10]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn starts(&self) -> &[ProgramStart<'p>] {
+        &self.starts
+    }
+
+    /// The line of the first program start with `number`, in O(log n) of the
+    /// starts.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::query::program_index;
+    ///
+    /// let program = Program::new("O1\nG65 P9010 A1\nM30\nO9010\n#100=#1\nM99\n", Dialect::fanuc_mill())?;
+    /// let index = program_index(program.lines());
+    /// assert_eq!(index.get(9010).map(|line| line.index()), Some(3));
+    /// assert!(index.get(9011).is_none());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn get(&self, number: i64) -> Option<Line<'p>> {
+        let start = |at: &usize| self.starts.get(*at);
+        let first = self
+            .by_number
+            .partition_point(|at| start(at).is_some_and(|start| start.number < number));
+        let found = start(self.by_number.get(first)?)?;
+        (found.number == number).then_some(found.line)
+    }
+}
+
+/// The program starts in `lines`, found in one pass: the lines whose first
+/// `O` word has an integer value (S-3.4).
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::program::Program;
+/// use nclex::query::program_index;
+///
+/// let program = Program::new("%\nO1000\nM98 P2000\nM30\nO2000\nG0 X1\nM99\n%\n", Dialect::fanuc_mill())?;
+/// let index = program_index(program.lines());
+/// let lines: Vec<_> = index.starts().iter().map(|start| start.line().index()).collect();
+/// assert_eq!(lines, [1, 4]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[must_use]
+pub fn program_index(mut lines: Lines<'_>) -> ProgramIndex<'_> {
+    let mut starts = Vec::new();
+    while let Some(line) = next_with_byte(&mut lines, b'O', false) {
+        if let Some(number) = first_word(line, b'O').and_then(integer) {
+            starts.push(ProgramStart { line, number });
+        }
+    }
+    let mut by_number: Vec<usize> = (0..starts.len()).collect();
+    // Stable: starts with the same number stay in line order.
+    by_number.sort_by_key(|&at| starts.get(at).map(|start| start.number));
+    ProgramIndex { starts, by_number }
 }
 
 /// Why a query could not be made.

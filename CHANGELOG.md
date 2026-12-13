@@ -23,6 +23,11 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   source, where they were only relative to their line (P-6.5).
 - `StateIndex::states_in`: the walk of `states_in` over a range of lines,
   starting from the index's nearest snapshot rather than from line 0 (M-3.6).
+- `query::program_index` (S-3.4): the lines that start a program, those whose
+  first `O` word has an integer value, found in one pass, and the line of each
+  program number in O(log n), so that a caller finds the target of a call such
+  as `M98 P1000` or `G65 P1000` without scanning the program again. Which
+  words call a program stays the caller's to say.
 
 ### Changed
 
