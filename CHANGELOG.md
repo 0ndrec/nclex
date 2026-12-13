@@ -28,6 +28,17 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   program number in O(log n), so that a caller finds the target of a call such
   as `M98 P1000` or `G65 P1000` without scanning the program again. Which
   words call a program stays the caller's to say.
+- `stats` (T-1 to T-3): statistics of a program in one pass, as plain values.
+  `statistics(lines)` gives the lines by kind and by terminator, each G and M
+  code used with its number of uses, the tools in the order they are named,
+  the least and greatest feed and speed written, and the number of these
+  words left out because their value is an expression (`F#1`) or not an
+  integer tool. With feature `sim`, `motion_statistics(program, digits)` gives
+  the least and greatest known position of each axis at the ends of lines,
+  the path lengths, and the motion lines in each of the units and feed modes,
+  which show whether the totals mix millimetres and inches. Both can
+  be gathered line by line (`Statistics::add`, `MotionStatistics::add`), so
+  one walk of the states gives both.
 
 ### Changed
 

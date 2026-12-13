@@ -130,6 +130,17 @@ impl Decimal {
         Self { mantissa, scale }
     }
 
+    /// The same value without trailing zeros in its fraction: `1.50` gives
+    /// `1.5`, `2.0` gives `2`. Equal values give the same parts.
+    pub(crate) const fn without_trailing_zeros(self) -> Self {
+        let (mut mantissa, mut scale) = (self.mantissa, self.scale);
+        while scale > 0 && mantissa % 10 == 0 {
+            mantissa /= 10;
+            scale -= 1;
+        }
+        Self { mantissa, scale }
+    }
+
     /// The digits of the value as an integer, sign included.
     ///
     /// ```
@@ -301,13 +312,9 @@ impl Ord for Decimal {
 
 impl Hash for Decimal {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        // Equal values hash equally: drop trailing fraction zeros first.
-        let (mut mantissa, mut scale) = (self.mantissa, self.scale);
-        while scale > 0 && mantissa % 10 == 0 {
-            mantissa /= 10;
-            scale -= 1;
-        }
-        (mantissa, scale).hash(state);
+        // Equal values hash equally.
+        let shortest = self.without_trailing_zeros();
+        (shortest.mantissa, shortest.scale).hash(state);
     }
 }
 

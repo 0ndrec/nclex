@@ -20,7 +20,6 @@ use crate::number::Decimal;
 
 mod facts;
 
-#[cfg(feature = "sim")]
 pub(crate) use facts::line_kind;
 pub use facts::{BlockSkip, LineFacts, LineKind};
 
