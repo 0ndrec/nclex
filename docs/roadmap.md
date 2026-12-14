@@ -212,9 +212,11 @@ store, with no server or user interface of nclex's own.
       starts, found in one pass, so that a caller finds the target of
       `M98 P…` or `G65 P…` without scanning the program; calls are found, not
       executed. `:` is left out: no dialect makes it an address
-- [ ] Statistics in one pass, as plain values: lines by kind and by
-      terminator, the codes used, the tools, the range of feeds and speeds;
-      with the modal state, the extent of each axis and the path totals
+- [x] Statistics in one pass, as plain values: lines by kind and by
+      terminator, the codes used, the tools, the range of feeds and speeds,
+      and the words these leave out (expressions); with the modal state, the
+      extent of each axis (at the ends of lines), the path totals, and the
+      motion lines in each of the units and feed modes
 - [ ] 0.6.0 published on crates.io by the release workflow
 
 ## M7 — Release candidate → 0.7.0

@@ -43,9 +43,7 @@ use core::ops::Range;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use crate::dialect::Dialect;
-use crate::lex::{DiagnosticCode, LineFacts, Token, TokenKind, Value, tokens};
-#[cfg(feature = "sim")]
-use crate::lex::{LineKind, line_kind};
+use crate::lex::{DiagnosticCode, LineFacts, LineKind, Token, TokenKind, Value, line_kind, tokens};
 use crate::number::Decimal;
 use crate::text;
 
@@ -814,7 +812,6 @@ impl<'p> Line<'p> {
 
     /// The line's kind (L-6.3) alone, read from the packed tokens: the same as
     /// `facts().kind()`, without decoding token texts.
-    #[cfg(all(test, feature = "sim"))]
     pub(crate) fn kind(&self) -> LineKind {
         self.tokens().kind(self.program.dialect())
     }
@@ -1039,7 +1036,6 @@ impl<'p> LineTokens<'p> {
 
     /// The next token's kind, read from its packed slots; its text is sliced
     /// only for an expression or a number out of range, whose value it is.
-    #[cfg(feature = "sim")]
     #[inline]
     pub(crate) fn next_kind(&mut self) -> Option<TokenKind<'p>> {
         self.next_kind_flagged().map(|(kind, _)| kind)
@@ -1047,7 +1043,6 @@ impl<'p> LineTokens<'p> {
 
     /// The next token's kind, as [`next_kind`](Self::next_kind) gives it, and
     /// whether the lexer found a problem in the token.
-    #[cfg(feature = "sim")]
     #[inline]
     pub(crate) fn next_kind_flagged(&mut self) -> Option<(TokenKind<'p>, bool)> {
         let (record, rest) = self.slots.split_first()?;
@@ -1071,7 +1066,6 @@ impl<'p> LineTokens<'p> {
 
     /// The line's kind (L-6.3), from the tokens not yet read: all of them on a
     /// fresh iterator.
-    #[cfg(feature = "sim")]
     #[inline]
     pub(crate) fn kind(mut self, dialect: &Dialect) -> LineKind {
         line_kind(core::iter::from_fn(|| self.next_kind()), dialect)
@@ -1102,7 +1096,6 @@ impl<'p> LineTokens<'p> {
 
     /// The next word's address and value, stepping over other tokens without
     /// decoding them.
-    #[cfg(feature = "sim")]
     #[inline]
     pub(crate) fn next_word_value(&mut self) -> Option<(char, Value<'p>)> {
         loop {
@@ -1340,7 +1333,6 @@ impl Meta {
 
     /// Whether the value of the word is a piece of its text: an expression or
     /// a number out of range.
-    #[cfg(feature = "sim")]
     const fn has_text_value(self) -> bool {
         matches!(self.kind_byte(), Self::EXPRESSION | Self::OUT_OF_RANGE)
     }
@@ -1387,7 +1379,6 @@ impl Meta {
     }
 
     /// Whether the lexer found a problem in the token.
-    #[cfg(feature = "sim")]
     const fn has_diagnostic(self) -> bool {
         self.0.to_le_bytes()[2] != 0
     }
