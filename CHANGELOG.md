@@ -8,6 +8,16 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-14
+
+Foundations for tools (milestone 6): what editors, checkers and viewers built
+on nclex need around the program store. Positions as editors count them, in
+bytes, characters or UTF-16 code units, and the token at an offset; a state
+index that keeps its snapshots across edits and notices a program it was not
+used with; the line where each program number starts; and statistics in one
+pass, which also say what they leave out: words written with expressions, and
+totals that mix millimetres and inches.
+
 ### Added
 
 - Positions as editors count them (P-6): `Program::position` turns a byte
@@ -592,7 +602,8 @@ The first release: the lexer (milestone 1). Minimum supported Rust version: 1.85
   allocation; line splitting alone about 970 MiB/s (`cargo bench`, x86-64
   desktop, Windows, Rust 1.100).
 
-[Unreleased]: https://github.com/0ndrec/nclex/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/0ndrec/nclex/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/0ndrec/nclex/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/0ndrec/nclex/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/0ndrec/nclex/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/0ndrec/nclex/compare/v0.3.0...v0.3.1
