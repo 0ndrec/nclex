@@ -16,13 +16,14 @@
 **A lossless, dialect-aware lexer and toolkit for CNC programs (ISO 6983 / RS-274
 "G-code"), built for tools that must handle programs of millions of lines exactly.**
 
-> **Status: 0.5.** The lexer (milestone 1), the program store with edits,
+> **Status: 0.6.** The lexer (milestone 1), the program store with edits,
 > streaming and queries (milestone 2), modal state with path lengths
 > (milestone 3, feature `sim`), lint with dialect files of format 2
-> (milestone 4, features `lint` and `serde`), and dialect data from public
-> documents (milestone 5) are released. The API may change between 0.x
-> versions. 1.0 freezes these parts and adds no others: see the
-> [roadmap](docs/roadmap.md).
+> (milestone 4, features `lint` and `serde`), dialect data from public
+> documents (milestone 5), and positions, an incremental state index, a
+> program index and statistics for tools built on nclex (milestone 6) are
+> released. The API may change between 0.x versions. 1.0 freezes these parts
+> and adds no others: see the [roadmap](docs/roadmap.md).
 
 ## Why
 
@@ -342,12 +343,12 @@ assert!(Lint::new().only_in([Category::Structure]).run(&program).is_clean());
 
 ## Scope
 
-nclex covers lexing, program storage, dialects, queries, modal state, path
-lengths and lint for **CNC machine-tool dialects** (Fanuc/ISO, Haas, Siemens ISO
-mode and similar); modal state, path lengths and lint sit behind cargo
-features. It does not execute, transform or compare programs, and has no
-language server: see [goals](docs/goals.md) for what is deliberately out of
-scope. Reliability and simplicity come before features.
+nclex covers lexing, program storage, dialects, queries, statistics, modal
+state, path lengths and lint for **CNC machine-tool dialects** (Fanuc/ISO,
+Haas, Siemens ISO mode and similar); modal state, path lengths and lint sit
+behind cargo features. It does not execute, transform or compare programs, and
+has no language server: see [goals](docs/goals.md) for what is deliberately
+out of scope. Reliability and simplicity come before features.
 
 nclex grew out of [nctab](https://github.com/0ndrec/nctab), a terminal NC editor
 and toolkit, which serves as its reference implementation. Python bindings may
