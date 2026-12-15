@@ -28,8 +28,8 @@ correct programs.
 | — | ISO 6983-1:1982, first edition (withdrawn), the free preview of 9 of its 14 pages in the iTeh standards store | read for comparison; no code rests on it, as the preview is partial and the edition withdrawn | preview public |
 | — | ISO 6983-1:2009, second edition (confirmed 2025); its normative Annex E gives the G and M codes | not used | paid; its free previews hold only the front matter |
 | `haas-mill-ngc` | Haas Automation, Mill Operator's Manual for the Next Generation Control, chapter 18 (M-codes), and the page of each code in Haas's G-code, M-code and setting reference; online edition, read 2026-12-15 | the `M` codes of `haas-mill` (revision 5), its `M` codes per block, and its `G4`, `G10`, `G52`, `G65`, `G92` | public, [haascnc.com](https://www.haascnc.com/service/online-operator-s-manuals/mill-operator-s-manual/mill---m-codes.html) |
-| `fanuc-0i-f-handbook` | FANUC Series 0i-MODEL F, Operation and Maintenance Handbook, B-64607EN/01: chapter 3 (G code lists, table 3.1 for machining centres, table 3.2 for lathes) and chapter 4 (program formats) | `G4`, `G10`, `G52`, `G65` of `fanuc-mill`, and the G codes of `fanuc-turn` (revision 5) | not public; FANUC supplies it with the control |
-| `fanuc-0i-f-descriptions` | FANUC Series 0i-MODEL F, Descriptions, B-64602EN/01: chapter 4 (feed functions), chapter 5 (program input), chapter 8 (tool functions) | `G92` of `fanuc-mill`, and the G code system A of `fanuc-turn` (revision 5) | not public; FANUC supplies it with the control |
+| `fanuc-0i-f-handbook` | FANUC Series 0i-MODEL F, Operation and Maintenance Handbook, B-64607EN/01: chapter 3 (G code lists, table 3.1 for machining centres, table 3.2 for lathes) and chapter 4 (program formats) | `G4`, `G10`, `G52`, `G65`, `G96`, `G97` of `fanuc-mill`, and the G codes of `fanuc-turn` (revision 5) | not public; FANUC supplies it with the control |
+| `fanuc-0i-f-descriptions` | FANUC Series 0i-MODEL F, Descriptions, B-64602EN/01: chapter 4 (feed functions), chapter 5 (program input), chapter 7 (spindle speed functions, section 7.13), chapter 8 (tool functions) | `G92` of `fanuc-mill`, and the G code system A of `fanuc-turn` (revision 5) | not public; FANUC supplies it with the control |
 | manufacturers' manuals | Siemens SINUMERIK ISO dialects programming manual; Fanuc operator's manuals for milling and turning | the vendor dialects, each named down to the control and edition | Siemens public; Fanuc not public |
 
 Rules for using them:
@@ -112,7 +112,7 @@ names one source: NIST where NIST defines it, GOST otherwise.
 | G90, G91 | absolute, incremental | `nist-rs274ngc-v3` | absolute, incremental | absolute, incremental |
 | G94 | feed-per-minute | `nist-rs274ngc-v3` | feed per minute | units per minute |
 | G95 | feed-per-revolution | `gost-20999-83` | feed per revolution | not known |
-| G96, G97 | none | `gost-20999-83` | constant cutting speed, revolutions per minute (the `S` word's meaning) | not known |
+| G96, G97 | speed-surface, speed-rpm | `gost-20999-83` | constant cutting speed, revolutions per minute (the `S` word's meaning); a lathe starts in `G97` | not known |
 | G98, G99 | none | `nist-rs274ngc-v3` | not defined | return level of canned cycles |
 | M0, M1 | none | `nist-rs274ngc-v3` | program stop, stop with confirmation: spindle, coolant and feed stop until restarted | program stop, optional stop: the program pauses |
 | M2, M30 | spindle-stop, coolant-off, program-end | `nist-rs274ngc-v3` | end of program, end of data: spindle, feed and coolant stop | end of program: spindle and coolant stop, and modes are reset |
@@ -189,9 +189,10 @@ a control's addresses for an implied point, so `generic-iso` names none.
 
 Read on 2026-12-15 in FANUC's operation and maintenance handbook for the
 Series 0i-F (B-64607EN/01) and FANUC's descriptions of the Series 0i-F
-(B-64602EN/01). Only five codes take their data from them in revision 5,
-those whose axis words are not a move; the rest of the table stays nctab's,
-without a source, until the table is read whole.
+(B-64602EN/01). Only seven codes take their data from them in revision 5,
+those whose axis words are not a move and those of the speed group; the
+rest of the table stays nctab's, without a source, until the table is read
+whole.
 
 | Code | Effect | What the handbook says |
 |---|---|---|
@@ -199,7 +200,8 @@ without a source, until the table is read whole.
 | G10 | no-move | programmable data input, group 00 (table 3.1); `G10 L2 Pp IP_` sets a workpiece origin offset, the axis words its value (chapter 4) |
 | G52 | no-move | local coordinate system setting, group 00 (table 3.1); `G52 IP_` (chapter 4) |
 | G65 | call | macro call, group 00 (table 3.1); `G65 P_ L_` with arguments: `P` the program, `L` the repetitions (chapter 4, section 5.6.1) |
-| G92 | set-position | `G92 IP_` sets the workpiece coordinate system so that the current tool position is at the position given (descriptions, section 5.18.2.1) |
+| G92 | speed-limit, set-position | `G92 IP_` sets the workpiece coordinate system so that the current tool position is at the position given (descriptions, section 5.18.2.1); `G92 S_` sets the maximum spindle speed (table 3.1, chapter 4; descriptions, section 7.13) |
+| G96, G97 | speed-surface, speed-rpm | constant surface speed control and its cancel, group 13, `G97` at power-on (table 3.1); with `G96` the `S` word is the surface speed in m/min or feet/min, with `G97` the spindle speed in min⁻¹, and `G96` is modal (descriptions, section 7.13) |
 
 `G52` and `G10` change offsets, which nclex does not apply, as for `G54` to
 `G59`: the positions keep their values. The descriptions say that `G52`
@@ -227,7 +229,7 @@ the codes of the table that revision 4 does not list are not added yet, so
 | G28, G30 | reference-return | return to the reference position, and to the 2nd to 4th (table 3.2) |
 | G32 | none | thread cutting, group 01 (table 3.2); left without effect, as in revision 4 |
 | G40, G41, G42 | comp-off, comp-left, comp-right | tool nose radius compensation, group 07 (table 3.2) |
-| G50 | set-position | coordinate system setting or maximum spindle speed clamp; `G50 IP_` sets the coordinate system so that the current tool position has the coordinates given (descriptions, section 5.18.2.1) |
+| G50 | speed-limit, set-position | coordinate system setting or maximum spindle speed clamp (table 3.2); `G50 IP_` sets the coordinate system so that the current tool position has the coordinates given (descriptions, section 5.18.2.1), and `G50 S_` clamps the spindle speed (chapter 4) |
 | G52 | no-move | local coordinate system setting (table 3.2; descriptions, section 5.18.3) |
 | G53 | reference-return | machine coordinate system setting: a move in machine coordinates (descriptions, section 5.18.1) |
 | G54 to G59 | none | workpiece coordinate systems 1 to 6, group 14 (table 3.2) |
@@ -238,7 +240,7 @@ the codes of the table that revision 4 does not list are not added yet, so
 | G80 | cancel-cycle | canned cycle for drilling cancel, group 10 (table 3.2) |
 | G81 to G85, G87 to G89 | cycle | drilling cycles, group 10 (table 3.2); there is no `G86` |
 | G90, G92, G94 | cycle, no-move | outer and internal diameter cutting, threading and end face turning cycles, group 01 (table 3.2; descriptions, section 5.35, where system B calls them `G77` to `G79`); `X(U)` and `Z(W)` give the cutting end point A', and the figures show four moves from the start point A back to A |
-| G96, G97 | none | constant surface speed control on and off, group 02 (table 3.2) |
+| G96, G97 | speed-surface, speed-rpm | constant surface speed control on and off, group 02, `G97` at power-on (table 3.2); what the `S` word is in each (descriptions, section 7.13) |
 | G98, G99 | feed-per-minute, feed-per-revolution | group 05; feed per revolution at power-on in the lathe system (table 3.2; descriptions, sections 4.3 and 4.4) |
 
 `G91` and `G95` are gone: in system A, absolute and incremental programming

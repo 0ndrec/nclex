@@ -115,6 +115,9 @@ pub struct Dialect {
     default_units: Units,
     default_plane: Plane,
     default_feed_mode: FeedMode,
+    /// How many of the lowest digits of a tool word are the offset number
+    /// (D-1.8); 0 for none.
+    tool_offset_digits: u8,
 }
 
 /// One known code.
@@ -327,6 +330,7 @@ impl Dialect {
             default_units: data.units,
             default_plane: data.plane,
             default_feed_mode: data.feed_mode,
+            tool_offset_digits: 0,
         }
     }
 
@@ -1409,6 +1413,58 @@ impl Dialect {
         self.default_feed_mode = mode;
         self
     }
+
+    /// How many of the lowest digits of a tool word are the offset number,
+    /// 1 to 3, or `None` when the whole value is the tool (D-1.8). On a Fanuc
+    /// lathe it is a parameter of the machine, so no built-in dialect has
+    /// any.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    ///
+    /// assert_eq!(Dialect::fanuc_turn().tool_offset_digits(), None);
+    /// ```
+    #[must_use]
+    pub const fn tool_offset_digits(&self) -> Option<u8> {
+        match self.tool_offset_digits {
+            0 => None,
+            digits => Some(digits),
+        }
+    }
+
+    /// Sets how many of the lowest digits of a tool word are the offset
+    /// number, or none with `None` (D-1.8).
+    ///
+    /// # Errors
+    ///
+    /// [`DialectErrorKind::InvalidToolOffsetDigits`] if `digits` is not 1, 2
+    /// or 3.
+    ///
+    /// ```
+    /// use nclex::dialect::{Dialect, DialectErrorKind};
+    ///
+    /// let lathe = Dialect::fanuc_turn().with_tool_offset_digits(2)?;
+    /// assert_eq!(lathe.tool_offset_digits(), Some(2));
+    /// assert_eq!(lathe.with_tool_offset_digits(None)?.tool_offset_digits(), None);
+    /// let error = Dialect::fanuc_turn().with_tool_offset_digits(4).unwrap_err();
+    /// assert_eq!(error.kind(), DialectErrorKind::InvalidToolOffsetDigits(4));
+    /// # Ok::<(), nclex::dialect::DialectError>(())
+    /// ```
+    pub fn with_tool_offset_digits(
+        mut self,
+        digits: impl Into<Option<u8>>,
+    ) -> Result<Self, DialectError> {
+        self.tool_offset_digits = match digits.into() {
+            None => 0,
+            Some(digits @ 1..=3) => digits,
+            Some(digits) => {
+                return Err(DialectError::new(
+                    DialectErrorKind::InvalidToolOffsetDigits(digits),
+                ));
+            }
+        };
+        Ok(self)
+    }
 }
 
 /// What a letter is used for, for the consistency check of D-2.1.
@@ -1783,6 +1839,8 @@ pub enum DialectErrorKind {
     /// the dialect, or the axes leave out one that has an incremental address
     /// (D-2.1).
     NotAnAxis(char),
+    /// Tool offset digits are 1, 2 or 3 (D-1.8).
+    InvalidToolOffsetDigits(u8),
 }
 
 impl fmt::Display for DialectError {
@@ -1838,6 +1896,10 @@ impl fmt::Display for DialectError {
             DialectErrorKind::NotAnAxis(c) => write!(
                 f,
                 "{c:?} is not an axis of the dialect, so it has no incremental address"
+            ),
+            DialectErrorKind::InvalidToolOffsetDigits(digits) => write!(
+                f,
+                "{digits} cannot be the tool offset digits; they are 1, 2 or 3"
             ),
         }
     }

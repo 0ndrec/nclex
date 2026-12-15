@@ -33,7 +33,8 @@ use alloc::vec::Vec;
 use crate::dialect::{AXIS_WORDS, Dialect, Effects, WordRole, group};
 use crate::lex::{LineKind, Value};
 use crate::modal::{
-    Compensation, Distance, Effect, FeedMode, LengthCompensation, Motion, Plane, Spindle, Units,
+    Compensation, Distance, Effect, FeedMode, LengthCompensation, Motion, Plane, SpeedMode,
+    Spindle, Units,
 };
 use crate::number::Decimal;
 use crate::program::{Change, Line, LineTokens, Lines, Program, SeeTokens};
@@ -66,11 +67,13 @@ pub struct State {
     length_compensation: LengthCompensation,
     units: Units,
     feed_mode: FeedMode,
+    speed_mode: SpeedMode,
     tool: Option<i64>,
     radius_offset: Option<i64>,
     length_offset: Option<i64>,
     feed: Option<Decimal>,
     speed: Option<Decimal>,
+    speed_limit: Option<Decimal>,
     spindle: Spindle,
     coolant: bool,
     moves: bool,
@@ -113,11 +116,13 @@ impl State {
             length_compensation: LengthCompensation::Off,
             units: dialect.default_units(),
             feed_mode: dialect.default_feed_mode(),
+            speed_mode: SpeedMode::Rpm,
             tool: None,
             radius_offset: None,
             length_offset: None,
             feed: None,
             speed: None,
+            speed_limit: None,
             spindle: Spindle::Stopped,
             coolant: false,
             moves: false,
@@ -254,6 +259,25 @@ impl State {
         self.feed_mode
     }
 
+    /// The speed mode: what the speed word is (M-2.5). A program starts in
+    /// revolutions per minute.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::modal::SpeedMode;
+    /// use nclex::program::Program;
+    /// use nclex::state::states;
+    ///
+    /// let program = Program::new("G96 S200 M3\nG97 S1500", Dialect::fanuc_turn())?;
+    /// let modes: Vec<_> = states(&program).map(|(_, state)| state.speed_mode()).collect();
+    /// assert_eq!(modes, [SpeedMode::Surface, SpeedMode::Rpm]);
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
+    #[must_use]
+    pub const fn speed_mode(&self) -> SpeedMode {
+        self.speed_mode
+    }
+
     /// The tool number, if known.
     ///
     /// ```
@@ -337,6 +361,25 @@ impl State {
     #[must_use]
     pub const fn speed(&self) -> Option<Decimal> {
         self.speed
+    }
+
+    /// The highest spindle speed the control allows, if known: the speed
+    /// word of the last line whose code has the effect `speed-limit` (M-2.5).
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::state::states;
+    ///
+    /// let program = Program::new("G50 S3000\nG96 S200 M3", Dialect::fanuc_turn())?;
+    /// let (_, state) = states(&program).last().unwrap();
+    /// assert_eq!(state.speed_limit().map(|s| s.to_string()).as_deref(), Some("3000"));
+    /// assert_eq!(state.speed().map(|s| s.to_string()).as_deref(), Some("200"));
+    /// # Ok::<(), nclex::program::ProgramError>(())
+    /// ```
+    #[must_use]
+    pub const fn speed_limit(&self) -> Option<Decimal> {
+        self.speed_limit
     }
 
     /// The spindle.
@@ -456,6 +499,12 @@ impl State {
         }
         let mut axis_words = None;
         let mut has_axis_word = false;
+        let speed_mode = self.speed_mode;
+        // Whether the line has a speed word that is not an expression, the
+        // value of the last one, and whether a code of the line has the
+        // effect `speed-limit` (M-2.5).
+        let (mut speed_set, mut speed) = (false, None);
+        let mut limit = false;
         let mut pass = tokens.clone();
         while let Some((address, value)) = pass.next_word_value() {
             let Ok(address) = u8::try_from(address) else {
@@ -469,22 +518,33 @@ impl State {
                         if group(effect) == AXIS_WORDS {
                             axis_words = Some(effect);
                         }
+                        limit |= effect == Effect::SpeedLimit;
                         self.take(effect);
                     }
                 }
             } else if address == words.block {
                 // The block number has no effect.
             } else if address == words.tool {
-                self.tool = integer(value);
+                self.take_tool(integer(value), words.tool_divisor);
             } else if address == words.radius_offset {
                 self.radius_offset = integer(value);
             } else if address == words.length_offset {
                 self.length_offset = integer(value);
             } else if address == words.feed {
                 self.feed = number(value, self.feed);
-            } else if address == words.speed {
-                self.speed = number(value, self.speed);
+            } else if address == words.speed && !matches!(value, Value::Expression(_)) {
+                (speed_set, speed) = (true, number(value, None));
             }
+        }
+        match (speed_set, limit) {
+            (true, true) => self.speed_limit = speed,
+            (true, false) => self.speed = speed,
+            (false, _) => {}
+        }
+        if self.speed_mode != speed_mode && (!speed_set || limit) {
+            // The mode changed and the line did not set the speed: the
+            // spindle turns at a speed the program does not state (M-2.5).
+            self.speed = None;
         }
         // A cycle's later lines read their axis words as its first (M-2.5).
         if let (None, Some(Motion::Cycle(code))) = (axis_words, self.motion) {
@@ -516,17 +576,38 @@ impl State {
             Effect::LengthCompensation(mode) => self.length_compensation = mode,
             Effect::Units(units) => self.units = units,
             Effect::FeedMode(mode) => self.feed_mode = mode,
+            Effect::SpeedMode(mode) => self.speed_mode = mode,
             Effect::Spindle(spindle) => self.spindle = spindle,
             Effect::Coolant(on) => self.coolant = on,
             // The effects of the axis-words group decide what the axis words
             // do (M-2.6); lint reads the others (D-1.4). None changes a mode.
-            Effect::ReferenceReturn
+            // The speed word of a line with `speed-limit` is applied after
+            // its other words (M-2.5).
+            Effect::SpeedLimit
+            | Effect::ReferenceReturn
             | Effect::NoMove
             | Effect::Call
             | Effect::SetPosition
             | Effect::ToolChange
             | Effect::ProgramEnd => {}
         }
+    }
+
+    /// Applies a tool word whose value is `value` if an integer: with tool
+    /// offset digits, whose divisor is `divisor`, it sets the tool and both
+    /// offsets (M-2.5).
+    const fn take_tool(&mut self, value: Option<i64>, divisor: Option<i64>) {
+        let Some(divisor) = divisor else {
+            self.tool = value;
+            return;
+        };
+        let (tool, offset) = match value {
+            Some(value) if value >= 0 => (Some(value / divisor), Some(value % divisor)),
+            _ => (None, None),
+        };
+        self.tool = tool;
+        self.radius_offset = offset;
+        self.length_offset = offset;
     }
 
     /// Makes every axis of the dialect unknown, after a call (M-2.6).
@@ -652,11 +733,13 @@ impl fmt::Debug for State {
             .field("length_compensation", &self.length_compensation)
             .field("units", &self.units)
             .field("feed_mode", &self.feed_mode)
+            .field("speed_mode", &self.speed_mode)
             .field("tool", &self.tool)
             .field("radius_offset", &self.radius_offset)
             .field("length_offset", &self.length_offset)
             .field("feed", &self.feed)
             .field("speed", &self.speed)
+            .field("speed_limit", &self.speed_limit)
             .field("spindle", &self.spindle)
             .field("coolant", &self.coolant)
             .field("moves", &self.moves)
@@ -787,6 +870,9 @@ struct Words<'p> {
     length_offset: u8,
     feed: u8,
     speed: u8,
+    /// 10 to the power of the dialect's tool offset digits, if it has them
+    /// (D-1.8).
+    tool_divisor: Option<i64>,
     /// For `G0`–`G127` then `M0`–`M127`: 1 + the row of the code in the
     /// dialect's tables, or 0 for a code without effects; one load instead of
     /// a search per code word.
@@ -877,6 +963,9 @@ impl<'p> Words<'p> {
             length_offset: role(WordRole::LengthOffset),
             feed: role(WordRole::Feed),
             speed: role(WordRole::Speed),
+            tool_divisor: dialect
+                .tool_offset_digits()
+                .map(|digits| 10_i64.pow(u32::from(digits))),
         }
     }
 }
@@ -1422,6 +1511,9 @@ mod tests {
         }
         let mut axis_words = None;
         let mut has_axis_word = false;
+        let speed_mode = state.speed_mode;
+        let mut limit = false;
+        let mut speeds = alloc::vec::Vec::new();
         for token in line.tokens() {
             let TokenKind::Word { address, value } = token.kind() else {
                 continue;
@@ -1444,13 +1536,23 @@ mod tests {
                         ) {
                             axis_words = Some(effect);
                         }
+                        limit |= effect == Effect::SpeedLimit;
                         state.take(effect);
                     }
                 }
             } else if address == words.block {
                 // The block number has no effect.
             } else if address == words.tool {
-                state.tool = integer(value);
+                let value = integer(value);
+                if let Some(digits) = words.dialect.tool_offset_digits() {
+                    let divisor = 10_i64.pow(u32::from(digits));
+                    let value = value.filter(|&value| value >= 0);
+                    state.tool = value.map(|value| value / divisor);
+                    state.radius_offset = value.map(|value| value % divisor);
+                    state.length_offset = state.radius_offset;
+                } else {
+                    state.tool = value;
+                }
             } else if address == words.radius_offset {
                 state.radius_offset = integer(value);
             } else if address == words.length_offset {
@@ -1458,8 +1560,21 @@ mod tests {
             } else if address == words.feed {
                 state.feed = number(value, state.feed);
             } else if address == words.speed {
+                speeds.push(value);
+            }
+        }
+        let set = speeds
+            .iter()
+            .any(|value| !matches!(value, Value::Expression(_)));
+        for value in speeds {
+            if limit {
+                state.speed_limit = number(value, state.speed_limit);
+            } else {
                 state.speed = number(value, state.speed);
             }
+        }
+        if state.speed_mode != speed_mode && (!set || limit) {
+            state.speed = None;
         }
         if let (None, Some(Motion::Cycle(code))) = (axis_words, state.motion) {
             axis_words = words.dialect.effects('G', code).iter().find(|effect| {
@@ -1559,7 +1674,12 @@ mod tests {
             "F100",
             "F#3",
             "S1200",
+            "S#4",
             "S12345678901234567890",
+            "G96",
+            "G97",
+            "T0303",
+            "T-12",
             "X1",
             "X-2.5",
             "Y0.25",
@@ -1601,6 +1721,7 @@ mod tests {
                 .unwrap()
                 .with_axes("XYZUV".chars())
                 .unwrap(),
+            Dialect::fanuc_turn().with_tool_offset_digits(2).unwrap(),
         ])
     }
 

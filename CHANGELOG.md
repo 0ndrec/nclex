@@ -45,6 +45,30 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   another role, its value stays unknown, and the lint rules about it are done
   (N-4): `comp-without-offset`, `length-comp-without-offset`,
   `speed-without-spindle`, `feed-missing` and `tool-not-changed`.
+- The speed group of effects (D-1.4, M-2.5), which says what the speed word
+  is: `speed-rpm` (`Effect::SpeedMode(SpeedMode::Rpm)`, `G97`), revolutions
+  per minute; `speed-surface` (`SpeedMode::Surface`, `G96`), a surface speed
+  that the control keeps by changing the spindle speed; `speed-limit`
+  (`Effect::SpeedLimit`), in its block only, the highest spindle speed
+  allowed (`G50 S3000` on a Fanuc lathe, `G92 S4000` on a machining centre).
+  The state keeps the speed mode and the speed limit (`State::speed_mode`,
+  `State::speed_limit`); a program starts in revolutions per minute, and a
+  line that changes the mode without a speed leaves the speed unknown. The
+  range of speeds leaves out the limits (T-2.3), `speed-without-spindle`
+  says nothing about them (N-4.4), and `MotionStatistics::speed_moves_in`
+  counts the motion lines in each mode (T-3.4).
+- Tool offset digits (D-1.8): how many of the lowest digits of a tool word
+  are the offset number, 1 to 3, as a parameter of a Fanuc lathe sets it.
+  `Dialect::tool_offset_digits`, `Dialect::with_tool_offset_digits`, the
+  file key `tool_offset_digits` and `DialectErrorKind::InvalidToolOffsetDigits`.
+  With 2, `T0303` sets tool 3 and both offsets to 3 (M-2.5), the statistics
+  name tool 3 (T-2.2), and `T0303` then `T0304` is one tool change (S-3.1).
+  No built-in dialect has them: a file based on `fanuc-turn` gives the
+  machine's.
+- A line in which an axis other than `X`, `Y` and `Z` moves, a rotary axis
+  or one beside them, is not measured, with the reason `Reason::Axis`
+  (M-4.2): its share of the path depends on the machine. Such a line was
+  measured by `X`, `Y` and `Z` alone, so that a turn of `A` added nothing.
 
 ### Changed
 
@@ -111,6 +135,12 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   `M` codes are those of revision 4. `X` is read as written, whether the
   machine programs it as a diameter or not. The codes without a source fall
   from 272 to 219.
+- The speed group in the data: `G96` is `speed-surface` and `G97` is
+  `speed-rpm` in `fanuc-mill`, `fanuc-turn` and `generic-iso`, and `G92` of
+  `fanuc-mill` and `G50` of `fanuc-turn` also have `speed-limit` (FANUC's
+  handbook, tables 3.1 and 3.2, and descriptions, section 7.13; GOST
+  20999-83). `fanuc-mill` did not know `G96` and `G97`, and the others knew
+  them without effect.
 - The message of `arc-radius-mismatch` names the tolerance and gives the
   difference with one decimal more than the tolerance has, at least 4:
   `start and end radii differ by 0.0031, more than the tolerance 0.003`; in

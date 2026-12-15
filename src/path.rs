@@ -115,6 +115,21 @@ impl Measure {
 pub enum Reason {
     /// A canned cycle: its path depends on the cycle (M-4.2).
     Cycle,
+    /// An axis other than `X`, `Y` and `Z` moves, such as a rotary axis: its
+    /// share of the length depends on the machine (M-4.2).
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::path::{Measure, Reason, segments};
+    /// use nclex::program::Program;
+    ///
+    /// let program = Program::new("G0 X0 Y0 A0\nG1 X10 A90 F100\nG1 X20 A90\n", Dialect::fanuc_mill())?;
+    /// let measures: Vec<_> = segments(&program, 3).map(|(_, m)| m).collect();
+    /// assert_eq!(measures[1], Measure::Unmeasured(Reason::Axis));
+    /// assert_eq!(measures[2], Measure::Linear("10.000".parse()?));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    Axis,
     /// An axis is known at only one end of the line, or an axis of the arc's
     /// plane is unknown (M-4.2, M-4.4).
     Position,
@@ -484,6 +499,19 @@ fn measure_move(
             _ => Err(Reason::Position),
         }
     };
+    // Another axis moves when it is known at only one end or at both ends
+    // with different values (M-4.2).
+    if dialect
+        .axes()
+        .filter(|axis| !matches!(axis, 'X' | 'Y' | 'Z'))
+        .any(|axis| match (state.start(axis), state.position(axis)) {
+            (None, None) => false,
+            (Some(start), Some(end)) => start != end,
+            _ => true,
+        })
+    {
+        return Err(Reason::Axis);
+    }
     let moves = [travel('X')?, travel('Y')?, travel('Z')?];
     let straight = || hypot(moves.iter().flatten().copied(), digits).ok_or(Reason::Range);
     match motion {

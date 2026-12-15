@@ -45,6 +45,13 @@ pub enum Effect {
     Units(Units),
     /// Sets the feed mode.
     FeedMode(FeedMode),
+    /// Sets what the speed word is: revolutions per minute or a surface
+    /// speed (`G97`, `G96`).
+    SpeedMode(SpeedMode),
+    /// The speed word of the block is the highest spindle speed the control
+    /// allows, not the speed (`G50 S3000` on a Fanuc lathe); in its block
+    /// only.
+    SpeedLimit,
     /// Returns to a reference position, or moves in machine coordinates: the
     /// axes of the block end at positions the program does not state.
     ReferenceReturn,
@@ -237,6 +244,26 @@ pub enum FeedMode {
     PerMinute,
     /// Distance per spindle revolution (`G95`).
     PerRevolution,
+}
+
+/// What the speed word is (state specification, M-2.5).
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::modal::{Effect, SpeedMode};
+///
+/// let lathe = Dialect::fanuc_turn();
+/// assert!(lathe.effects('G', 96).contains(Effect::SpeedMode(SpeedMode::Surface)));
+/// assert!(lathe.effects('G', 97).contains(Effect::SpeedMode(SpeedMode::Rpm)));
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum SpeedMode {
+    /// The spindle speed in revolutions per minute (`G97`).
+    Rpm,
+    /// A surface speed, in metres or feet per minute, that the control keeps
+    /// by changing the spindle speed as the tool moves (`G96`).
+    Surface,
 }
 
 /// The spindle.

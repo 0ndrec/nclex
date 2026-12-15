@@ -7,7 +7,7 @@ use super::{DialectError, DialectErrorKind};
 use crate::modal::Effect;
 
 /// The number of effect groups (D-1.4).
-pub(crate) const GROUPS: usize = 12;
+pub(crate) const GROUPS: usize = 13;
 
 /// The names of the effect groups, in the order of D-1.4.
 #[cfg(feature = "lint")]
@@ -19,6 +19,7 @@ pub(crate) const GROUP_NAMES: [&str; GROUPS] = [
     "length compensation",
     "units",
     "feed mode",
+    "speed",
     "axis words",
     "spindle",
     "coolant",
@@ -28,11 +29,11 @@ pub(crate) const GROUP_NAMES: [&str; GROUPS] = [
 
 /// The group of the effects that say what the axis words of a block are when
 /// they are not a move to the point they name (D-1.4).
-pub(crate) const AXIS_WORDS: usize = 7;
+pub(crate) const AXIS_WORDS: usize = 8;
 
 /// The group of an effect, as an index in the order of D-1.4: motion, plane,
-/// distance, compensation, length compensation, units, feed mode, axis words,
-/// spindle, coolant, tool change, program end.
+/// distance, compensation, length compensation, units, feed mode, speed, axis
+/// words, spindle, coolant, tool change, program end.
 pub(crate) const fn group(effect: Effect) -> usize {
     match effect {
         Effect::Motion(_) | Effect::CancelCycle => 0,
@@ -42,11 +43,12 @@ pub(crate) const fn group(effect: Effect) -> usize {
         Effect::LengthCompensation(_) => 4,
         Effect::Units(_) => 5,
         Effect::FeedMode(_) => 6,
+        Effect::SpeedMode(_) | Effect::SpeedLimit => 7,
         Effect::ReferenceReturn | Effect::NoMove | Effect::Call | Effect::SetPosition => AXIS_WORDS,
-        Effect::Spindle(_) => 8,
-        Effect::Coolant(_) => 9,
-        Effect::ToolChange => 10,
-        Effect::ProgramEnd => 11,
+        Effect::Spindle(_) => 9,
+        Effect::Coolant(_) => 10,
+        Effect::ToolChange => 11,
+        Effect::ProgramEnd => 12,
     }
 }
 

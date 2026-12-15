@@ -45,7 +45,7 @@ speed = "S"
 "40" = { effects = ["comp-off"], source = "fanuc-0i-f-handbook" }
 "41" = { effects = ["comp-left"], source = "fanuc-0i-f-handbook" }
 "42" = { effects = ["comp-right"], source = "fanuc-0i-f-handbook" }
-"50" = { effects = ["set-position"], source = "fanuc-0i-f-descriptions" }
+"50" = { effects = ["speed-limit", "set-position"], source = "fanuc-0i-f-descriptions" }
 "52" = { effects = ["no-move"], source = "fanuc-0i-f-handbook" }
 "53" = { effects = ["reference-return"], source = "fanuc-0i-f-handbook" }
 "54" = { source = "fanuc-0i-f-handbook" }
@@ -74,8 +74,8 @@ speed = "S"
 "90" = { effects = ["cycle", "no-move"], source = "fanuc-0i-f-descriptions" }
 "92" = { effects = ["cycle", "no-move"], source = "fanuc-0i-f-descriptions" }
 "94" = { effects = ["cycle", "no-move"], source = "fanuc-0i-f-descriptions" }
-"96" = { source = "fanuc-0i-f-handbook" }
-"97" = { source = "fanuc-0i-f-handbook" }
+"96" = { effects = ["speed-surface"], source = "fanuc-0i-f-handbook" }
+"97" = { effects = ["speed-rpm"], source = "fanuc-0i-f-handbook" }
 "98" = { effects = ["feed-per-minute"], source = "fanuc-0i-f-handbook" }
 "99" = { effects = ["feed-per-revolution"], source = "fanuc-0i-f-handbook" }
 

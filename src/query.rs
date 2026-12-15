@@ -689,7 +689,9 @@ impl<'p> ToolChange<'p> {
         self.line
     }
 
-    /// The tool, or `None` when the word's value is not an integer.
+    /// The tool, or `None` when the word's value is not an integer. With
+    /// the dialect's tool offset digits (D-1.8), the value without them, or
+    /// `None` for a negative value.
     ///
     /// ```
     /// use nclex::dialect::Dialect;
@@ -699,6 +701,11 @@ impl<'p> ToolChange<'p> {
     /// let program = Program::new("T5 M6\nT#1 M6", Dialect::fanuc_mill())?;
     /// let tools: Vec<_> = tool_changes(program.lines(), 'T').map(|c| c.tool()).collect();
     /// assert_eq!(tools, [Some(5), None]);
+    ///
+    /// let lathe = Dialect::fanuc_turn().with_tool_offset_digits(2)?;
+    /// let program = Program::new("T0101\nT0102\nT0202", lathe)?;
+    /// let tools: Vec<_> = tool_changes(program.lines(), 'T').map(|c| c.tool()).collect();
+    /// assert_eq!(tools, [Some(1), Some(2)]);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[must_use]
@@ -763,6 +770,13 @@ impl<'p> Iterator for ToolChanges<'p> {
                 continue;
             };
             let tool = integer(value);
+            // The value without its offset digits (S-3.1).
+            let tool = match line.dialect().tool_offset_digits() {
+                Some(digits) => tool
+                    .filter(|&tool| tool >= 0)
+                    .map(|tool| tool / 10_i64.pow(u32::from(digits))),
+                None => tool,
+            };
             if tool.is_some() && tool == self.last {
                 continue;
             }

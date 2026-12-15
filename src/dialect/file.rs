@@ -19,7 +19,8 @@ use super::{
     shortest, valid_name,
 };
 use crate::modal::{
-    Compensation, Distance, Effect, FeedMode, LengthCompensation, Motion, Plane, Spindle, Units,
+    Compensation, Distance, Effect, FeedMode, LengthCompensation, Motion, Plane, SpeedMode,
+    Spindle, Units,
 };
 use crate::number::Decimal;
 
@@ -44,7 +45,7 @@ const WORD_KEYS: [(&str, WordRole); 5] = [
 
 /// The effects of D-1.4 with their names, in the order of D-1.4; `cycle`
 /// stands for the cycle of whatever code has it.
-const EFFECTS: [(&str, Effect); 32] = [
+const EFFECTS: [(&str, Effect); 35] = [
     ("rapid", Effect::Motion(Motion::Rapid)),
     ("linear", Effect::Motion(Motion::Linear)),
     ("arc-cw", Effect::Motion(Motion::ArcClockwise)),
@@ -78,6 +79,9 @@ const EFFECTS: [(&str, Effect); 32] = [
         "feed-per-revolution",
         Effect::FeedMode(FeedMode::PerRevolution),
     ),
+    ("speed-rpm", Effect::SpeedMode(SpeedMode::Rpm)),
+    ("speed-surface", Effect::SpeedMode(SpeedMode::Surface)),
+    ("speed-limit", Effect::SpeedLimit),
     ("reference-return", Effect::ReferenceReturn),
     ("no-move", Effect::NoMove),
     ("call", Effect::Call),
@@ -140,6 +144,7 @@ pub(super) struct AnyFile {
     implied_point: Option<Vec<String>>,
     default_feed_mode: Option<String>,
     incremental_addresses: Option<BTreeMap<String, String>>,
+    tool_offset_digits: Option<IntegerValue>,
     words: Option<WordsFile>,
     codes: Option<TablesFile>,
     add: Option<TablesFile>,
@@ -279,6 +284,7 @@ struct Parts {
     implied_point: Vec<char>,
     default_feed_mode: FeedMode,
     incremental: Vec<(char, char)>,
+    tool_offset_digits: Option<u8>,
     codes: BTreeMap<(char, Decimal), Code>,
 }
 
@@ -306,6 +312,7 @@ impl Parts {
             implied_point: dialect.implied_point().collect(),
             default_feed_mode: dialect.default_feed_mode,
             incremental: dialect.incremental_addresses().collect(),
+            tool_offset_digits: dialect.tool_offset_digits(),
             codes: dialect
                 .codes()
                 .map(|(address, code, entry)| ((address, code), entry.clone()))
@@ -352,7 +359,9 @@ impl Parts {
             .with_axes(self.axes)
             .map_err(at("axes"))?
             .with_incremental_addresses(self.incremental)
-            .map_err(at("incremental_addresses"))?;
+            .map_err(at("incremental_addresses"))?
+            .with_tool_offset_digits(self.tool_offset_digits)
+            .map_err(at("tool_offset_digits"))?;
         for ((address, code), entry) in self.codes {
             dialect = dialect
                 .with_code(address, code, entry)
@@ -654,12 +663,13 @@ impl AnyFile {
             self.check_complete()?;
             let mut parts = Parts::of(&Dialect::generic_iso());
             // The fields a complete file may leave out: none is no limit, no
-            // address for an implied point, feed per minute and no
-            // incremental address.
+            // address for an implied point, feed per minute, no incremental
+            // address and no tool offset digits.
             parts.max_m_codes = None;
             parts.implied_point.clear();
             parts.default_feed_mode = FeedMode::PerMinute;
             parts.incremental.clear();
+            parts.tool_offset_digits = None;
             self.set_fields(&mut parts)?;
             parts
         };
@@ -837,6 +847,17 @@ impl AnyFile {
         if let Some(pairs) = self.incremental_addresses.take() {
             parts.incremental = incremental_value(&pairs)?;
         }
+        if let Some(digits) = self.tool_offset_digits.take() {
+            parts.tool_offset_digits = Some(
+                match digits {
+                    IntegerValue::Integer(n) => {
+                        u8::try_from(n).ok().filter(|n| (1..=3).contains(n))
+                    }
+                    IntegerValue::Other(_) => None,
+                }
+                .ok_or("tool_offset_digits: must be an integer from 1 to 3")?,
+            );
+        }
         if let Some(words) = self.words.take() {
             parts.words = words_value(words)?;
         }
@@ -990,6 +1011,9 @@ pub(super) struct WrittenFile {
     /// Written only when an axis has one.
     #[serde(skip_serializing_if = "WrittenPairs::is_empty")]
     incremental_addresses: WrittenPairs,
+    /// Written only when the dialect has them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tool_offset_digits: Option<u8>,
     words: WrittenWords,
     codes: WrittenCodes,
 }
@@ -1110,6 +1134,7 @@ impl From<Dialect> for WrittenFile {
                     .map(|(axis, address)| (axis.into(), address.into()))
                     .collect(),
             ),
+            tool_offset_digits: dialect.tool_offset_digits(),
             words: WrittenWords {
                 tool: address(WordRole::Tool),
                 radius_offset: address(WordRole::RadiusOffset),

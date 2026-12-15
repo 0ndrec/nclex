@@ -1525,6 +1525,8 @@ impl EffectSet {
             Effect::NoMove => 24,
             Effect::Call => 25,
             Effect::SetPosition => 26,
+            Effect::SpeedMode(_) => 27,
+            Effect::SpeedLimit => 28,
         };
         1 << index
     }
@@ -1780,8 +1782,9 @@ impl Rule for CuttingWithoutSpindle {
 
 /// A line with a speed word whose spindle is stopped and that has neither
 /// the effect `spindle-cw` nor `spindle-ccw` (in the built-in dialects `M3`,
-/// `M4`) (N-4.4): an info `speed-without-spindle`. Only when a code of the
-/// dialect starts the spindle.
+/// `M4`) nor `speed-limit` (`G50 S3000` on a Fanuc lathe) (N-4.4): an info
+/// `speed-without-spindle`. Only when a code of the dialect starts the
+/// spindle.
 ///
 /// ```
 /// use nclex::dialect::Dialect;
@@ -1818,6 +1821,7 @@ impl Rule for SpeedWithoutSpindle {
         };
         let words = cx.words();
         if words.has(speed)
+            && !words.has_effect(Effect::SpeedLimit)
             && state.spindle() == Spindle::Stopped
             && !words.has_effect(Effect::Spindle(Spindle::Clockwise))
             && !words.has_effect(Effect::Spindle(Spindle::CounterClockwise))
