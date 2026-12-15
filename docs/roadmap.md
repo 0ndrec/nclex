@@ -221,8 +221,13 @@ store, with no server or user interface of nclex's own.
 
 ## M7 — Release candidate → 0.7.0
 
-Nothing new: the API as 1.0 will freeze it.
+The API as 1.0 will freeze it, and what real programs showed missing:
 
+- [ ] Axis words that are not a move: a dwell, offsets, a macro call, a
+      coordinate system setting (`no-move`, `call`, `set-position`)
+- [ ] Fanuc lathes in the G code system A: incremental addresses (`U` and
+      `W` for `X` and `Z`) as dialect data, feed per revolution at the start,
+      `G90`, `G92` and `G94` as turning cycles
 - [ ] Feature `sim` renamed `state`: it gives the modal state and path
       lengths, not a simulation
 - [ ] Dialect files without `format` (the form of 0.3, deprecated in 0.4) are
@@ -271,14 +276,11 @@ simplicity before features.
   built in code or a complete file per machine already meets. A first
   version is the branch `feat/dialect-file-any-base`
   ([#56](https://github.com/0ndrec/nclex/pull/56), closed)
-- Lathes: incremental moves by address (`U` and `W` for `X` and `Z`) as
-  dialect data, Fanuc lathes' G code system A in `fanuc-turn` (`G90` a
-  turning cycle rather than absolute mode), and a built-in `haas-turn` from
-  Haas's lathe operator's manual. Taken out of M5 on 2026-12-12: no source
-  could be read (Fanuc's manuals are not public, and haascnc.com refused to
-  be read), and incremental addresses need a new rule for positions (M-2.6),
-  not data alone. Until then `fanuc-turn` keeps the `G90` and `G91` of
-  nctab's profile, distance modes
+- Lathes: a built-in `haas-turn` from Haas's lathe operator's manual, and
+  `X` as a diameter in arcs and path lengths once a source gives the rule
+  for `I` and `K` on a diameter axis. Incremental addresses and the G code
+  system A of `fanuc-turn` came in 0.7, from FANUC's documents for the
+  Series 0i-F
 
 ## Removed
 

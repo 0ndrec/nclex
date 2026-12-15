@@ -3,7 +3,7 @@
 //! tolerance, and the consistency rules every builder keeps.
 
 use nclex::dialect::{Code, Dialect, DialectErrorKind, WordRole};
-use nclex::modal::{Effect, LengthCompensation, Motion, Plane, Spindle, Units};
+use nclex::modal::{Effect, FeedMode, LengthCompensation, Motion, Plane, Spindle, Units};
 use nclex::number::Decimal;
 
 fn dec(text: &str) -> Decimal {
@@ -515,11 +515,136 @@ fn built_in_dialects_keep_the_consistency_rules() {
         letters.push(dialect.block_address());
         letters.extend(WordRole::ALL.map(|role| dialect.address(role)));
         letters.extend(dialect.axes());
+        for (axis, address) in dialect.incremental_addresses() {
+            assert!(dialect.is_axis(axis), "{name}: {axis}");
+            letters.push(address);
+        }
         let count = letters.len();
         letters.sort_unstable();
         letters.dedup();
         assert_eq!(letters.len(), count, "{name}");
     }
+}
+
+// D-1.7 Incremental addresses, and D-2.1 for them.
+
+#[test]
+fn an_incremental_address_moves_one_axis() {
+    let lathe = shop()
+        .with_axes(['X', 'Z', 'C'])
+        .and_then(|d| d.with_incremental_addresses([('x', 'u'), ('Z', 'W')]))
+        .unwrap();
+    assert_eq!(
+        lathe.incremental_addresses().collect::<Vec<_>>(),
+        [('X', 'U'), ('Z', 'W')]
+    );
+    assert_eq!(lathe.incremental_axis('u'), Some('X'));
+    assert_eq!(lathe.incremental_axis('W'), Some('Z'));
+    assert_eq!(lathe.incremental_axis('X'), None);
+    assert_eq!(lathe.incremental_axis('é'), None);
+    // An incremental address is not an axis.
+    assert!(!lathe.is_axis('U'));
+    // A new list replaces the old; an empty list gives none.
+    let one = lathe
+        .clone()
+        .with_incremental_addresses([('C', 'V')])
+        .unwrap();
+    assert_eq!(
+        one.incremental_addresses().collect::<Vec<_>>(),
+        [('C', 'V')]
+    );
+    assert_eq!(one.incremental_axis('U'), None);
+    let none = lathe.with_incremental_addresses([]).unwrap();
+    assert_eq!(none.incremental_addresses().count(), 0);
+    // No dialect but fanuc-turn has one.
+    for dialect in built_in() {
+        let expected: &[_] = if dialect.name() == "fanuc-turn" {
+            &[('X', 'U'), ('Y', 'V'), ('Z', 'W')]
+        } else {
+            &[]
+        };
+        let pairs: Vec<_> = dialect.incremental_addresses().collect();
+        assert_eq!(pairs, expected, "{}", dialect.name());
+    }
+}
+
+#[test]
+fn an_incremental_address_is_a_letter_for_an_axis_of_the_dialect() {
+    let lathe = || shop().with_axes(['X', 'Z']).unwrap();
+    assert_eq!(
+        kind(lathe().with_incremental_addresses([('Y', 'V')])),
+        DialectErrorKind::NotAnAxis('Y')
+    );
+    assert_eq!(
+        kind(lathe().with_incremental_addresses([('X', '1')])),
+        DialectErrorKind::InvalidAddress('1')
+    );
+    assert_eq!(
+        kind(lathe().with_incremental_addresses([('*', 'U')])),
+        DialectErrorKind::InvalidAddress('*')
+    );
+    assert_eq!(
+        kind(lathe().with_incremental_addresses([('X', 'U'), ('x', 'W')])),
+        DialectErrorKind::RepeatedItem('X')
+    );
+    assert_eq!(
+        kind(lathe().with_incremental_addresses([('X', 'U'), ('Z', 'u')])),
+        DialectErrorKind::RepeatedItem('U')
+    );
+    // The axes cannot leave out an axis that has an incremental address.
+    let with_u = lathe().with_incremental_addresses([('X', 'U')]).unwrap();
+    assert_eq!(
+        kind(with_u.clone().with_axes(['Z'])),
+        DialectErrorKind::NotAnAxis('X')
+    );
+    assert!(with_u.with_axes(['X', 'Z', 'C']).is_ok());
+}
+
+#[test]
+fn an_incremental_address_takes_no_letter_with_another_role() {
+    let lathe = || shop().with_axes(['X', 'Z']).unwrap();
+    for taken in ['Z', 'N', 'F', 'T', 'H', 'G', 'M', 'O', 'I', 'J', 'K', 'R'] {
+        assert_eq!(
+            kind(lathe().with_incremental_addresses([('X', taken)])),
+            DialectErrorKind::ConflictingRole(taken),
+            "{taken}"
+        );
+    }
+    let fanuc = Dialect::fanuc_turn();
+    assert_eq!(
+        kind(fanuc.clone().with_axes("XYZBCU".chars())),
+        DialectErrorKind::ConflictingRole('U')
+    );
+    assert_eq!(
+        kind(fanuc.clone().with_address(WordRole::Feed, 'W')),
+        DialectErrorKind::ConflictingRole('W')
+    );
+    assert_eq!(
+        kind(fanuc.with_block_address('V')),
+        DialectErrorKind::ConflictingRole('V')
+    );
+}
+
+// D-1.1: the default feed mode.
+
+#[test]
+fn the_default_feed_mode_is_per_revolution_on_fanuc_lathes() {
+    for dialect in built_in() {
+        let mode = if dialect.name() == "fanuc-turn" {
+            FeedMode::PerRevolution
+        } else {
+            FeedMode::PerMinute
+        };
+        assert_eq!(dialect.default_feed_mode(), mode, "{}", dialect.name());
+    }
+    let lathe = shop().with_default_feed_mode(FeedMode::PerRevolution);
+    assert_eq!(lathe.default_feed_mode(), FeedMode::PerRevolution);
+    assert_eq!(
+        lathe
+            .with_default_feed_mode(FeedMode::PerMinute)
+            .default_feed_mode(),
+        FeedMode::PerMinute
+    );
 }
 
 // D-2.3 Every builder.
@@ -554,8 +679,19 @@ fn a_dialect_built_from_its_parts_equals_the_original() {
         }
         let rebuilt = rebuilt
             .with_default_units(dialect.default_units())
-            .with_default_plane(dialect.default_plane());
+            .with_default_plane(dialect.default_plane())
+            .with_default_feed_mode(dialect.default_feed_mode())
+            .with_incremental_addresses(dialect.incremental_addresses())
+            .unwrap();
         assert!(rebuilt.codes().eq(dialect.codes()), "{}", dialect.name());
+        assert!(
+            rebuilt
+                .incremental_addresses()
+                .eq(dialect.incremental_addresses()),
+            "{}",
+            dialect.name()
+        );
+        assert_eq!(rebuilt.default_feed_mode(), dialect.default_feed_mode());
     }
 }
 

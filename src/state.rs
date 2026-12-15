@@ -92,6 +92,17 @@ impl State {
     /// assert_eq!(state.position('X'), None);
     /// assert_eq!(State::initial(&Dialect::fanuc_turn()).plane(), Plane::ZX);
     /// ```
+    ///
+    /// The feed mode is the dialect's too, per revolution on a Fanuc lathe:
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::modal::FeedMode;
+    /// use nclex::state::State;
+    ///
+    /// let lathe = State::initial(&Dialect::fanuc_turn());
+    /// assert_eq!(lathe.feed_mode(), FeedMode::PerRevolution);
+    /// ```
     #[must_use]
     pub fn initial(dialect: &Dialect) -> Self {
         Self {
@@ -101,7 +112,7 @@ impl State {
             compensation: Compensation::Off,
             length_compensation: LengthCompensation::Off,
             units: dialect.default_units(),
-            feed_mode: FeedMode::PerMinute,
+            feed_mode: dialect.default_feed_mode(),
             tool: None,
             radius_offset: None,
             length_offset: None,
@@ -450,7 +461,7 @@ impl State {
             let Ok(address) = u8::try_from(address) else {
                 continue;
             };
-            if words.is_axis(address) {
+            if words.axis_of(address).is_some() {
                 has_axis_word = true;
             } else if address == b'G' || address == b'M' {
                 if let Some(code) = code(value) {
@@ -474,6 +485,13 @@ impl State {
             } else if address == words.speed {
                 self.speed = number(value, self.speed);
             }
+        }
+        // A cycle's later lines read their axis words as its first (M-2.5).
+        if let (None, Some(Motion::Cycle(code))) = (axis_words, self.motion) {
+            axis_words = words
+                .effects(b'G', code)
+                .iter()
+                .find(|&effect| group(effect) == AXIS_WORDS);
         }
         match axis_words {
             Some(Effect::NoMove) => {}
@@ -529,28 +547,39 @@ impl State {
         axis_words: Option<Effect>,
     ) {
         while let Some((address, value)) = tokens.next_word_value() {
-            let Some(slot) = u8::try_from(address)
+            let Some((slot, by_address)) = u8::try_from(address)
                 .ok()
-                .filter(|&address| words.is_axis(address))
-                .and_then(|_| slot(address))
+                .and_then(|address| words.axis_of(address))
             else {
                 continue;
             };
-            self.move_axis(slot, value, axis_words);
+            self.move_axis(slot, value, axis_words, by_address);
         }
     }
 
-    /// Moves one axis by one word (M-2.6).
-    fn move_axis(&mut self, slot: usize, value: Value<'_>, axis_words: Option<Effect>) {
+    /// Moves one axis by one word, `incremental` for a word of its incremental
+    /// address (M-2.6).
+    fn move_axis(
+        &mut self,
+        slot: usize,
+        value: Value<'_>,
+        axis_words: Option<Effect>,
+        incremental: bool,
+    ) {
         let end = match value {
             _ if axis_words == Some(Effect::ReferenceReturn) => None,
-            Value::Number(value) => match (axis_words, self.distance) {
-                (Some(Effect::SetPosition), _) | (_, Distance::Absolute) => Some(value),
-                (_, Distance::Incremental) => self
-                    .axes
-                    .end(slot)
-                    .and_then(|previous| previous.checked_add(value)),
-            },
+            Value::Number(value) => {
+                let by = incremental
+                    || (axis_words != Some(Effect::SetPosition)
+                        && self.distance == Distance::Incremental);
+                if by {
+                    self.axes
+                        .end(slot)
+                        .and_then(|previous| previous.checked_add(value))
+                } else {
+                    Some(value)
+                }
+            }
             _ => None,
         };
         self.axes.set(slot, end);
@@ -749,6 +778,9 @@ struct Words<'p> {
     dialect: &'p Dialect,
     /// The dialect's axes, bit `n` for the letter `A + n`.
     axes: u32,
+    /// For the letter `A + n`, the slot of the axis it is the incremental
+    /// address of, plus one, or 0 (D-1.7).
+    incremental: [u8; 26],
     block: u8,
     tool: u8,
     radius_offset: u8,
@@ -789,12 +821,37 @@ impl<'p> Words<'p> {
         address.is_ascii_uppercase() && self.axes & (1 << (address - b'A')) != 0
     }
 
+    /// The slot of the axis that a word of the upper-case letter `address`
+    /// moves, and whether it moves it by its value whatever the distance
+    /// mode (an incremental address, D-1.7); `None` for a word that is not an
+    /// axis word.
+    #[inline]
+    fn axis_of(&self, address: u8) -> Option<(usize, bool)> {
+        if self.is_axis(address) {
+            return Some((usize::from(address - b'A'), false));
+        }
+        let n = address.checked_sub(b'A')?;
+        match self.incremental.get(usize::from(n)) {
+            Some(&slot) if slot > 0 => Some((usize::from(slot - 1), true)),
+            _ => None,
+        }
+    }
+
     fn of(dialect: &'p Dialect) -> Self {
         let byte = |c: char| u8::try_from(c).unwrap_or(0);
         let axes = dialect
             .axes()
             .filter_map(slot)
             .fold(0, |mask, slot| mask | (1 << slot));
+        let mut incremental = [0; 26];
+        for (axis, address) in dialect.incremental_addresses() {
+            if let (Some(slot), Some(entry)) = (
+                slot(axis),
+                slot(address).and_then(|n| incremental.get_mut(n)),
+            ) {
+                *entry = u8::try_from(slot + 1).unwrap_or(0);
+            }
+        }
         let mut effect_rows = [0; 2 * INDEXED_CODES as usize];
         for (address, code, row) in dialect.effect_rows(INDEXED_CODES) {
             let slot = usize::from(code)
@@ -810,6 +867,7 @@ impl<'p> Words<'p> {
         Self {
             dialect,
             axes,
+            incremental,
             effect_rows,
             block: byte(dialect.block_address()),
             tool: byte(dialect.address(WordRole::Tool)),
@@ -1347,7 +1405,7 @@ mod tests {
     use super::{State, StateIndex, Words, code, integer, number, slot};
     use crate::dialect::{Dialect, WordRole};
     use crate::lex::{LineKind, TokenKind, Value};
-    use crate::modal::{Distance, Effect};
+    use crate::modal::{Distance, Effect, Motion};
     use crate::program::{Line, Program};
     use proptest::prelude::*;
 
@@ -1369,7 +1427,8 @@ mod tests {
             let Ok(address) = u8::try_from(address) else {
                 continue;
             };
-            if words.dialect.is_axis(char::from(address)) {
+            let letter = char::from(address);
+            if words.dialect.is_axis(letter) || words.dialect.incremental_axis(letter).is_some() {
                 has_axis_word = true;
             } else if address == b'G' || address == b'M' {
                 if let Some(code) = code(value) {
@@ -1400,6 +1459,14 @@ mod tests {
                 state.speed = number(value, state.speed);
             }
         }
+        if let (None, Some(Motion::Cycle(code))) = (axis_words, state.motion) {
+            axis_words = words.dialect.effects('G', code).iter().find(|effect| {
+                matches!(
+                    effect,
+                    Effect::ReferenceReturn | Effect::NoMove | Effect::Call | Effect::SetPosition
+                )
+            });
+        }
         if axis_words == Some(Effect::Call) {
             for axis in words.dialect.axes() {
                 state.axes.set(slot(axis).unwrap(), None);
@@ -1422,14 +1489,20 @@ mod tests {
             let TokenKind::Word { address, value } = token.kind() else {
                 continue;
             };
-            if !dialect.is_axis(address) {
-                continue;
-            }
-            let Some(slot) = slot(address) else {
+            let (axis, by_address) = match dialect.incremental_axis(address) {
+                Some(axis) => (axis, true),
+                None if dialect.is_axis(address) => (address, false),
+                None => continue,
+            };
+            let Some(slot) = slot(axis) else {
                 continue;
             };
             let end = match value {
                 _ if axis_words == Some(Effect::ReferenceReturn) => None,
+                Value::Number(value) if by_address => state
+                    .axes
+                    .end(slot)
+                    .and_then(|previous| previous.checked_add(value)),
                 Value::Number(value) if axis_words == Some(Effect::SetPosition) => Some(value),
                 Value::Number(value) => match state.distance {
                     Distance::Absolute => Some(value),
@@ -1459,10 +1532,15 @@ mod tests {
             "G52",
             "G65",
             "G92",
+            "G50",
+            "G70",
+            "G71",
             "G80",
             "G81",
             "G90",
             "G91",
+            "G94",
+            "G99",
             "G20",
             "G54.1",
             "G#1",
@@ -1487,6 +1565,7 @@ mod tests {
             "A90",
             "U1",
             "W2",
+            "V-3",
             "X12345678901234567890",
             "N10",
             "O1000",

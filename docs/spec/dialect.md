@@ -36,12 +36,14 @@ Three principles decide every rule below:
 | block skip | the block-skip character, or none | L-3 |
 | block address | the address of block numbers | L-3 |
 | axes | the addresses of axis words | L-3 |
+| incremental addresses | for some axes, a second address whose words move the axis by their value in either distance mode (D-1.7) | [M-2.6](state.md) |
 | word addresses | tool, radius offset, length offset, feed, speed | [M-1.2](state.md) |
 | arc centres | `I J K` as offsets from the start point, or absolute | M-1.3 |
 | arc tolerances | for each unit system, how far an `R` arc's half chord may exceed `\|R\|` | M-1.5 |
 | radius tolerances | for each unit system, how far an `I J K` arc's end radius may differ from its start radius | [N-1.4](lint.md) |
 | default units | millimetres or inches: the units of the lines before the first code that sets them | M-2.2 |
 | default plane | XY, ZX or YZ: the plane of the lines before the first code that sets it | M-2.2 |
+| default feed mode | per minute or per revolution: the feed mode of the lines before the first code that sets it | M-2.2 |
 | codes | the G and M codes the control knows (D-1.3) | |
 | complete tables | the addresses whose code table lists every code the control knows (D-1.3) | N-3.3 |
 | M codes per block | the most `M` words a block may have, or no limit (D-1.5) | [N-7.4](lint.md) |
@@ -93,8 +95,8 @@ when they are not a move to the point they name (M-2.6): `reference-return`,
 the axes go to positions the program does not state; `no-move`, they are
 arguments or settings (a dwell, offset data, a shift of the coordinate
 systems) and no axis moves; `call`, they are the arguments of a macro or
-subprogram that nclex does not follow, and every axis position is unknown
-after the block; `set-position`, they give the current position new
+subprogram, or of a cycle, that nclex does not follow, and every axis
+position is unknown after the block; `set-position`, they give the current position new
 coordinates, without a move. The group was named reference return until 0.7,
 when it had no other effect.
 
@@ -127,12 +129,23 @@ for its control names none, and no built-in dialect names any: GOST leaves the
 implied point to each control (3.1.3), and NIST RS274NGC v3 reads a number
 without a point as written (3.3.2.1).
 
+**D-1.7 Incremental addresses.** A dialect may give an axis a second address,
+its incremental address, whose words move that axis by their value whatever
+the distance mode. A lathe in FANUC's G code system A has no distance mode
+and writes `U`, `W`, `V` and `H` for incremental moves of `X`, `Z`, `Y` and
+`C` (FANUC's descriptions of the Series 0i-F, table 5.10 (a)). A word of an
+incremental address is an axis word (L-6.3) of its axis (M-2.6); the address
+itself is not an axis and has no position. A dialect with none, as every
+dialect before 0.7, reads every axis word by the distance mode.
+
 ## 2. Consistency
 
 **D-2.1 One role per character.** A character has at most one role in a
 dialect. The addresses whose meaning the specifications fix (`G`, `M`, `O`,
-`I`, `J`, `K`, `R`), the block address, the five word addresses and the axes
-are pairwise different letters; the block skip, the program delimiters and the
+`I`, `J`, `K`, `R`), the block address, the five word addresses, the axes and
+the incremental addresses are pairwise different letters; the axis of an
+incremental address is one of the axes, and has one incremental address at
+most; the block skip, the program delimiters and the
 characters of its comment forms (`;`, or `(` and `)`) are pairwise different and none is a letter
 or a digit. A list (axes, delimiters, comment forms) has no repeated item.
 
@@ -190,15 +203,21 @@ speed = "S"
 
 `codes.G` and `codes.M` must both be present; either may be empty (`{}`).
 
-`max_m_codes` (D-1.5) and `implied_point` (D-1.6) are the two keys a complete
-file may leave out: they came after 0.4, and a file of 0.4 has neither. The
-value of `max_m_codes` is an integer from 0 to 255, 0 for no limit; no key is
-0. The value of `implied_point` is a list of letters; no key is `[]`. They
-come after `complete_codes`:
+`max_m_codes` (D-1.5), `implied_point` (D-1.6), `default_feed_mode` and
+`incremental_addresses` (D-1.7) are the keys a complete file may leave out:
+they came after 0.4, and a file of 0.4 has none of them. The value of
+`max_m_codes` is an integer from 0 to 255, 0 for no limit; no key is 0. The
+value of `implied_point` is a list of letters; no key is `[]`. The value of
+`default_feed_mode` is `"per-minute"` or `"per-revolution"`; no key is
+`"per-minute"`. The value of `incremental_addresses` is a table from axes to
+their incremental addresses; no key is `{}`. They come after
+`complete_codes`:
 
 ```toml
 max_m_codes = 1                  # one M code per block; 0 for no limit
 implied_point = ["X", "Z"]       # X10 is ten increments, X10. ten mm
+default_feed_mode = "per-revolution"           # or "per-minute"
+incremental_addresses = { X = "U", Z = "W" }   # U1. moves X by 1 in G90 too
 ```
 
 **D-3.2 Form based on a built-in dialect.** The file names a built-in dialect
@@ -250,8 +269,11 @@ format 2, with no `base`; this is how a dialect based on a built-in is frozen,
 and how a file of 0.3 is converted (section 8). Keys come in the
 order of D-3.1, codes in increasing value, effects in the order of D-1.4, and
 every code key in its shortest form. `max_m_codes` is written only when the
-dialect has a limit, and `implied_point` only when it names an address, so
-that a dialect without them is written as 0.4 wrote it. Equal dialects give the same text, and a
+dialect has a limit, `implied_point` only when it names an address,
+`default_feed_mode` only when it is per revolution, and
+`incremental_addresses` only when the dialect has an incremental address, its
+axes in the order of `axes`, so that a dialect without them is written as 0.4
+wrote it. Equal dialects give the same text, and a
 written dialect reads back as an equal dialect, unless its name is one a file
 cannot take (D-4, case 12): a built-in dialect, or a dialect read from nctab's
 profiles or a file of 0.3 under a built-in name or another name outside D-1.2.
@@ -309,7 +331,9 @@ the key or code concerned and, where there is one, the fix:
     **default units** other than `"mm"` and `"inch"`; a **default plane**
     other than `"xy"`, `"zx"` and `"yz"`; **`max_m_codes`** that is not an
     integer from 0 to 255; **`implied_point`** naming a character that is not
-    a letter, or `G` or `M`, or one twice.
+    a letter, or `G` or `M`, or one twice; **`incremental_addresses`** with a
+    key or a value that is not one letter; a **default feed mode** other than
+    `"per-minute"` and `"per-revolution"`.
 11. **Decimals** written as numbers (the message shows the string form), or
    below 0.
 12. **Name** that is not a valid name or is the name of a built-in dialect.
@@ -407,6 +431,45 @@ for `G92`), in `haas-mill` from Haas's page for each code:
 `siemens-iso` keeps these codes as in revision 4 until a source describes
 them, and `generic-iso` leaves `G10` and `G92` unknown, as before.
 
+In revision 5, `fanuc-turn` follows FANUC's G code system A, the system the
+handbook and descriptions of the Series 0i-F give for lathes (handbook,
+table 3.2; descriptions, chapter 5). Against revision 4:
+
+- `U`, `W` and `V` are the incremental addresses of `X`, `Z` and `Y` (D-1.7;
+  descriptions, table 5.10 (a)), no longer axes of their own: `U-2.` moves
+  `X` by −2 in every block, and `G28 U0` returns `X` to the reference
+  position. `H`, which the table gives to `C`, stays the address of the
+  length offset, as nctab's profile has it, until a dialect can leave that
+  address out: `C` has no incremental address;
+- `G90`, `G92` and `G94` are the cutting, threading and end face cycles of
+  group 01, where revision 4 had absolute programming, no effect and feed
+  per minute. Each is `cycle` and `no-move`: its axis words are the end
+  point of the cut, and the tool goes back to the start point at the end of
+  each line (descriptions, section 5.35, figures 5.35.1 to 5.35.3), so no
+  line of the cycle changes a position (M-2.5). `G91` and `G95` are
+  unknown: system A has neither;
+- `G98` and `G99` set feed per minute and feed per revolution (group 05),
+  and a program starts in feed per revolution (descriptions, sections 4.3 and
+  4.4);
+- `G70`, the finishing cycle, is `no-move`: at its end the tool goes back
+  to the start point (descriptions, section 5.36.4). `G71` to `G76`, the
+  other multiple repetitive cycles of group 00, are `call`: their axis words
+  are depths, allowances, escapes and end points of the cycle, and the
+  descriptions do not say where the tool stops (sections 5.36.1 to 5.36.3
+  and 5.36.5 to 5.36.7). Revision 4 had `G73`, `G74` and `G76` as drilling
+  cycles. The blocks of the finishing shape after `G71` to `G73` are read as
+  moves, as nclex follows no sequence numbers;
+- `G86` is unknown: the drilling cycles of system A are `G80` to `G85` and
+  `G87` to `G89`;
+- `G4`, `G10` and `G52` are `no-move` and `G65` is `call`, as in
+  `fanuc-mill`, and `G50` is `set-position`, the coordinate system setting
+  of system A (descriptions, section 5.18.2.1).
+
+Positions on `X` are compared and measured as written: whether a lathe's `X`
+is a diameter is a parameter of the control (descriptions, section 5.13),
+and the documents read give no rule for the centre words of an arc on a
+diameter axis.
+
 The revisions of 0.7, revision 5 of `fanuc-mill`, `fanuc-turn`, `haas-mill`
 and `siemens-iso` and revision 6 of `generic-iso`, give `I J K` arcs the
 radius tolerance 0.003 in millimetres and 0.0003 in inches (N-1.4), where
@@ -426,7 +489,9 @@ A source is a document about the controls: a standard (ISO 6983-1, GOST
 named down to the control model and edition. Descriptions are written in nclex's own words; no text or table is
 copied from a source. A code entry names its source as `source`, one of those
 identifiers. A data file gives a limit of M codes per block (D-1.5) only with
-its source, as `max_m_codes_source` after `max_m_codes`. A code with no
+its source, as `max_m_codes_source` after `max_m_codes`, and so a default
+feed mode per revolution and incremental addresses (D-1.7), as
+`default_feed_mode_source` and `incremental_addresses_source`. A code with no
 `source` comes from nctab's profiles (revision 1)
 and has no document behind it yet: a debt. A test counts the codes without a
 source and fails if the count grows above the number recorded in the test,
@@ -487,7 +552,9 @@ refused, as nctab refuses it.
   dialects: arc tolerance 0.002 mm and 0.0002 in (M-1.5), radius tolerance
   0.003 mm and 0.0003 in (N-1.4).
 - The M codes per block, which nctab profiles do not have, have no limit
-  (D-1.5), and they name no address for an implied point (D-1.6).
+  (D-1.5), and they name no address for an implied point (D-1.6), no
+  incremental address (D-1.7), and feed per minute as the default feed mode,
+  as nctab starts in it.
 
 **D-6.3 One way.** The adapter only reads. A dialect is written in nclex's form
 (D-3.5); nctab's profiles stay nctab's files.

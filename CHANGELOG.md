@@ -21,6 +21,24 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   out (M-2.7). They join `reference-return` in a group now named axis words,
   in the message of `modal-group-conflict` too, and `axis-words-conflict`
   also reports a feed motion beside one of them (N-7.2).
+- Incremental addresses (D-1.7): a dialect may give an axis a second
+  address whose words move it by their value whatever the distance mode, as
+  `U` and `W` move `X` and `Z` on a lathe in FANUC's G code system A.
+  `Dialect::incremental_addresses`, `Dialect::incremental_axis` and
+  `Dialect::with_incremental_addresses`, the file key `incremental_addresses`
+  (`{ X = "U", Z = "W" }`), and `DialectErrorKind::NotAnAxis` for an
+  incremental address of a letter that is not an axis. Their words are axis
+  words: they make a motion line (L-6.3), move the state's positions (M-2.6)
+  and count for `axis-words-conflict` (N-7.2). A file without the key, as
+  every file of 0.6, has none.
+- The default feed mode (D-1.1, M-2.2): `Dialect::default_feed_mode`,
+  `Dialect::with_default_feed_mode` and the file key `default_feed_mode`
+  (`"per-minute"` or `"per-revolution"`), the feed mode of the lines before
+  the first code that sets one; per minute, as before, when a file leaves
+  the key out.
+- A canned cycle whose code has an effect of the axis-words group gives it
+  to the later lines of the cycle that have no such code (M-2.5): their axis
+  words are read as the first line's. No dialect of 0.6 has such a cycle.
 
 ### Changed
 
@@ -54,6 +72,18 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   without a move. `haas-mill` in its revision 5 gives the same codes the same
   effects from Haas's page for each code. The codes without a source fall
   from 282 to 272.
+- `fanuc-turn` in its revision 5 follows FANUC's G code system A, from the
+  handbook and descriptions for the Series 0i-F (D-5.1): `U`, `W` and `V`
+  are the incremental addresses of `X`, `Z` and `Y`, no longer axes; a
+  program starts in feed per revolution; `G90`, `G92` and `G94` are the
+  turning, threading and end face cycles, `cycle` and `no-move`, so no line
+  of such a cycle changes the positions, as the tool ends each pass at the
+  start point; `G98` and `G99` set feed per minute and per revolution;
+  `G91`, `G95` and `G86` are unknown; `G70` is `no-move` and `G71` to `G76`
+  are `call`; `G4`, `G10` and `G52` are `no-move`, `G65` is `call` and `G50`
+  is `set-position`. Every `G` code has its source; the `M` codes are those
+  of revision 4. `X` is read as written, whether the machine programs it as
+  a diameter or not. The codes without a source fall from 272 to 219.
 - The message of `arc-radius-mismatch` names the tolerance and gives the
   difference with one decimal more than the tolerance has, at least 4:
   `start and end radii differ by 0.0031, more than the tolerance 0.003`; in

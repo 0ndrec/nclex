@@ -19,7 +19,7 @@ use serde::Deserialize;
 
 /// The codes without a source (D-5.2), from nctab's profiles: a debt that only
 /// goes down. Lower it when research gives a code its source; never raise it.
-const UNSOURCED: usize = 272;
+const UNSOURCED: usize = 219;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -46,6 +46,17 @@ struct DataFile {
     max_m_codes: u8,
     #[serde(default)]
     max_m_codes_source: Option<String>,
+    /// The default feed mode, per minute when absent, and the source of
+    /// another (D-5.2).
+    #[serde(default)]
+    default_feed_mode: Option<String>,
+    #[serde(default)]
+    default_feed_mode_source: Option<String>,
+    /// The incremental addresses by axis (D-1.7), and their source.
+    #[serde(default)]
+    incremental_addresses: BTreeMap<String, String>,
+    #[serde(default)]
+    incremental_addresses_source: Option<String>,
     words: Words,
     codes: Codes,
 }
@@ -171,6 +182,40 @@ fn one(text: &str) -> char {
 
 // D-5.1: each built-in dialect equals its data file.
 
+/// The default units, plane and feed mode and the incremental addresses of
+/// `dialect` are those of its data file.
+fn assert_default_modes_and_incremental_addresses(dialect: &Dialect, file: &DataFile) {
+    let name = dialect.name();
+    let units = match dialect.default_units() {
+        Units::Millimetre => "mm",
+        Units::Inch => "inch",
+    };
+    assert_eq!(file.default_units, units, "{name}: default units");
+    let plane = match dialect.default_plane() {
+        Plane::XY => "xy",
+        Plane::ZX => "zx",
+        Plane::YZ => "yz",
+    };
+    assert_eq!(file.default_plane, plane, "{name}: default plane");
+    let feed_mode = match dialect.default_feed_mode() {
+        FeedMode::PerMinute => None,
+        FeedMode::PerRevolution => Some("per-revolution"),
+    };
+    assert_eq!(
+        file.default_feed_mode.as_deref(),
+        feed_mode,
+        "{name}: default feed mode"
+    );
+    let incremental: BTreeMap<String, String> = dialect
+        .incremental_addresses()
+        .map(|(axis, address)| (axis.to_string(), address.to_string()))
+        .collect();
+    assert_eq!(
+        file.incremental_addresses, incremental,
+        "{name}: incremental addresses"
+    );
+}
+
 #[test]
 fn every_built_in_dialect_equals_its_data_file() {
     for name in Dialect::BUILT_IN {
@@ -222,17 +267,7 @@ fn every_built_in_dialect_equals_its_data_file() {
                 "{name}: radius tolerance"
             );
         }
-        let units = match dialect.default_units() {
-            Units::Millimetre => "mm",
-            Units::Inch => "inch",
-        };
-        assert_eq!(file.default_units, units, "{name}: default units");
-        let plane = match dialect.default_plane() {
-            Plane::XY => "xy",
-            Plane::ZX => "zx",
-            Plane::YZ => "yz",
-        };
-        assert_eq!(file.default_plane, plane, "{name}: default plane");
+        assert_default_modes_and_incremental_addresses(&dialect, &file);
         for address in ['G', 'M'] {
             assert_eq!(
                 dialect.has_complete_table(address),
@@ -307,15 +342,35 @@ fn every_source_is_listed_and_described() {
                 );
             }
         }
-        // A limit of M codes has its source, and a source has its limit.
-        match (file.max_m_codes, &file.max_m_codes_source) {
-            (0, None) => {}
-            (0, Some(source)) => panic!("{name}: a source {source:?} for no limit"),
-            (limit, None) => panic!("{name}: the limit {limit} has no source"),
-            (limit, Some(source)) => assert!(
-                sources.contains_key(source),
-                "{name}: the limit {limit} has the unknown source {source:?}"
+        // A limit of M codes has its source, and a source has its limit; so
+        // a default feed mode and incremental addresses.
+        let given = [
+            (
+                "max_m_codes",
+                file.max_m_codes != 0,
+                &file.max_m_codes_source,
             ),
+            (
+                "default_feed_mode",
+                file.default_feed_mode.is_some(),
+                &file.default_feed_mode_source,
+            ),
+            (
+                "incremental_addresses",
+                !file.incremental_addresses.is_empty(),
+                &file.incremental_addresses_source,
+            ),
+        ];
+        for (key, value, source) in given {
+            match (value, source) {
+                (false, None) => {}
+                (false, Some(source)) => panic!("{name}: a source {source:?} for no {key}"),
+                (true, None) => panic!("{name}: {key} has no source"),
+                (true, Some(source)) => assert!(
+                    sources.contains_key(source),
+                    "{name}: {key} has the unknown source {source:?}"
+                ),
+            }
         }
     }
 }
@@ -538,13 +593,14 @@ fn without_axis_words_codes(
 /// `tool-change` to `M6` but in `fanuc-turn`, and length compensation to
 /// `G43`, `G44` and `G49` where the dialect knows them (D-5.1). Revision 5
 /// changes the radius tolerance, and gives the codes of [`axis_words_codes`]
-/// their effects from their sources. `generic-iso` and the `M` codes of
-/// `haas-mill` follow their sources from revision 5 instead (the next tests).
+/// their effects from their sources. `generic-iso`, the `M` codes of
+/// `haas-mill` and the `G` codes of `fanuc-turn` follow their sources from
+/// revision 5 instead (the next tests).
 #[test]
 fn revision_5_is_the_nctab_dictionary_with_the_effects_of_m_1_1_default_modes_and_tolerances() {
     for name in Dialect::BUILT_IN
         .into_iter()
-        .filter(|&name| name != "generic-iso" && name != "haas-mill")
+        .filter(|&name| !matches!(name, "generic-iso" | "haas-mill" | "fanuc-turn"))
     {
         let file = data_file(name);
         assert_eq!(file.revision, 5, "{name}");
@@ -556,6 +612,111 @@ fn revision_5_is_the_nctab_dictionary_with_the_effects_of_m_1_1_default_modes_an
         for (key, entry) in file.codes.g.iter().chain(&file.codes.m) {
             assert_eq!(entry.description, None, "{name}: {key}");
         }
+    }
+}
+
+/// The `G` codes of revision 5 of `fanuc-turn` (D-5.1), in FANUC's G code
+/// system A: from table 3.2 of the handbook, and from the descriptions where
+/// they say more than the table.
+fn fanuc_turn_revision_5_g_codes() -> BTreeMap<(char, Decimal), (Vec<String>, Option<String>)> {
+    let (h, d) = (FANUC, FANUC_DESCRIPTIONS);
+    let mut codes: Vec<(i64, &[&str], &str)> = vec![
+        (0, &["rapid"], h),
+        (1, &["linear"], h),
+        (2, &["arc-cw"], h),
+        (3, &["arc-ccw"], h),
+        (4, &["no-move"], h),
+        (10, &["no-move"], h),
+        (17, &["plane-xy"], h),
+        (18, &["plane-zx"], h),
+        (19, &["plane-yz"], h),
+        (20, &["inch"], h),
+        (21, &["mm"], h),
+        (28, &["reference-return"], h),
+        (30, &["reference-return"], h),
+        (32, &[], h),
+        (40, &["comp-off"], h),
+        (41, &["comp-left"], h),
+        (42, &["comp-right"], h),
+        (50, &["set-position"], d),
+        (52, &["no-move"], h),
+        (53, &["reference-return"], h),
+        (65, &["call"], h),
+        (70, &["no-move"], d),
+        (80, &["cancel-cycle"], h),
+        (90, &["cycle", "no-move"], d),
+        (92, &["cycle", "no-move"], d),
+        (94, &["cycle", "no-move"], d),
+        (96, &[], h),
+        (97, &[], h),
+        (98, &["feed-per-minute"], h),
+        (99, &["feed-per-revolution"], h),
+    ];
+    codes.extend((54..=59).map(|code| (code, &[][..], h)));
+    codes.extend((71..=76).map(|code| (code, &["call"][..], d)));
+    codes.extend([81, 82, 83, 84, 85, 87, 88, 89].map(|code| (code, &["cycle"][..], h)));
+    codes
+        .into_iter()
+        .map(|(code, effects, source)| {
+            let effects = effects.iter().map(|&e| e.to_owned()).collect();
+            (
+                ('G', Decimal::new(code, 0).unwrap()),
+                (effects, Some(source.to_owned())),
+            )
+        })
+        .collect()
+}
+
+/// Revision 5 of `fanuc-turn` follows FANUC's G code system A (D-5.1): `U`,
+/// `W`, `V` are the incremental addresses of `X`, `Z`, `Y` rather than axes,
+/// a program starts in feed per revolution, and every `G` code has its
+/// source; the `M` codes stay those of revision 4, from nctab's profile.
+#[test]
+fn fanuc_turn_revision_5_follows_the_g_code_system_a() {
+    let file = data_file("fanuc-turn");
+    assert_eq!(file.revision, 5);
+    assert_tolerances_and_default_modes("fanuc-turn", &file);
+    assert_eq!(file.axes, ["X", "Y", "Z", "B", "C"]);
+    let incremental: Vec<(&str, &str)> = file
+        .incremental_addresses
+        .iter()
+        .map(|(axis, address)| (axis.as_str(), address.as_str()))
+        .collect();
+    assert_eq!(incremental, [("X", "U"), ("Y", "V"), ("Z", "W")]);
+    assert_eq!(
+        file.incremental_addresses_source.as_deref(),
+        Some(FANUC_DESCRIPTIONS)
+    );
+    assert_eq!(
+        (
+            file.default_feed_mode.as_deref(),
+            file.default_feed_mode_source.as_deref()
+        ),
+        (Some("per-revolution"), Some(FANUC_DESCRIPTIONS))
+    );
+    let actual = codes_of(&file);
+    let g: BTreeMap<_, _> = actual
+        .iter()
+        .filter(|((address, _), _)| *address == 'G')
+        .map(|(code, sourced)| (*code, sourced.clone()))
+        .collect();
+    assert_eq!(g, fanuc_turn_revision_5_g_codes());
+    let m: BTreeMap<_, _> = actual
+        .into_iter()
+        .filter(|((address, _), _)| *address == 'M')
+        .map(|(code, (effects, source))| {
+            assert_eq!(source, None, "{code:?}");
+            (code, effects)
+        })
+        .collect();
+    let nctab: BTreeMap<_, _> = nctab_dictionary("fanuc-turn")
+        .into_iter()
+        .filter(|((address, _), _)| *address == 'M')
+        .collect();
+    assert_eq!(m, nctab);
+    assert_eq!(file.complete_codes, ["G", "M"]);
+    for (key, entry) in file.codes.g.iter().chain(&file.codes.m) {
+        assert_eq!(entry.description, None, "{key}");
     }
 }
 
@@ -833,6 +994,26 @@ fn generated_tables() -> String {
             file.default_plane.to_uppercase()
         )
         .unwrap();
+        let feed_mode = match file.default_feed_mode.as_deref() {
+            None => "PerMinute",
+            Some("per-revolution") => "PerRevolution",
+            Some(other) => panic!("{name}: default feed mode {other:?}"),
+        };
+        writeln!(out, "    feed_mode: FeedMode::{feed_mode},").unwrap();
+        let incremental: Vec<String> = file
+            .axes
+            .iter()
+            .filter_map(|axis| {
+                let address = file.incremental_addresses.get(axis)?;
+                Some(format!("(b'{axis}', b'{address}')"))
+            })
+            .collect();
+        assert_eq!(
+            incremental.len(),
+            file.incremental_addresses.len(),
+            "{name}: incremental"
+        );
+        writeln!(out, "    incremental: &[{}],", incremental.join(", ")).unwrap();
         writeln!(out, "    codes: &[").unwrap();
         for (address, code, effects, description) in rows(&file) {
             let effects: Vec<String> = effects.into_iter().map(effect_expression).collect();

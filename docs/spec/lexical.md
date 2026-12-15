@@ -57,7 +57,8 @@ The line facts (section 6) also read:
 
 | Field | Meaning | Built-in value |
 |---|---|---|
-| `axes` | addresses of axis words | `X Y Z A B C`; `fanuc-turn` `X Y Z B C U W`; `generic-iso` `X Y Z A B C U V W` |
+| `axes` | addresses of axis words | `X Y Z A B C`; `fanuc-turn` `X Y Z B C`; `generic-iso` `X Y Z A B C U V W` |
+| incremental addresses | addresses of axis words that move an axis by their value ([D-1.7](dialect.md)) | `fanuc-turn` `U V W`, for `X Y Z`; none in the others |
 
 ## 4. Tokens of a line
 
@@ -154,7 +155,7 @@ level is the digit of the first `Skip` token (`/3` → 3); a mark without a digi
 | `comment` | no words, a `Comment`, and no `Other` or `Macro` |
 | `other` | no words |
 | `header` | every word has address `O` |
-| `motion` | a word whose address is one of `axes`, or a `G` word whose code has the effect `rapid`, `linear`, `arc-cw` or `arc-ccw` in the dialect ([D-1.4](dialect.md)) |
+| `motion` | an axis word: a word whose address is one of `axes` or an incremental address ([D-1.7](dialect.md)); or a `G` word whose code has the effect `rapid`, `linear`, `arc-cw` or `arc-ccw` in the dialect ([D-1.4](dialect.md)) |
 | `prep` | a `G` word |
 | `mcode` | an `M` word |
 | `other` | otherwise |

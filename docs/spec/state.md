@@ -39,8 +39,10 @@ adapter gives it to every profile, the tool change as the profile says
 with two differences: the length compensation codes only where the dialect
 knows them, and no tool change in `fanuc-turn`; `generic-iso` follows its
 sources from its revision 5 instead (no `G73`, `G74`, `G76`; `M6` also stops
-the spindle, `M2` and `M30` also the coolant). A dialect can map or unmap any
-code.
+the spindle, `M2` and `M30` also the coolant), and so does `fanuc-turn` for
+its `G` codes, in FANUC's G code system A (`G90`, `G92`, `G94` turning cycles,
+`G98` and `G99` the feed modes, no `G91`, `G95`, `G86`). A dialect can map
+or unmap any code.
 From 0.4 the effects are part of a dialect's code table ([D-1.3, D-1.4](dialect.md)),
 and a code may have one effect of each group.
 From 0.7 the axis-words group has three effects nctab has not, which tell
@@ -96,11 +98,11 @@ off); and, for each axis of the dialect, the position at the start and at the
 end of the line (a decimal, or unknown).
 
 **M-2.2 Initial state.** Before the first line: no motion mode, the dialect's
-default plane and default units ([D-1.1](dialect.md)), absolute, cutter and
-length compensation off, feed per minute, tool and offsets unknown, feed and
-speed unknown, spindle stopped, coolant off, every position unknown. No code
-is read for it: the lines before the first code that sets the plane or the
-units are in the dialect's.
+default plane, default units and default feed mode ([D-1.1](dialect.md)),
+absolute, cutter and length compensation off, tool and offsets unknown, feed
+and speed unknown, spindle stopped, coolant off, every position unknown. No
+code is read for it: the lines before the first code that sets the plane, the
+units or the feed mode are in the dialect's.
 
 **M-2.3 State of a line.** The state of line `i` is the state of line `i − 1`
 (the initial state for line 0) with the words of line `i` applied as follows. The
@@ -117,7 +119,9 @@ block number:
 - a `G` or `M` word whose value is an integer applies its code's effect, if any
   (M-1.1). A later word overrides an earlier one in the same group; so the
   line's effect of the axis-words group, if any, is that of its last word
-  with one;
+  with one. A line without such a word, in a canned cycle whose code has an
+  effect of the group, has that effect: the cycle's later lines read their
+  axis words as its first line does;
 - a tool, radius-offset or length-offset word sets that number if its value is an
   integer, and makes it unknown otherwise (a fraction, an expression, a number
   out of range);
@@ -130,11 +134,14 @@ its previous end. Then, by the line's effect of the axis-words group (M-2.5):
 
 - `no-move`: no axis moves, whatever the axis words;
 - `call`: no axis moves for the axis words, and every axis of the dialect ends
-  the line unknown, as the macro or subprogram called may move it; the modes
-  keep the values the line gives them;
-- otherwise, for each collected axis word in order:
+  the line unknown, as the macro, subprogram or cycle called may move it; the
+  modes keep the values the line gives them;
+- otherwise, for each collected axis word in order, a word of an incremental
+  address ([D-1.7](dialect.md)) moving its axis:
   - with `reference-return`, the axis end becomes unknown;
   - if the value is not a number, it becomes unknown;
+  - a word of an incremental address: the end is the previous end plus the
+    value, or unknown if the previous end is unknown;
   - with `set-position`, and otherwise in absolute mode, the end is the value;
   - in incremental mode, the end is the previous end plus the value, or
     unknown if the previous end is unknown.

@@ -220,7 +220,7 @@ impl Seen {
             TokenKind::Word { address, value } => {
                 self.word = true;
                 self.only_o &= address == 'O';
-                if dialect.is_axis(address) {
+                if dialect.is_axis_word(address) {
                     self.motion = true;
                 } else if address == 'G' {
                     self.g = true;

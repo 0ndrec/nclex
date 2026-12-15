@@ -4,7 +4,7 @@
 
 use nclex::dialect::nctab::Profile;
 use nclex::dialect::{Dialect, WordRole};
-use nclex::modal::{Distance, Effect, Plane, Units};
+use nclex::modal::{Distance, Effect, FeedMode, Plane, Units};
 use nclex::number::Decimal;
 
 fn read(text: &str) -> Result<Profile, toml::de::Error> {
@@ -201,10 +201,30 @@ fn nctab_profiles_read_as_specified() {
         // gives them effects only if its data knows them. `generic-iso`, and
         // the `M` codes of `haas-mill`, follow their sources from their
         // revisions 5 (D-5.1), and their profiles keep the effects of M-1.1,
-        // those of `fanuc-mill`'s profile.
+        // those of `fanuc-mill`'s profile. So do the `G` codes of
+        // `fanuc-turn`, which follows FANUC's G code system A from its
+        // revision 5; its `M` codes are still nctab's.
         if name == "generic-iso" || name == "haas-mill" {
             let fanuc = read(&profile_text("fanuc-mill")).unwrap().into_dialect();
             assert_eq!(effects(dialect), effects(&fanuc), "{name}: effects");
+        } else if name == "fanuc-turn" {
+            let fanuc = read(&profile_text("fanuc-mill")).unwrap().into_dialect();
+            let of = |dialect: &Dialect, wanted: char| -> Vec<_> {
+                effects(dialect)
+                    .into_iter()
+                    .filter(|&(address, ..)| address == wanted)
+                    .collect()
+            };
+            assert_eq!(of(dialect, 'G'), of(&fanuc, 'G'), "{name}: G effects");
+            assert_eq!(
+                of(dialect, 'M'),
+                of(&Dialect::fanuc_turn(), 'M'),
+                "{name}: M effects"
+            );
+            // The adapter gives no incremental address, and feed per minute
+            // at the start, as nctab has (D-6.2).
+            assert_eq!(dialect.incremental_addresses().count(), 0);
+            assert_eq!(dialect.default_feed_mode(), FeedMode::PerMinute);
         } else {
             assert_same_codes_as_built_in(dialect);
         }

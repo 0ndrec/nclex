@@ -227,7 +227,7 @@ pub enum Units {
 /// use nclex::dialect::Dialect;
 /// use nclex::modal::{Effect, FeedMode};
 ///
-/// assert!(Dialect::fanuc_turn().effects('G', 95).contains(Effect::FeedMode(FeedMode::PerRevolution)));
+/// assert!(Dialect::fanuc_turn().effects('G', 99).contains(Effect::FeedMode(FeedMode::PerRevolution)));
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FeedMode {

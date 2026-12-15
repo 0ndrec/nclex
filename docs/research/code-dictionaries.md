@@ -28,8 +28,8 @@ correct programs.
 | — | ISO 6983-1:1982, first edition (withdrawn), the free preview of 9 of its 14 pages in the iTeh standards store | read for comparison; no code rests on it, as the preview is partial and the edition withdrawn | preview public |
 | — | ISO 6983-1:2009, second edition (confirmed 2025); its normative Annex E gives the G and M codes | not used | paid; its free previews hold only the front matter |
 | `haas-mill-ngc` | Haas Automation, Mill Operator's Manual for the Next Generation Control, chapter 18 (M-codes), and the page of each code in Haas's G-code, M-code and setting reference; online edition, read 2026-12-15 | the `M` codes of `haas-mill` (revision 5), its `M` codes per block, and its `G4`, `G10`, `G52`, `G65`, `G92` | public, [haascnc.com](https://www.haascnc.com/service/online-operator-s-manuals/mill-operator-s-manual/mill---m-codes.html) |
-| `fanuc-0i-f-handbook` | FANUC Series 0i-MODEL F, Operation and Maintenance Handbook, B-64607EN/01: chapter 3 (G code lists, table 3.1 for machining centres, table 3.2 for lathes) and chapter 4 (program formats) | `G4`, `G10`, `G52`, `G65` of `fanuc-mill` (revision 5) | not public; FANUC supplies it with the control |
-| `fanuc-0i-f-descriptions` | FANUC Series 0i-MODEL F, Descriptions, B-64602EN/01: chapter 5 (program input), section 5.18.2.1 (setting a workpiece coordinate system) | `G92` of `fanuc-mill` (revision 5) | not public; FANUC supplies it with the control |
+| `fanuc-0i-f-handbook` | FANUC Series 0i-MODEL F, Operation and Maintenance Handbook, B-64607EN/01: chapter 3 (G code lists, table 3.1 for machining centres, table 3.2 for lathes) and chapter 4 (program formats) | `G4`, `G10`, `G52`, `G65` of `fanuc-mill`, and the G codes of `fanuc-turn` (revision 5) | not public; FANUC supplies it with the control |
+| `fanuc-0i-f-descriptions` | FANUC Series 0i-MODEL F, Descriptions, B-64602EN/01: chapter 4 (feed functions), chapter 5 (program input) | `G92` of `fanuc-mill`, and the G code system A of `fanuc-turn` (revision 5) | not public; FANUC supplies it with the control |
 | manufacturers' manuals | Siemens SINUMERIK ISO dialects programming manual; Fanuc operator's manuals for milling and turning | the vendor dialects, each named down to the control and edition | Siemens public; Fanuc not public |
 
 Rules for using them:
@@ -46,10 +46,11 @@ Rules for using them:
 
 ## Known questions
 
-- **Fanuc lathes.** In the G code system A, `G90` is a turning cycle and
-  incremental moves use the addresses `U` and `W`, not `G91`; revision 1 of
-  `fanuc-turn` gives `G90`/`G91` the distance effects of 0.3. The fix may need
-  a dialect field beyond codes (distance by address).
+- **Fanuc lathes.** Revision 5 of `fanuc-turn` follows the G code system A
+  (section `fanuc-turn` below). Open: `H`, the incremental address of `C`,
+  is still the length offset address, as a dialect must name one; a diameter
+  `X` is read as written, as the documents read give no rule for `I` and `K`
+  on a diameter axis.
 - **Haas lathes.** On 2026-12-12 neither the lathe operator's manual nor the
   code reference on haascnc.com could be read: automated reading was refused
   (HTTP 403) and the pages showed no content in a browser. No Haas lathe fact
@@ -206,6 +207,59 @@ without a source, until the table is read whole.
 makes the commanded position the zero point of a local coordinate system
 (section 5.18.3); nclex keeps the positions in the coordinates the program
 had, as for `G54` to `G59`.
+
+### `fanuc-turn`
+
+Read on 2026-12-15 in FANUC's handbook (B-64607EN/01, table 3.2, the G code
+list of the lathe system, which gives systems A, B and C side by side) and
+descriptions (B-64602EN/01) for the Series 0i-F. FANUC's documents describe
+system A for lathes; revision 5 follows it. Every `G` code of revision 4
+that system A has takes its source from table 3.2, with the effect below;
+the codes of the table that revision 4 does not list are not added yet, so
+`unknown-code` still warns on them. The `M` codes stay nctab's.
+
+| Code | Effect | What the sources say |
+|---|---|---|
+| G0 to G3 | rapid, linear, arc-cw, arc-ccw | group 01 (table 3.2) |
+| G4 | no-move | dwell, `G04 X(U,P)_`, the axis word being the time (descriptions, section 3.11) |
+| G10 | no-move | programmable data input (table 3.2; handbook, chapter 4) |
+| G17, G18, G19 | plane-xy, plane-zx, plane-yz | group 16, `G18` at power-on (table 3.2) |
+| G20, G21 | inch, mm | group 06 (table 3.2) |
+| G28, G30 | reference-return | return to the reference position, and to the 2nd to 4th (table 3.2) |
+| G32 | none | thread cutting, group 01 (table 3.2); left without effect, as in revision 4 |
+| G40, G41, G42 | comp-off, comp-left, comp-right | tool nose radius compensation, group 07 (table 3.2) |
+| G50 | set-position | coordinate system setting or maximum spindle speed clamp; `G50 IP_` sets the coordinate system so that the current tool position has the coordinates given (descriptions, section 5.18.2.1) |
+| G52 | no-move | local coordinate system setting (table 3.2; descriptions, section 5.18.3) |
+| G53 | reference-return | machine coordinate system setting: a move in machine coordinates (descriptions, section 5.18.1) |
+| G54 to G59 | none | workpiece coordinate systems 1 to 6, group 14 (table 3.2) |
+| G65 | call | macro call, group 00 (table 3.2) |
+| G70 | no-move | finishing cycle; at its end the tool goes back to the start point in rapid traverse (descriptions, section 5.36.4) |
+| G71, G72, G73 | call | stock removal in turning and in facing, pattern repeating; `U`, `W`, `R` are a depth of cut, finishing allowances and escapes (descriptions, sections 5.36.1 to 5.36.3); the text does not say where the tool stops |
+| G74, G75, G76 | call | end face peck drilling, outer and internal diameter drilling, multiple threading; `X(U)` and `Z(W)` are points of the cycle (descriptions, sections 5.36.5 to 5.36.7); the text does not say where the tool stops |
+| G80 | cancel-cycle | canned cycle for drilling cancel, group 10 (table 3.2) |
+| G81 to G85, G87 to G89 | cycle | drilling cycles, group 10 (table 3.2); there is no `G86` |
+| G90, G92, G94 | cycle, no-move | outer and internal diameter cutting, threading and end face turning cycles, group 01 (table 3.2; descriptions, section 5.35, where system B calls them `G77` to `G79`); `X(U)` and `Z(W)` give the cutting end point A', and the figures show four moves from the start point A back to A |
+| G96, G97 | none | constant surface speed control on and off, group 02 (table 3.2) |
+| G98, G99 | feed-per-minute, feed-per-revolution | group 05; feed per revolution at power-on in the lathe system (table 3.2; descriptions, sections 4.3 and 4.4) |
+
+`G91` and `G95` are gone: in system A, absolute and incremental programming
+are told by the address (descriptions, section 5.10 and table 5.10 (a)), and
+`G94` and `G95` are the system B and C codes of the feed modes.
+
+**Addresses.** `U`, `W`, `V` and `H` are the incremental addresses of `X`,
+`Z`, `Y` and `C`, and `A` and `B` have none (table 5.10 (a)); in system A
+`U`, `V` and `W` cannot be axis names (descriptions, section 1.7.1). Revision 5 gives `U`,
+`W` and `V` to `X`, `Z` and `Y` and takes them out of the axes; `H` stays
+the length offset address of revision 4.
+
+**Cycles and positions.** Each line of a `G90`, `G92` or `G94` cycle,
+including the lines that only give a new end point, leaves the positions
+where they were, as the tool ends each pass at the start point (M-2.5,
+M-2.6); the lines are not measured. After `G71` to `G76` every position is
+unknown until the program gives it again. The finishing shape of `G70` to
+`G73` is in blocks of the program that nclex reads as moves in their order:
+their lengths count in the path, though the control runs them only inside
+the cycles.
 
 ### `haas-mill`
 

@@ -2530,7 +2530,11 @@ impl Rule for AxisWordsConflict {
     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {
         let dialect = cx.dialect();
         let summary = cx.words();
-        if !summary.has_several('G') || !dialect.axes().any(|axis| summary.has(axis)) {
+        let has_axis_word = dialect.axes().any(|axis| summary.has(axis))
+            || dialect
+                .incremental_addresses()
+                .any(|(_, address)| summary.has(address));
+        if !summary.has_several('G') || !has_axis_word {
             return;
         }
         if self.pairs(dialect, summary) == Some(false) {
