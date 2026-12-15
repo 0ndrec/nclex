@@ -275,6 +275,14 @@ fn a_code_has_at_most_one_effect_of_each_group() {
         kind(cycle.with_effect(Effect::CancelCycle)),
         DialectErrorKind::ConflictingEffects(..)
     ));
+    // A reference return and the other effects on axis words are one group.
+    let back = Code::new().with_effect(Effect::ReferenceReturn).unwrap();
+    for other in [Effect::NoMove, Effect::Call, Effect::SetPosition] {
+        assert_eq!(
+            kind(back.clone().with_effect(other)),
+            DialectErrorKind::ConflictingEffects(Effect::ReferenceReturn, other)
+        );
+    }
 }
 
 #[test]

@@ -2,8 +2,8 @@
 //! line, and the path lengths of a program.
 #![cfg(feature = "sim")]
 
-use nclex::dialect::Dialect;
-use nclex::modal::Units;
+use nclex::dialect::{Code, Dialect};
+use nclex::modal::{Effect, Units};
 use nclex::number::Decimal;
 use nclex::path::{Measure, Reason, path_lengths, segments};
 use nclex::program::Program;
@@ -49,6 +49,33 @@ fn m_4_1_only_motion_lines_are_measured() {
             (0, Measure::Unmeasured(Reason::Position)),
             (4, Measure::Rapid(decimal("5"))),
             (6, linear("12")),
+        ]
+    );
+}
+
+#[test]
+fn m_4_1_lines_whose_axis_words_are_not_a_move() {
+    // `G4` `no-move`, `G65` `call`, `G92` `set-position` (M-2.6, M-2.7).
+    let dialect = [
+        ("4", Effect::NoMove),
+        ("65", Effect::Call),
+        ("92", Effect::SetPosition),
+    ]
+    .into_iter()
+    .fold(Dialect::fanuc_mill(), |dialect, (code, effect)| {
+        let entry = Code::new().with_effect(effect).unwrap();
+        dialect.with_code('G', decimal(code), entry).unwrap()
+    });
+    let text = "G0 X0 Y0 Z0\nG1 X1 F100\nG4 X2.\nX3\nG92 X0\nG1 X10\nG65 P1 X5\nG1 X20\n";
+    let program = Program::new(text, dialect).unwrap();
+    assert_eq!(
+        measures(&program, 3),
+        [
+            (0, Measure::Unmeasured(Reason::Position)),
+            (1, linear("1")),
+            (3, linear("2")),
+            (5, linear("10")),
+            (7, Measure::Unmeasured(Reason::Position)),
         ]
     );
 }

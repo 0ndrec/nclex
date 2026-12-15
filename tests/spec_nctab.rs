@@ -124,7 +124,9 @@ const PROFILES: [Expected; 5] = [
 
 /// The effects and codes of the profile of a built-in dialect whose data is
 /// nctab's (D-5.1) are those of the built-in dialect, but for the length
-/// compensation codes, which the adapter makes known in every profile.
+/// compensation codes, which the adapter makes known in every profile, and
+/// for the effects `no-move`, `call` and `set-position`, which nctab has not
+/// (M-1.1) and the built-in dialects take from their sources.
 fn assert_same_codes_as_built_in(dialect: &Dialect) {
     let name = dialect.name();
     let built_in = Dialect::built_in(name).unwrap();
@@ -137,7 +139,13 @@ fn assert_same_codes_as_built_in(dialect: &Dialect) {
         .into_iter()
         .filter(|&(address, code, _)| !length(address, code))
         .collect();
-    assert_eq!(ours, effects(&built_in), "{name}: effects");
+    let theirs: Vec<_> = effects(&built_in)
+        .into_iter()
+        .filter(|&(_, _, effect)| {
+            !matches!(effect, Effect::NoMove | Effect::Call | Effect::SetPosition)
+        })
+        .collect();
+    assert_eq!(ours, theirs, "{name}: effects");
     let codes: Vec<_> = dialect
         .codes()
         .map(|(a, c, _)| (a, c))
