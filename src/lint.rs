@@ -43,7 +43,7 @@ use alloc::string::{String, ToString as _};
 use alloc::vec::Vec;
 use core::fmt::{self, Write as _};
 
-use crate::dialect::{Dialect, Effects, GROUP_NAMES, GROUPS, WordRole, group};
+use crate::dialect::{AXIS_WORDS, Dialect, Effects, GROUP_NAMES, GROUPS, WordRole, group};
 use crate::lex::Token;
 use crate::lex::{DiagnosticCode, LineKind, TokenKind, Value};
 use crate::modal::{Compensation, Distance, Effect, LengthCompensation, Motion, Spindle};
@@ -1520,6 +1520,9 @@ impl EffectSet {
             Effect::Coolant(_) => 21,
             Effect::ToolChange => 22,
             Effect::ProgramEnd => 23,
+            Effect::NoMove => 24,
+            Effect::Call => 25,
+            Effect::SetPosition => 26,
         };
         1 << index
     }
@@ -2457,9 +2460,9 @@ impl Rule for ModalGroupConflict {
 }
 
 /// A line with an axis word and two `G` words, one with a motion other than
-/// rapid and another with a reference return (N-7.2): both take the axis
-/// words, and controls differ in which moves the axes. A warning `axis-words-conflict`, once per
-/// line.
+/// rapid and another with an effect of the axis-words group, such as a
+/// reference return (N-7.2): both take the axis words, and controls differ in
+/// which code takes them. A warning `axis-words-conflict`, once per line.
 ///
 /// ```
 /// use nclex::dialect::Dialect;
@@ -2479,15 +2482,15 @@ pub struct AxisWordsConflict {
     effects: GEffects,
 }
 
-/// What a `G` code takes the axis words for: a motion other than rapid, a
-/// reference return.
+/// What a `G` code takes the axis words for: a motion other than rapid, an
+/// effect of the axis-words group.
 fn takes_axes(effects: Effects) -> (bool, bool) {
     effects
         .iter()
-        .fold((false, false), |(motion, back), effect| {
+        .fold((false, false), |(motion, other), effect| {
             (
                 motion || matches!(effect, Effect::Motion(m) if m != Motion::Rapid),
-                back || effect == Effect::ReferenceReturn,
+                other || group(effect) == AXIS_WORDS,
             )
         })
 }
@@ -2533,7 +2536,7 @@ impl Rule for AxisWordsConflict {
         if self.pairs(dialect, summary) == Some(false) {
             return;
         }
-        // The first word with a motion, and the first with a reference return.
+        // The first word with a motion, and the first of the axis-words group.
         let (mut motion, mut back): (Option<&str>, Option<&str>) = (None, None);
         let mut words = line.tokens();
         while let Some(word) = words.next_word(b'G') {

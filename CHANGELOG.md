@@ -8,6 +8,20 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 
 ## [Unreleased]
 
+### Added
+
+- Three effects for codes whose axis words are not a move, in dialect values
+  and files (D-1.4, M-2.6): `no-move` (`Effect::NoMove`), arguments or
+  settings such as the time of a dwell or offset values, so no axis moves;
+  `call` (`Effect::Call`), a macro or subprogram call that nclex does not
+  follow, so the axis words are its arguments and every axis position is
+  unknown after the block; `set-position` (`Effect::SetPosition`), the axis
+  words become the coordinates of the current position without a move. A
+  line with one is not a motion line, so lint and the path lengths leave it
+  out (M-2.7). They join `reference-return` in a group now named axis words,
+  in the message of `modal-group-conflict` too, and `axis-words-conflict`
+  also reports a feed motion beside one of them (N-7.2).
+
 ### Changed
 
 - `haas-mill` revision 5: its `M` codes come from Haas's mill operator's
@@ -32,6 +46,14 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   `Dialect::default` and nctab's profiles under the adapter take the same
   tolerance; a dialect file states its own. Files based on the revisions of
   0.6 are refused until they name the new ones.
+- `fanuc-mill` in its revision 5: `G4`, `G10` and `G52` are `no-move`,
+  `G65` is `call` and `G92` is `set-position`, from FANUC's operation and
+  maintenance handbook (B-64607EN/01) and descriptions (B-64602EN/01) for the
+  Series 0i-F; `G4 X2.`, `G10 L2 P1 X100.` and `G65 P9810 X10.` no longer move
+  the axes to their words, and `G92 X0 Y0` makes the current position zero
+  without a move. `haas-mill` in its revision 5 gives the same codes the same
+  effects from Haas's page for each code. The codes without a source fall
+  from 282 to 272.
 - The message of `arc-radius-mismatch` names the tolerance and gives the
   difference with one decimal more than the tolerance has, at least 4:
   `start and end radii differ by 0.0031, more than the tolerance 0.003`; in

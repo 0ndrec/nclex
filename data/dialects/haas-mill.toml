@@ -29,9 +29,9 @@ speed = "S"
 "1" = { effects = ["linear"] }
 "2" = { effects = ["arc-cw"] }
 "3" = { effects = ["arc-ccw"] }
-"4" = {}
+"4" = { effects = ["no-move"], source = "haas-mill-ngc" }
 "9" = {}
-"10" = {}
+"10" = { effects = ["no-move"], source = "haas-mill-ngc" }
 "12" = {}
 "13" = {}
 "17" = { effects = ["plane-xy"] }
@@ -52,7 +52,7 @@ speed = "S"
 "49" = { effects = ["length-comp-off"] }
 "50" = {}
 "51" = {}
-"52" = {}
+"52" = { effects = ["no-move"], source = "haas-mill-ngc" }
 "53" = { effects = ["reference-return"] }
 "54" = {}
 "55" = {}
@@ -62,7 +62,7 @@ speed = "S"
 "59" = {}
 "61" = {}
 "64" = {}
-"65" = {}
+"65" = { effects = ["call"], source = "haas-mill-ngc" }
 "68" = {}
 "69" = {}
 "73" = { effects = ["cycle"] }
@@ -81,7 +81,7 @@ speed = "S"
 "89" = { effects = ["cycle"] }
 "90" = { effects = ["absolute"] }
 "91" = { effects = ["incremental"] }
-"92" = {}
+"92" = { effects = ["set-position"], source = "haas-mill-ngc" }
 "93" = {}
 "94" = { effects = ["feed-per-minute"] }
 "95" = { effects = ["feed-per-revolution"] }

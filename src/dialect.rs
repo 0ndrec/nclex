@@ -25,9 +25,11 @@ mod file;
 #[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
 pub mod nctab;
 
+#[cfg(feature = "sim")]
+pub(crate) use codes::{AXIS_WORDS, group};
 pub use codes::{Code, Effects};
 #[cfg(feature = "lint")]
-pub(crate) use codes::{GROUP_NAMES, GROUPS, group};
+pub(crate) use codes::{GROUP_NAMES, GROUPS};
 
 /// The syntax of one family of NC controls.
 ///
