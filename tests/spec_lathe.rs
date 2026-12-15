@@ -4,11 +4,11 @@
 //! without an address (M-1.2, N-4) and the revision 5 of `fanuc-turn`
 //! (D-5.1).
 
-#![cfg(any(feature = "serde", feature = "sim"))]
+#![cfg(any(feature = "serde", feature = "state"))]
 
 use nclex::dialect::Dialect;
 
-#[cfg(feature = "sim")]
+#[cfg(feature = "state")]
 fn dec(text: &str) -> nclex::number::Decimal {
     text.parse().unwrap()
 }
@@ -29,6 +29,7 @@ fn lathe() -> Dialect {
 mod files {
     use super::lathe;
     use nclex::dialect::Dialect;
+    use nclex::dialect::nctab::Profile;
     use nclex::modal::FeedMode;
 
     fn load(text: &str) -> Result<Dialect, toml::de::Error> {
@@ -159,23 +160,12 @@ M = {{}}
     }
 
     #[test]
-    fn the_files_of_nctab_and_of_0_3_have_neither() {
-        let dialect = load("id = \"old-shop\"\naxes = [\"X\", \"Z\", \"U\", \"W\"]\n").unwrap();
+    fn the_profiles_of_nctab_have_neither() {
+        let text = "id = \"old-shop\"\nlabel = \"\"\naxes = [\"X\", \"Z\", \"U\", \"W\"]\n";
+        let dialect = toml::from_str::<Profile>(text).unwrap().into_dialect();
         assert_eq!(dialect.default_feed_mode(), FeedMode::PerMinute);
         assert_eq!(pairs(&dialect), []);
         assert!(dialect.is_axis('U'));
-        for key in [
-            "default_feed_mode = \"per-revolution\"",
-            "incremental_addresses = { X = \"U\" }",
-        ] {
-            let message = load(&format!("id = \"old-shop\"\n{key}\n"))
-                .unwrap_err()
-                .to_string();
-            assert!(
-                message.contains("is a key of dialect files of format 2"),
-                "{key}: {message}"
-            );
-        }
     }
 
     #[test]
@@ -209,7 +199,7 @@ M = {{}}
 
 // L-6.3, M-2.2, M-2.5 to M-2.7: the state.
 
-#[cfg(feature = "sim")]
+#[cfg(feature = "state")]
 mod state {
     use super::{dec, lathe};
     use nclex::dialect::Dialect;
@@ -389,7 +379,7 @@ mod state {
 
 // M-4: path lengths.
 
-#[cfg(feature = "sim")]
+#[cfg(feature = "state")]
 #[test]
 fn m_4_2_an_incremental_address_moves_its_axis_in_the_path() {
     use nclex::path::{Measure, Reason, segments};

@@ -148,10 +148,9 @@ fn the_key_is_an_integer_from_0_to_255() {
 }
 
 #[test]
-fn the_files_of_nctab_and_of_0_3_give_no_limit() {
+fn the_profiles_of_nctab_give_no_limit() {
     let profile: Profile = toml::from_str("id = \"shop\"\nlabel = \"Shop\"\n").unwrap();
     assert_eq!(profile.into_dialect().max_m_codes(), None);
-    assert_eq!(load("id = \"old-shop\"\n").unwrap().max_m_codes(), None);
 }
 
 // D-3.5: writing.

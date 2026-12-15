@@ -721,7 +721,7 @@ fn a_dialect_built_from_its_parts_equals_the_original() {
 
 // M-1.1 with several effects: every effect of a code applies.
 
-#[cfg(feature = "sim")]
+#[cfg(feature = "state")]
 #[test]
 fn every_effect_of_a_code_applies() {
     use nclex::program::Program;

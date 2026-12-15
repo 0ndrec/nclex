@@ -1,7 +1,7 @@
 //! The state index (state specification, M-3.2, M-3.3, M-3.5 and M-3.6): the
 //! state of any line from the nearest snapshot, snapshots that survive edits,
 //! programs the index notices, and walks that start from a snapshot.
-#![cfg(feature = "sim")]
+#![cfg(feature = "state")]
 
 use std::num::NonZeroUsize;
 

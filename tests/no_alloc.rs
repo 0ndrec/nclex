@@ -107,7 +107,7 @@ fn statistics_allocate_only_their_entries() {
     assert_eq!(stats.lines(), 2 * program.line_count());
     assert_eq!(allocations, 0);
 
-    #[cfg(feature = "sim")]
+    #[cfg(feature = "state")]
     {
         let source = include_str!("../corpus/pocket.nc").repeat(20);
         let program = nclex::program::Program::new(source, Dialect::fanuc_mill()).unwrap();

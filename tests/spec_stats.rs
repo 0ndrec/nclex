@@ -312,7 +312,7 @@ proptest! {
     }
 }
 
-#[cfg(feature = "sim")]
+#[cfg(feature = "state")]
 mod motion {
     use super::*;
     use nclex::modal::{FeedMode, Motion, Units};
