@@ -321,8 +321,8 @@ not a warning. The router above does that for both addresses.
 accepts in one block; lint reports a block with more as the error
 `too-many-m-codes` ([N-7.4](spec/lint.md)). Give it only when you know your
 control's limit. Left out, or 0, there is no limit. `generic-iso`, and so
-`Dialect::new`, allows four, as NIST RS274NGC does; the other built-in
-dialects give none.
+`Dialect::new`, allows four, as NIST RS274NGC does; `haas-mill` allows one,
+as Haas's mill operator's manual does; the other built-in dialects give none.
 
 **Implied point.** On many controls a number without a decimal point is read
 in the least input increment: with an increment of 0.001 mm, `X10` is

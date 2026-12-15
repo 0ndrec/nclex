@@ -102,14 +102,26 @@ fn specified_effects() -> Vec<(char, u16, Effect)> {
 /// compensation only for the codes it knows, and no tool change in
 /// `fanuc-turn`; `generic-iso` follows its sources from its revision 5: no
 /// `G73`, `G74`, `G76`, and `M2`, `M30` also switch the coolant off, `M6`
-/// also stops the spindle.
+/// also stops the spindle. The `M` codes of `haas-mill` follow Haas's manual
+/// from its revision 5: `M2` only ends the program, `M6` and `M16` also stop
+/// the spindle and switch the coolant off, `M30` also switches the coolant
+/// off, `M89` stops the spindle and `M199` ends the program.
 fn built_in_effects(dialect: &Dialect) -> Vec<(char, u16, Effect)> {
     let sourced = dialect.name() == "generic-iso";
+    let haas = dialect.name() == "haas-mill";
     let mut effects = Vec::new();
     for (address, code, effect) in specified_effects() {
         match effect {
             Effect::LengthCompensation(_) if dialect.code(address, n(code)).is_none() => continue,
             Effect::ToolChange if dialect.name() == "fanuc-turn" => continue,
+            Effect::Spindle(Spindle::Stopped) if haas && (address, code) == ('M', 2) => continue,
+            Effect::ProgramEnd if haas && code == 30 => {
+                effects.push((address, code, Effect::Coolant(false)));
+            }
+            Effect::ToolChange if haas => {
+                effects.push((address, code, Effect::Spindle(Spindle::Stopped)));
+                effects.push((address, code, Effect::Coolant(false)));
+            }
             Effect::Motion(Motion::Cycle(73 | 74 | 76)) if sourced => continue,
             Effect::ProgramEnd if sourced => effects.push((address, code, Effect::Coolant(false))),
             Effect::ToolChange if sourced => {
@@ -118,6 +130,17 @@ fn built_in_effects(dialect: &Dialect) -> Vec<(char, u16, Effect)> {
             _ => {}
         }
         effects.push((address, code, effect));
+    }
+    if haas {
+        effects.extend([
+            ('M', 16, Effect::Spindle(Spindle::Stopped)),
+            ('M', 16, Effect::Coolant(false)),
+            ('M', 16, Effect::ToolChange),
+            ('M', 89, Effect::Spindle(Spindle::Stopped)),
+            ('M', 199, Effect::ProgramEnd),
+        ]);
+        // A stable sort: each code keeps its effects in their order.
+        effects.sort_by_key(|&(address, code, _)| (address, code));
     }
     effects
 }

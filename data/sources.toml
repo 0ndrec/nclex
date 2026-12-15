@@ -21,3 +21,8 @@ access = "https://doi.org/10.6028/NIST.IR.6556 (public; a work of the US governm
 title = "GOST 20999-83: numerical control devices for metal-working equipment, coding of control program information (identical to ST SEV 3585-82)"
 edition = "1983, in force from 1 July 1984"
 access = "public: its text, in Russian, is freely published; the repository keeps none of it"
+
+[haas-mill-ngc]
+title = "Haas Automation: Mill Operator's Manual, Next Generation Control, chapter 18 (M-codes), with the page of each code in Haas's G-code, M-code and setting reference"
+edition = "online edition, read 2026-12-15"
+access = "https://www.haascnc.com/service/online-operator-s-manuals/mill-operator-s-manual/mill---m-codes.html (public)"

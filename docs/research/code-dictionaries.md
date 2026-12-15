@@ -1,7 +1,8 @@
 # Code dictionaries of the built-in dialects
 
 Research for milestone M4 ([roadmap](../roadmap.md)), started 2026-12-07.
-Status: **in progress** (`generic-iso` sourced in its revision 5, 2026-12-11). It
+Status: **in progress** (`generic-iso` sourced in its revision 5, 2026-12-11;
+the `M` codes of `haas-mill` in its revision 5, 2026-12-15). It
 answers one question per built-in dialect: which G and M
 codes the control knows and what each does, with a document behind every
 answer ([dialect specification](../spec/dialect.md), D-5.2).
@@ -26,7 +27,8 @@ correct programs.
 | `gost-20999-83` | GOST 20999-83, numerical control devices for metal-working equipment: coding of control program information; decree of Gosstandart of 28 March 1983, no. 1434; in force from 1 July 1984, replacing GOST 20999-78; identical to ST SEV 3585-82 | the second source of `generic-iso`: confirms NIST's codes and adds codes NIST lacks | public text (Russian); listed as in force (catalogue of 2023) |
 | — | ISO 6983-1:1982, first edition (withdrawn), the free preview of 9 of its 14 pages in the iTeh standards store | read for comparison; no code rests on it, as the preview is partial and the edition withdrawn | preview public |
 | — | ISO 6983-1:2009, second edition (confirmed 2025); its normative Annex E gives the G and M codes | not used | paid; its free previews hold only the front matter |
-| manufacturers' manuals | Haas mill operator's manual; Siemens SINUMERIK ISO dialects programming manual; Fanuc operator's manuals for milling and turning | the vendor dialects, each named down to the control and edition | Haas and Siemens public; Fanuc not public |
+| `haas-mill-ngc` | Haas Automation, Mill Operator's Manual for the Next Generation Control, chapter 18 (M-codes), and the page of each code in Haas's G-code, M-code and setting reference; online edition, read 2026-12-15 | the `M` codes of `haas-mill` (revision 5), and its `M` codes per block | public, [haascnc.com](https://www.haascnc.com/service/online-operator-s-manuals/mill-operator-s-manual/mill---m-codes.html) |
+| manufacturers' manuals | Siemens SINUMERIK ISO dialects programming manual; Fanuc operator's manuals for milling and turning | the vendor dialects, each named down to the control and edition | Siemens public; Fanuc not public |
 
 Rules for using them:
 
@@ -51,7 +53,8 @@ Rules for using them:
   (HTTP 403) and the pages showed no content in a browser. No Haas lathe fact
   is recorded here; `haas-turn` waits for a copy of the manual.
 - **Codes with several effects.** `M30` stops the spindle and, on many
-  controls, the coolant; revision 1 keeps 0.3's single effect.
+  controls, the coolant; revision 1 keeps 0.3's single effect, which
+  `generic-iso` and `haas-mill` leave in their revisions 5.
 - **Siemens in ISO mode.** Which ISO codes the ISO dialect mode accepts, and
   how its own cycles appear in it.
 
@@ -179,3 +182,80 @@ a control's addresses for an implied point, so `generic-iso` names none.
   one block or several to the control.
 - `G70`, `G71`: only the withdrawn edition of ISO 6983 names them, and on Fanuc
   lathes the same numbers are cycles.
+
+### `haas-mill`
+
+Read on 2026-12-15 on haascnc.com, in a browser: chapter 18 (M-codes) of the
+Mill Operator's Manual for the Next Generation Control, whose section 18.1
+lists the `M` codes and says that a block has one `M` code at most, and the
+page of each code in Haas's G-code, M-code and setting reference, for what
+the codes do to the spindle and the coolant (`M2`, `M6`, `M8`/`M9`, `M16`,
+`M19`, `M30`, `M88`/`M89`, `M199`). The `G` codes were not read again: they
+stay those of revision 4, from nctab's profile, without a source.
+
+**How revision 5 is made.** As for `generic-iso`: a code is in the table when
+the manual defines it and either nclex can express what it does to the state,
+or it changes nothing the state holds. Every `M` code of the manual is in;
+none was left out. Through-spindle coolant (TSC) is a coolant of its own,
+which the state does not hold: its coolant is the one `M7`, `M8` and `M9`
+switch. So `M88` changes no state (the control stops the spindle and starts
+it again), while `M89` stops the spindle, which the control does not start
+again; `M6`, `M16` and `M30` stop all coolant, TSC included, and get
+`coolant-off`.
+
+**The `M` codes of revision 5,** each with the source `haas-mill-ngc`:
+
+| Code | Effects | What the manual says it does |
+|---|---|---|
+| M0, M1 | none | program stop, optional stop |
+| M2 | program-end | ends the program; nothing is said of the spindle |
+| M3, M4, M5 | spindle-cw, spindle-ccw, spindle-stop | spindle forward, reverse, stop |
+| M6 | tool-change, spindle-stop, coolant-off | tool change; stops the spindle and all coolant |
+| M7, M8 | coolant-on | shower coolant, coolant on |
+| M9 | coolant-off | coolant off |
+| M10, M11 | none | engage, release the fourth axis brake |
+| M12, M13 | none | engage, release the fifth axis brake |
+| M16 | tool-change, spindle-stop, coolant-off | the same as `M6` |
+| M19 | spindle-stop | orients the spindle to an angle |
+| M21 to M25 | none | optional user functions, waiting for M-fin |
+| M29, M59, M69 | none | set an output relay (with M-fin), set, clear one |
+| M30 | spindle-stop, coolant-off, program-end | end and reset: spindle and all coolant stop |
+| M31, M33 | none | chip conveyor forward, stop |
+| M34, M35 | none | coolant spigot one step on, back |
+| M36, M48, M50 | none | pallet part ready, pallet check, pallet change |
+| M39 | none | rotate the tool turret |
+| M41, M42 | none | low, high gear override |
+| M46, M96 | none | jump to a line, on a condition, as the calls below |
+| M51 to M55, M61 to M65 | none | set, clear optional user `M` codes |
+| M70, M71 | none | workholding clamp, unclamp |
+| M73, M74 | none | tool air blast on, off |
+| M75 | none | sets the reference point of `G35` or `G136` |
+| M78, M79 | none | alarm if the skip signal is, is not found |
+| M80, M81 | none | automatic door open, close |
+| M82, M86 | none | tool unclamp, clamp |
+| M83, M84 | none | automatic air gun on, off |
+| M88 | none | through-spindle coolant on |
+| M89 | spindle-stop | through-spindle coolant off; the spindle stays stopped |
+| M90, M91 | none | fixture clamp input on, off |
+| M95 | none | sleep mode |
+| M97, M98, M99 | none | local subprogram call, subprogram call, return or loop |
+| M104, M105 | none | probe arm extend, retract |
+| M109 | none | interactive user input |
+| M116, M117 | none | vise air chip blast on, off |
+| M130, M131 | none | display media, cancel it |
+| M138, M139 | none | spindle speed variation on, off |
+| M158, M159 | none | mist condenser on, off |
+| M160 to M163 | none | PulseJet: cancel, continuous, single, modal |
+| M180, M181 | none | automatic window open, close |
+| M199 | program-end | pallet or part load, or the end of the program |
+| M300 | none | a custom sequence for an automatic loader or robot |
+
+That is 87 `M` codes, each with a source. The jumps, calls and returns are
+known without effect, as in revision 4: the walk follows the lines in their
+order (M-3.1) and leaves control flow to the caller.
+
+**M codes per block** (D-1.5): one, from section 18.1 of the manual.
+
+**What nctab's profile had wrong.** It named `M11` the tool unclamp and `M12`
+the tool clamp, did not know `M10` and `M13`, and gave `M30` only its
+spindle stop and `M6` only its tool change.

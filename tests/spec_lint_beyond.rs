@@ -510,7 +510,7 @@ fn n7_4_the_count_is_exact_on_a_long_line() {
 #[test]
 fn n7_4_no_limit_judges_no_line() {
     let source = "M3 M8 M7 M9 M5 M1 M0\n";
-    for name in ["fanuc-mill", "fanuc-turn", "haas-mill", "siemens-iso"] {
+    for name in ["fanuc-mill", "fanuc-turn", "siemens-iso"] {
         let dialect = Dialect::built_in(name).unwrap();
         assert_eq!(too_many_in(dialect, source), Found::new(), "{name}");
     }

@@ -19,7 +19,7 @@ use serde::Deserialize;
 
 /// The codes without a source (D-5.2), from nctab's profiles: a debt that only
 /// goes down. Lower it when research gives a code its source; never raise it.
-const UNSOURCED: usize = 311;
+const UNSOURCED: usize = 282;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -414,71 +414,169 @@ fn assert_tolerances_and_default_modes(name: &str, file: &DataFile) {
     assert_eq!(file.default_plane, plane, "{name}");
 }
 
+/// The codes of revision 4 of `name`, with their effects in order: the
+/// dictionary of nctab's profile of the same name, the codes of M-1.1 with
+/// their effects, and the effects of revision 2 (D-5.1).
+fn nctab_dictionary(name: &str) -> BTreeMap<(char, Decimal), Vec<String>> {
+    let path = root()
+        .join("tests/data/nctab-profiles")
+        .join(format!("{name}.toml"));
+    let profile: toml::Table = toml::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let mut expected: BTreeMap<(char, Decimal), Vec<String>> = BTreeMap::new();
+    for (table, address) in [("gcodes", 'G'), ("mcodes", 'M')] {
+        for key in profile[table].as_table().unwrap().keys() {
+            let code = key.strip_prefix(address).unwrap().parse().unwrap();
+            expected.insert((address, code), Vec::new());
+        }
+    }
+    for (address, code, effect) in m_1_1() {
+        let code = Decimal::new(i64::from(code), 0).unwrap();
+        expected.insert((address, code), vec![effect.to_owned()]);
+    }
+    let code = |address: char, value: i64| (address, Decimal::new(value, 0).unwrap());
+    for value in [2, 30] {
+        expected
+            .get_mut(&code('M', value))
+            .unwrap()
+            .push("program-end".to_owned());
+    }
+    if name != "fanuc-turn" {
+        expected.insert(code('M', 6), vec!["tool-change".to_owned()]);
+    }
+    for (value, effect) in [
+        (43, "length-comp-positive"),
+        (44, "length-comp-negative"),
+        (49, "length-comp-off"),
+    ] {
+        if let Some(effects) = expected.get_mut(&code('G', value)) {
+            effects.push(effect.to_owned());
+        }
+    }
+    expected
+}
+
+/// The codes of a data file, with their effects in order and their sources.
+fn codes_of(file: &DataFile) -> BTreeMap<(char, Decimal), (Vec<String>, Option<String>)> {
+    [('G', &file.codes.g), ('M', &file.codes.m)]
+        .into_iter()
+        .flat_map(|(address, table)| {
+            table.iter().map(move |(key, entry)| {
+                (
+                    (address, key.parse().unwrap()),
+                    (entry.effects.clone(), entry.source.clone()),
+                )
+            })
+        })
+        .collect()
+}
+
 /// Revision 1 keeps the behaviour of 0.3 and adds the dictionary of nctab's
 /// profile of the same name: its codes and those of M-1.1, the effects of
 /// M-1.1, both tables complete, no source throughout. Revision 2 gives
 /// effects to the codes 0.3 read by number: `program-end` to `M2` and `M30`,
 /// `tool-change` to `M6` but in `fanuc-turn`, and length compensation to
 /// `G43`, `G44` and `G49` where the dialect knows them (D-5.1). `generic-iso`
-/// follows its sources from revision 5 instead (the next test).
+/// and the `M` codes of `haas-mill` follow their sources from revision 5
+/// instead (the next tests).
 #[test]
 fn revision_4_is_the_nctab_dictionary_with_the_effects_of_m_1_1_default_modes_and_tolerances() {
     for name in Dialect::BUILT_IN
         .into_iter()
-        .filter(|&name| name != "generic-iso")
+        .filter(|&name| name != "generic-iso" && name != "haas-mill")
     {
         let file = data_file(name);
         assert_eq!(file.revision, 4, "{name}");
         assert_tolerances_and_default_modes(name, &file);
-        let path = root()
-            .join("tests/data/nctab-profiles")
-            .join(format!("{name}.toml"));
-        let profile: toml::Table = toml::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-        let mut expected: BTreeMap<(char, Decimal), Vec<String>> = BTreeMap::new();
-        for (table, address) in [("gcodes", 'G'), ("mcodes", 'M')] {
-            for key in profile[table].as_table().unwrap().keys() {
-                let code = key.strip_prefix(address).unwrap().parse().unwrap();
-                expected.insert((address, code), Vec::new());
-            }
-        }
-        for (address, code, effect) in m_1_1() {
-            let code = Decimal::new(i64::from(code), 0).unwrap();
-            expected.insert((address, code), vec![effect.to_owned()]);
-        }
-        let code = |address: char, value: i64| (address, Decimal::new(value, 0).unwrap());
-        for value in [2, 30] {
-            expected
-                .get_mut(&code('M', value))
-                .unwrap()
-                .push("program-end".to_owned());
-        }
-        if name != "fanuc-turn" {
-            expected.insert(code('M', 6), vec!["tool-change".to_owned()]);
-        }
-        for (value, effect) in [
-            (43, "length-comp-positive"),
-            (44, "length-comp-negative"),
-            (49, "length-comp-off"),
-        ] {
-            if let Some(effects) = expected.get_mut(&code('G', value)) {
-                effects.push(effect.to_owned());
-            }
-        }
-        let actual: BTreeMap<(char, Decimal), Vec<String>> =
-            [('G', &file.codes.g), ('M', &file.codes.m)]
-                .into_iter()
-                .flat_map(|(address, table)| {
-                    table.iter().map(move |(key, entry)| {
-                        ((address, key.parse().unwrap()), entry.effects.clone())
-                    })
-                })
-                .collect();
-        assert_eq!(actual, expected, "{name}");
+        let actual: BTreeMap<(char, Decimal), Vec<String>> = codes_of(&file)
+            .into_iter()
+            .map(|(code, (effects, _))| (code, effects))
+            .collect();
+        assert_eq!(actual, nctab_dictionary(name), "{name}");
         assert_eq!(file.complete_codes, ["G", "M"], "{name}");
         for (key, entry) in file.codes.g.iter().chain(&file.codes.m) {
             assert_eq!(entry.source, None, "{name}: {key}");
             assert_eq!(entry.description, None, "{name}: {key}");
         }
+    }
+}
+
+const HAAS: &str = "haas-mill-ngc";
+
+/// The `M` codes of revision 5 of `haas-mill` (D-5.1), all from Haas's mill
+/// operator's manual; `docs/research/code-dictionaries.md` gives what each
+/// does.
+fn haas_mill_revision_5_m_codes() -> BTreeMap<(char, Decimal), Sourced> {
+    let none: &[&str] = &[];
+    let stop_all: &[&str] = &["tool-change", "spindle-stop", "coolant-off"];
+    let mut codes: Vec<(u16, &[&str])> = vec![
+        (2, &["program-end"]),
+        (3, &["spindle-cw"]),
+        (4, &["spindle-ccw"]),
+        (5, &["spindle-stop"]),
+        (6, stop_all),
+        (7, &["coolant-on"]),
+        (8, &["coolant-on"]),
+        (9, &["coolant-off"]),
+        (16, stop_all),
+        (19, &["spindle-stop"]),
+        (30, &["spindle-stop", "coolant-off", "program-end"]),
+        (89, &["spindle-stop"]),
+        (199, &["program-end"]),
+    ];
+    let without_effect = [
+        0, 1, 10, 11, 12, 13, 21, 22, 23, 24, 25, 29, 31, 33, 34, 35, 36, 39, 41, 42, 46, 48, 50,
+        51, 52, 53, 54, 55, 59, 61, 62, 63, 64, 65, 69, 70, 71, 73, 74, 75, 78, 79, 80, 81, 82, 83,
+        84, 86, 88, 90, 91, 95, 96, 97, 98, 99, 104, 105, 109, 116, 117, 130, 131, 138, 139, 158,
+        159, 160, 161, 162, 163, 180, 181, 300,
+    ];
+    codes.extend(without_effect.map(|code| (code, none)));
+    codes
+        .into_iter()
+        .map(|(code, effects)| {
+            let effects = effects.iter().map(|&effect| effect.to_owned()).collect();
+            (
+                ('M', Decimal::new(i64::from(code), 0).unwrap()),
+                (effects, Some(HAAS.to_owned())),
+            )
+        })
+        .collect()
+}
+
+/// Revision 5 of `haas-mill` takes its `M` codes and its limit of one `M`
+/// code per block from Haas's mill operator's manual, and keeps the `G` codes
+/// of revision 4 (D-5.1).
+#[test]
+fn haas_mill_revision_5_takes_its_m_codes_from_the_manual() {
+    let file = data_file("haas-mill");
+    assert_eq!(file.revision, 5);
+    assert_tolerances_and_default_modes("haas-mill", &file);
+    assert_eq!(file.complete_codes, ["G", "M"]);
+    assert_eq!(
+        (file.max_m_codes, file.max_m_codes_source.as_deref()),
+        (1, Some(HAAS))
+    );
+    let actual = codes_of(&file);
+    let g: BTreeMap<(char, Decimal), Vec<String>> = actual
+        .iter()
+        .filter(|((address, _), _)| *address == 'G')
+        .map(|(code, (effects, source))| {
+            assert_eq!(*source, None, "{code:?}");
+            (*code, effects.clone())
+        })
+        .collect();
+    let mut nctab = nctab_dictionary("haas-mill");
+    nctab.retain(|(address, _), _| *address == 'G');
+    assert_eq!(g, nctab);
+    let m: BTreeMap<(char, Decimal), Sourced> = actual
+        .into_iter()
+        .filter(|((address, _), _)| *address == 'M')
+        .map(|(code, (effects, source))| (code, (effects.into_iter().collect(), source)))
+        .collect();
+    let expected = haas_mill_revision_5_m_codes();
+    assert_eq!(expected.len(), 87);
+    assert_eq!(m, expected);
+    for (key, entry) in file.codes.g.iter().chain(&file.codes.m) {
+        assert_eq!(entry.description, None, "{key}");
     }
 }
 

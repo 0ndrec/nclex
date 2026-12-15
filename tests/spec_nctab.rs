@@ -190,10 +190,11 @@ fn nctab_profiles_read_as_specified() {
         // codes those of the built-in dialect, with nctab's descriptions; but
         // the adapter makes the length compensation codes known in every
         // profile, as nctab reads them by number, where the built-in dialect
-        // gives them effects only if its data knows them. `generic-iso`
-        // follows its sources from its revision 5 (D-5.1), and its profile
-        // keeps the effects of M-1.1, those of `fanuc-mill`'s profile.
-        if name == "generic-iso" {
+        // gives them effects only if its data knows them. `generic-iso`, and
+        // the `M` codes of `haas-mill`, follow their sources from their
+        // revisions 5 (D-5.1), and their profiles keep the effects of M-1.1,
+        // those of `fanuc-mill`'s profile.
+        if name == "generic-iso" || name == "haas-mill" {
             let fanuc = read(&profile_text("fanuc-mill")).unwrap().into_dialect();
             assert_eq!(effects(dialect), effects(&fanuc), "{name}: effects");
         } else {
