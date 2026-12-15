@@ -45,7 +45,7 @@ for name in Dialect::BUILT_IN {
     assert_eq!(dialect.default_units(), Units::Millimetre);
 }
 assert_eq!(Dialect::fanuc_turn().default_plane(), Plane::ZX);
-assert_eq!(Dialect::built_in_revision("fanuc-mill"), Some(4));
+assert_eq!(Dialect::built_in_revision("fanuc-mill"), Some(5));
 ```
 
 ## 2. A file based on a built-in dialect
@@ -58,7 +58,7 @@ control, a fourth axis, through-spindle coolant and no polar coordinates:
 format = 2
 name = "shop-vmc"
 base = "fanuc-mill"
-base_revision = 4
+base_revision = 5
 axes = ["X", "Y", "Z", "A"]   # the whole list: no B or C on this machine
 default_units = "inch"
 
@@ -88,7 +88,7 @@ let text = r#"
 format = 2
 name = "shop-vmc"
 base = "fanuc-mill"
-base_revision = 4
+base_revision = 5
 axes = ["X", "Y", "Z", "A"]
 default_units = "inch"
 
@@ -189,7 +189,7 @@ frozen against changes to its base:
 # #[cfg(feature = "serde")] {
 use nclex::dialect::Dialect;
 
-let based = "format = 2\nname = \"shop-vmc\"\nbase = \"fanuc-mill\"\nbase_revision = 4\n";
+let based = "format = 2\nname = \"shop-vmc\"\nbase = \"fanuc-mill\"\nbase_revision = 5\n";
 let vmc: Dialect = toml::from_str(based)?;
 let complete = toml::to_string(&vmc)?;
 assert!(complete.starts_with("format = 2\nname = \"shop-vmc\"\n"));
@@ -378,7 +378,7 @@ effects of one group, a letter with two roles, a tolerance written as a number.
 format = 2
 name = "shop-vmc"
 base = "fanuc-mill"
-base_revision = 4
+base_revision = 5
 arc_tolerance_mm = 0.002   # a number, not a string
 ```
 

@@ -51,11 +51,16 @@ fn one(line: usize, code: &str, message: &str) -> Found {
     vec![(Some(line), code.to_owned(), message.to_owned())]
 }
 
+/// `arc-radius-mismatch` with the built-in tolerance in millimetres.
 fn mismatch(line: usize, difference: &str) -> Found {
+    mismatch_beyond(line, difference, "0.003")
+}
+
+fn mismatch_beyond(line: usize, difference: &str, tolerance: &str) -> Found {
     one(
         line,
         "arc-radius-mismatch",
-        &format!("start and end radii differ by {difference}"),
+        &format!("start and end radii differ by {difference}, more than the tolerance {tolerance}"),
     )
 }
 
@@ -235,30 +240,30 @@ fn n5_1_step_8_radius_mismatch() {
 
 #[test]
 fn n5_1_step_8_compared_exactly() {
-    // 5.0005 − 4.9995 is the tolerance itself.
-    assert_eq!(run("G0 X0 Y0\nG2 X10 Y0 I5.0005\n"), NONE);
-    assert_eq!(run("G0 X0 Y0\nG2 X10 Y0 I5.00051\n"), mismatch(1, "0.0010"));
+    // 5.0015 − 4.9985 is the tolerance itself.
+    assert_eq!(run("G0 X0 Y0\nG2 X10 Y0 I5.0015\n"), NONE);
+    assert_eq!(run("G0 X0 Y0\nG2 X10 Y0 I5.00151\n"), mismatch(1, "0.0030"));
     // Radii of 10^12, beyond the precision of an f64 in their difference.
     assert_eq!(
-        run("G0 X0 Y0\nG2 X2000000000000 Y0 I1000000000000.0005\n"),
+        run("G0 X0 Y0\nG2 X2000000000000 Y0 I1000000000000.0015\n"),
         NONE
     );
     assert_eq!(
-        run("G0 X0 Y0\nG2 X2000000000000 Y0 I1000000000000.00051\n"),
-        mismatch(1, "0.0010")
+        run("G0 X0 Y0\nG2 X2000000000000 Y0 I1000000000000.00151\n"),
+        mismatch(1, "0.0030")
     );
 }
 
 #[test]
 fn n5_1_step_8_ties_to_even() {
-    // Differences of exactly 0.00125 and 0.00135.
+    // Differences of exactly 0.00325 and 0.00335.
     assert_eq!(
-        run("G0 X0 Y0\nG2 X10 Y0 I5.000625\n"),
-        mismatch(1, "0.0012")
+        run("G0 X0 Y0\nG2 X10 Y0 I5.001625\n"),
+        mismatch(1, "0.0032")
     );
     assert_eq!(
-        run("G0 X0 Y0\nG2 X10 Y0 I5.000675\n"),
-        mismatch(1, "0.0014")
+        run("G0 X0 Y0\nG2 X10 Y0 I5.001675\n"),
+        mismatch(1, "0.0034")
     );
 }
 
@@ -279,7 +284,7 @@ fn n5_1_the_radius_tolerance() {
     assert_eq!(run_in(loose.clone(), "G0 X0 Y0\nG2 X10 Y0 I5.1\n"), NONE);
     assert_eq!(
         run_in(loose, "G0 X0 Y0\nG2 X10 Y0 I5.1001\n"),
-        mismatch(1, "0.2002")
+        mismatch_beyond(1, "0.2002", "0.2")
     );
     let exact = Dialect::fanuc_mill()
         .with_radius_tolerance(Units::Millimetre, decimal("0"))
@@ -287,24 +292,45 @@ fn n5_1_the_radius_tolerance() {
     assert_eq!(run_in(exact.clone(), "G0 X0 Y0\nG2 X10 Y0 I5\n"), NONE);
     assert_eq!(
         run_in(exact, "G0 X0 Y0\nG2 X10 Y0 I5.00001\n"),
-        mismatch(1, "0.0000")
+        mismatch_beyond(1, "0.0000", "0")
+    );
+}
+
+#[test]
+fn n5_1_step_8_one_decimal_more_than_the_tolerance() {
+    // 5 decimals for a tolerance of 4, as written: 0.0030 is not 0.003.
+    let fine = Dialect::fanuc_mill()
+        .with_radius_tolerance(Units::Millimetre, decimal("0.0030"))
+        .unwrap();
+    assert_eq!(
+        run_in(fine, "G0 X0 Y0\nG2 X10 Y0 I5.001503\n"),
+        mismatch_beyond(1, "0.00301", "0.0030")
+    );
+    // At most 12 decimals.
+    let finest = Dialect::fanuc_mill()
+        .with_radius_tolerance(Units::Millimetre, decimal("0.00000000000001"))
+        .unwrap();
+    assert_eq!(
+        run_in(finest, "G0 X0 Y0\nG2 X10 Y0 I5.0000000000001\n"),
+        mismatch_beyond(1, "0.000000000000", "0.00000000000001")
     );
 }
 
 #[test]
 fn n5_1_step_8_the_radius_tolerance_of_the_lines_units() {
-    // 0.0001 in inches: radii of 5.00005 and 4.99995 are within it.
-    assert_eq!(run("G20\nG0 X0 Y0\nG2 X10 Y0 I5.00005\n"), NONE);
+    // 0.0003 in inches: radii of 5.00015 and 4.99985 are within it; the
+    // difference has 5 decimals.
+    assert_eq!(run("G20\nG0 X0 Y0\nG2 X10 Y0 I5.00015\n"), NONE);
     assert_eq!(
-        run("G20\nG0 X0 Y0\nG2 X10 Y0 I5.0001\n"),
-        mismatch(2, "0.0002")
+        run("G20\nG0 X0 Y0\nG2 X10 Y0 I5.0002\n"),
+        mismatch_beyond(2, "0.00040", "0.0003")
     );
-    // The same line in millimetres is within 0.001.
-    assert_eq!(run("G21\nG0 X0 Y0\nG2 X10 Y0 I5.0001\n"), NONE);
+    // The same line in millimetres is within 0.003.
+    assert_eq!(run("G21\nG0 X0 Y0\nG2 X10 Y0 I5.0002\n"), NONE);
     // In the units a code sets on the line itself.
     assert_eq!(
-        run("G0 X0 Y0\nG20 G2 X10 Y0 I5.0001\n"),
-        mismatch(1, "0.0002")
+        run("G0 X0 Y0\nG20 G2 X10 Y0 I5.0002\n"),
+        mismatch_beyond(1, "0.00040", "0.0003")
     );
 }
 

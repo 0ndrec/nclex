@@ -415,14 +415,14 @@ fn the_new_effects_have_their_own_groups() {
 #[test]
 fn radius_tolerance_is_a_decimal_of_at_least_0_for_each_unit_system() {
     for dialect in built_in().chain([shop()]) {
-        assert_eq!(dialect.radius_tolerance(Units::Millimetre), dec("0.001"));
-        assert_eq!(dialect.radius_tolerance(Units::Inch), dec("0.0001"));
+        assert_eq!(dialect.radius_tolerance(Units::Millimetre), dec("0.003"));
+        assert_eq!(dialect.radius_tolerance(Units::Inch), dec("0.0003"));
     }
     let shop = shop()
         .with_radius_tolerance(Units::Millimetre, dec("0"))
         .unwrap();
     assert_eq!(shop.radius_tolerance(Units::Millimetre), dec("0"));
-    assert_eq!(shop.radius_tolerance(Units::Inch), dec("0.0001"));
+    assert_eq!(shop.radius_tolerance(Units::Inch), dec("0.0003"));
     assert_eq!(
         kind(shop.with_radius_tolerance(Units::Inch, dec("-0.001"))),
         DialectErrorKind::InvalidRadiusTolerance(dec("-0.001"))

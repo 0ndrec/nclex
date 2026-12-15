@@ -56,7 +56,7 @@ pub(crate) use codes::{GROUP_NAMES, GROUPS, group};
 /// format = 2
 /// name = "shop-vmc"
 /// base = "fanuc-mill"
-/// base_revision = 2
+/// base_revision = 5
 /// axes = ["X", "Y", "Z", "A"]      # replaces the base's list whole
 ///
 /// [add.G]
@@ -198,7 +198,7 @@ impl Dialect {
     /// ```
     /// use nclex::dialect::Dialect;
     ///
-    /// assert_eq!(Dialect::built_in_revision("fanuc-mill"), Some(4));
+    /// assert_eq!(Dialect::built_in_revision("fanuc-mill"), Some(5));
     /// assert_eq!(Dialect::built_in_revision("shop"), None);
     /// ```
     #[must_use]
@@ -1128,8 +1128,8 @@ impl Dialect {
     /// use nclex::modal::Units;
     ///
     /// let mill = Dialect::fanuc_mill();
-    /// assert_eq!(mill.radius_tolerance(Units::Millimetre).to_string(), "0.001");
-    /// assert_eq!(mill.radius_tolerance(Units::Inch).to_string(), "0.0001");
+    /// assert_eq!(mill.radius_tolerance(Units::Millimetre).to_string(), "0.003");
+    /// assert_eq!(mill.radius_tolerance(Units::Inch).to_string(), "0.0003");
     /// ```
     #[must_use]
     pub const fn radius_tolerance(&self, units: Units) -> Decimal {
@@ -1145,7 +1145,7 @@ impl Dialect {
     ///
     /// let loose = Dialect::new("shop")?.with_radius_tolerance(Units::Millimetre, "0.01".parse()?)?;
     /// assert_eq!(loose.radius_tolerance(Units::Millimetre).to_string(), "0.01");
-    /// assert_eq!(loose.radius_tolerance(Units::Inch).to_string(), "0.0001");
+    /// assert_eq!(loose.radius_tolerance(Units::Inch).to_string(), "0.0003");
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
