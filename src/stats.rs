@@ -1,6 +1,6 @@
 //! Statistics of a program in one pass, as plain values: lines by kind and by
 //! terminator, the codes used, the tools, the range of feeds and speeds, and
-//! the words these leave out; with the modal state (feature `sim`), the extent
+//! the words these leave out; with the modal state (feature `state`), the extent
 //! of each axis, the path lengths, and the motion lines in each of the units
 //! and feed modes.
 //!
@@ -422,10 +422,10 @@ fn widen(range: &mut Option<(Decimal, Decimal)>, value: Decimal) {
     });
 }
 
-#[cfg(feature = "sim")]
+#[cfg(feature = "state")]
 pub use motion::{MotionStatistics, motion_statistics};
 
-#[cfg(feature = "sim")]
+#[cfg(feature = "state")]
 mod motion {
     use core::fmt;
     use core::ops::RangeInclusive;
@@ -439,7 +439,7 @@ mod motion {
 
     /// Statistics that need the modal state: the extent of each axis, the
     /// path lengths, and the motion lines in each of the units and feed modes
-    /// (T-3; feature `sim`).
+    /// (T-3; feature `state`).
     ///
     /// Created by [`motion_statistics`], or by [`new`](Self::new) and
     /// [`add`](Self::add).
@@ -455,7 +455,7 @@ mod motion {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Copy, PartialEq, Eq)]
-    #[cfg_attr(docsrs, doc(cfg(feature = "sim")))]
+    #[cfg_attr(docsrs, doc(cfg(feature = "state")))]
     pub struct MotionStatistics {
         /// The extent of each letter, `A` to `Z`.
         extents: [Option<(Decimal, Decimal)>; 26],
@@ -672,7 +672,7 @@ mod motion {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[must_use]
-    #[cfg_attr(docsrs, doc(cfg(feature = "sim")))]
+    #[cfg_attr(docsrs, doc(cfg(feature = "state")))]
     pub fn motion_statistics(program: &Program, digits: u8) -> MotionStatistics {
         let mut stats = MotionStatistics::new(digits);
         let mut walk = states(program);

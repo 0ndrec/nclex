@@ -1,6 +1,6 @@
 //! The state of a line and walking a program (state specification, sections 2
 //! and 3).
-#![cfg(feature = "sim")]
+#![cfg(feature = "state")]
 
 use nclex::dialect::{Code, Dialect};
 use nclex::modal::{

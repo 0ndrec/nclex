@@ -1,5 +1,5 @@
 //! The state walk and the path geometry never panic, whatever the text
-//! (feature `sim`). Every way to reach a line's state gives the same state
+//! (feature `state`). Every way to reach a line's state gives the same state
 //! (M-3.1–M-3.2); every motion line is measured once, to the asked number of
 //! decimals, and the sums agree with the measures (M-4.1, M-4.9). Statistics
 //! count every line once, and every G and M word once, used or left out;

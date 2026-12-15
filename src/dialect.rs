@@ -25,7 +25,7 @@ mod file;
 #[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
 pub mod nctab;
 
-#[cfg(feature = "sim")]
+#[cfg(feature = "state")]
 pub(crate) use codes::{AXIS_WORDS, group};
 pub use codes::{Code, Effects};
 #[cfg(feature = "lint")]
@@ -76,11 +76,9 @@ pub(crate) use codes::{GROUP_NAMES, GROUPS};
 /// is always written in the complete form, every field and every code, so
 /// that writing a dialect based on a built-in one freezes it.
 ///
-/// A file without `format` is a file of nclex 0.3, nctab's machine profile
-/// keys plus `arc_tolerance`; it is read with the nctab adapter
-/// (`dialect::nctab`) as 0.3 read it, and a key nclex does not know is refused. This form is deprecated
-/// and removed in 1.0: reading such a file and writing the dialect converts
-/// it to format 2.
+/// A file without `format` is refused: nctab's machine profiles are read with
+/// `dialect::nctab::Profile`, and a file of nclex 0.3 is converted once with the
+/// example `convert_dialect` of nclex 0.6.
 ///
 /// [dialect specification]: https://github.com/0ndrec/nclex/blob/main/docs/spec/dialect.md
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -823,7 +821,7 @@ impl Dialect {
 
     /// The integer codes below `limit` that have effects, as `(address, code,
     /// row)`, for the index of the state walk.
-    #[cfg(feature = "sim")]
+    #[cfg(feature = "state")]
     pub(crate) fn effect_rows(&self, limit: u16) -> impl Iterator<Item = (u8, u16, usize)> + '_ {
         self.codes.iter().enumerate().filter_map(move |(i, row)| {
             let code = u16::try_from(row.code.to_i64()?).ok()?;
@@ -832,7 +830,7 @@ impl Dialect {
     }
 
     /// The effects of the code in row `row` of the tables.
-    #[cfg(feature = "sim")]
+    #[cfg(feature = "state")]
     pub(crate) fn effects_at(&self, row: usize) -> Effects {
         self.codes
             .get(row)
@@ -1193,10 +1191,10 @@ impl Dialect {
 
     /// Sets whether arc centres `I J K` are absolute coordinates.
     ///
-    /// With the `sim` feature, for path lengths:
+    /// With the `state` feature, for path lengths:
     ///
     /// ```
-    /// # #[cfg(feature = "sim")] {
+    /// # #[cfg(feature = "state")] {
     /// use nclex::dialect::Dialect;
     /// use nclex::path::path_lengths;
     /// use nclex::program::Program;

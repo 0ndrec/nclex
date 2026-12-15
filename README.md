@@ -18,7 +18,7 @@
 
 > **Status: 0.6.** The lexer (milestone 1), the program store with edits,
 > streaming and queries (milestone 2), modal state with path lengths
-> (milestone 3, feature `sim`), lint with dialect files of format 2
+> (milestone 3, feature `state`), lint with dialect files of format 2
 > (milestone 4, features `lint` and `serde`), dialect data from public
 > documents (milestone 5), and positions, an incremental state index, a
 > program index and statistics for tools built on nclex (milestone 6) are
@@ -51,8 +51,8 @@ shared foundation:
 ```bash
 cargo add nclex                    # lexer, program store, streaming, queries
 cargo add nclex --features serde   # also load dialects from TOML or JSON
-cargo add nclex --features sim     # also modal state and path lengths
-cargo add nclex --features lint    # also lint (with sim)
+cargo add nclex --features state   # also modal state and path lengths
+cargo add nclex --features lint    # also lint (with state)
 ```
 
 ## Examples
@@ -265,13 +265,13 @@ assert!(whole.text().contains("ЧЕРНОВАЯ"));
 
 ### Modal state and path lengths
 
-With the `sim` feature, nclex walks a program the way the control reads it:
+With the `state` feature, nclex walks a program the way the control reads it:
 the modes and the position of every axis after each line, then the length of
 every move. Lengths are exact decimals rounded half away from zero, the same on
 every platform; a move nclex cannot measure says why instead of guessing.
 
 ```rust
-# #[cfg(feature = "sim")] {
+# #[cfg(feature = "state")] {
 use nclex::dialect::Dialect;
 use nclex::modal::{Distance, Motion};
 use nclex::path::{path_lengths, segments, Measure, Reason};
@@ -365,8 +365,8 @@ follow after 1.0.
 | [Program store specification](docs/spec/program.md) | Whole programs: lines, tokens and memory bounds |
 | [Streaming and decoding specification](docs/spec/stream.md) | Reading programs line by line from any `BufRead`; decoding files as the reference does |
 | [Query specification](docs/spec/query.md) | Search for text, words and codes; tool changes, motion modes, blocks, the starts of programs |
-| [Statistics specification](docs/spec/stats.md) | Lines by kind and terminator, codes, tools, feeds and speeds, words left out; axis extents, path lengths, units and feed modes (`sim`) |
-| [Modal state specification](docs/spec/state.md) | Code effects in dialects, the state of every line (`sim`), geometry |
+| [Statistics specification](docs/spec/stats.md) | Lines by kind and terminator, codes, tools, feeds and speeds, words left out; axis extents, path lengths, units and feed modes (`state`) |
+| [Modal state specification](docs/spec/state.md) | Code effects in dialects, the state of every line (`state`), geometry |
 | [Lint specification](docs/spec/lint.md) | The rules of `lint` (`lint`), their codes, categories and messages |
 | [Dialect specification](docs/spec/dialect.md) | Dialect fields, codes and effects, files of format 2, built-in dialects and their revisions, nctab's profiles |
 | [Dialects: a guide](docs/dialects.md) | Making a dialect from a file or in code, every key and effect, checking it on a program |

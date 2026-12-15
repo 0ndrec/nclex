@@ -21,8 +21,8 @@ is never silent: it is either listed here or a bug.
 | Lines, tokens, diagnostics, line facts | `text`, `lex` | `core.parse` | `reference.jsonl` | corpus + 900 generated programs, 3 dialects |
 | Decoding files | `text::decode` | file loader | `decoding.jsonl` | edge cases of every encoding |
 | Search and navigation | `query` | `ops.find`, editor tool, mode and block stops | `queries.jsonl` | corpus + 450 generated programs, 3 dialects |
-| Modal state of every line | `state` (`sim`) | `core.state.iter_states` | `states.jsonl` | corpus + 750 generated programs, 5 dialects |
-| Path length of every motion line, and totals | `path` (`sim`) | `ops.path.PathMeter` | `paths.jsonl` | corpus + 1000 generated programs rich in arcs (`I J K` and `R`, three planes, helical, incremental), 5 dialects, 0–6 decimals |
+| Modal state of every line | `state` (feature `state`) | `core.state.iter_states` | `states.jsonl` | corpus + 750 generated programs, 5 dialects |
+| Path length of every motion line, and totals | `path` (feature `state`) | `ops.path.PathMeter` | `paths.jsonl` | corpus + 1000 generated programs rich in arcs (`I J K` and `R`, three planes, helical, incremental), 5 dialects, 0–6 decimals |
 | Dialects | `Dialect`, TOML files | machine profiles | `tests/data/nctab-profiles/` | the five built-in profiles |
 | Lint diagnostics, with their serialised fields | `lint` | `check.rules.check_program` | `lints.jsonl` | corpus + 600 generated programs, 5 dialects |
 

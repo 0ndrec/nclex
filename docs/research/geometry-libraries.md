@@ -1,7 +1,7 @@
 # Geometry libraries for M3 (modal state)
 
 Survey made for milestone M3 ([roadmap](../roadmap.md)), 2026-12-06. It answers one
-question: which crates the `sim` feature should depend on to compute positions,
+question: which crates the `state` feature (`sim` before 0.7) should depend on to compute positions,
 arc centres, arc lengths and path lengths, given goals G3 (exact numbers),
 G6 (fast), G8 (lean dependencies) and the promise of predictable results.
 
@@ -76,7 +76,7 @@ or viewers rather than libraries for analysis.
    the other side of a rounding boundary. Instead nclex does nctab's float
    operations in nctab's order: each is a basic IEEE 754 operation, so the
    result is the same bit for bit, on every platform. `atan2` comes from
-   `libm`, behind the `sim` feature only, so that the lexer and program store
+   `libm`, behind the `state` feature only, so that the lexer and program store
    stay dependency-free (G8). Rounding from a float goes through its shortest
    decimal form (Rust's `{:e}` and Python's `repr` give the same digits), on the
    stack.

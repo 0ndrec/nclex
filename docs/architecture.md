@@ -35,9 +35,9 @@ nclex
 ├── stream      line-by-line reading from BufRead, decoding           (M2)
 ├── query       search, tool changes, motion modes, blocks            (M2)
 ├── modal       effects of G and M codes                              (M3)
-├── state       modal state of every line, snapshots       sim        (M3)
-├── path        move lengths and path totals               sim        (M3)
-└── lint        Rule trait and rules                       lint, sim  (M4)
+├── state       modal state of every line, snapshots       state      (M3)
+├── path        move lengths and path totals               state      (M3)
+└── lint        Rule trait and rules                       lint, state (M4)
 ```
 
 Lower layers never depend on higher ones. `lex` depends only on `dialect`, `text`

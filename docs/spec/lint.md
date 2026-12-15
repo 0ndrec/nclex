@@ -1,6 +1,6 @@
 # Lint specification
 
-Status: **draft** (feature `lint`, which enables `sim`). The reference is
+Status: **draft** (feature `lint`, which enables `state`). The reference is
 nctab 0.2.1 (`check/rules.py`, `check/model.py`); every difference from it is
 listed in section 6 and, once implemented, in
 [compatibility with nctab](../compatibility.md).

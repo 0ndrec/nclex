@@ -1,6 +1,6 @@
 # Modal state specification
 
-Status: **normative** (feature `sim` for sections 2–4). The reference is nctab 0.2.1
+Status: **normative** (feature `state` for sections 2–4). The reference is nctab 0.2.1
 (`core/state.py`, `geom/arc.py`, `ops/path.py`); every difference from it is
 listed in section 5 and in [compatibility with nctab](../compatibility.md).
 
@@ -61,22 +61,9 @@ number too. A role without an address keeps its value unknown (M-2.5).
 **M-1.3 Arc centres.** A dialect says whether `I J K` are offsets from the arc's
 start point (the built-in default, Fanuc) or absolute coordinates.
 
-**M-1.4 File form.** *Replaced in 0.4 by the [dialect specification](dialect.md)
-(D-3, and D-6 for nctab's profiles); until then:* with the `serde` feature the
-file keys are nctab's:
-`planes` (for example `{ G17 = "XY", G18 = "ZX", G19 = "YZ" }`), `absolute` and
-`incremental` (`"G90"`, `"G91"`), `tool_word`, `radius_comp`, `length_comp`,
-`feed`, `spindle` and `arc_center_absolute`. A plane is one of `XY`, `ZX`, `YZ`.
-Codes the file does not mention keep the built-in effects of M-1.1. The other
-effects of M-1.1 have no file key yet. The arc tolerance (M-1.5) has the key
-`arc_tolerance`, which nctab does not have: a number or a string of a decimal
-(`0.002` or `"0.002"`), at least 0, written back as a string so that it stays
-exact; without the key it is 0.002.
-
-A file with the key `format` is written for a later dialect file form (format
-2, from nclex 0.4) and is refused, whatever else it holds, with a message that
-names the key and the version it needs, rather than read as this form with its
-other keys ignored.
+**M-1.4 File form.** *Removed.* The file form of 0.3, nctab's keys plus
+`arc_tolerance`, was replaced in 0.4 by the [dialect specification](dialect.md)
+(D-3, and D-6 for nctab's profiles) and is refused from 0.7 (D-3.6).
 
 **M-1.5 Arc tolerance.** A dialect has an arc tolerance `t` for each unit
 system, a decimal of at least 0 in those units: how far the half chord of an
@@ -110,6 +97,16 @@ units or the feed mode are in the dialect's.
 (the initial state for line 0) with the words of line `i` applied as follows. The
 state is the one in effect *for* the line: a `G91` in a block makes that block's
 own coordinates incremental (Fanuc semantics).
+
+Lines are taken in the order of the text, each once. nclex does not follow a
+subprogram call (`M98`, `M198`), a return (`M99`), a jump (`GOTO`, `IF`,
+`WHILE`) or a repeat count: a subprogram in the same text is walked where it
+is written, from the state of the line before it, and a program that calls
+it shows its state as if the call were not there. Path lengths (M-4) count
+what is written, once: the passes a multiple repetitive cycle such as
+`G71` makes from its contour are not counted, and its contour blocks are
+walked once, as written. A program whose path matters through calls or
+cycles of that kind gets a lower bound.
 
 **M-2.4 Lines without effect.** Blank, comment and header lines (L-6), and lines
 with no word other than the block number, change nothing except that the start of
@@ -209,7 +206,7 @@ line before the range, rather than from line 0.
 
 ## 4. Geometry
 
-Geometry is in the module `path` (feature `sim`). It measures the length of each
+Geometry is in the module `path` (feature `state`). It measures the length of each
 motion line and sums them; it does not model acceleration or kinematics, so it is
 not a cycle time.
 

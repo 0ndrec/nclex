@@ -147,15 +147,9 @@ fn the_key_is_a_list_of_letters_other_than_g_and_m() {
 }
 
 #[test]
-fn the_files_of_nctab_and_of_0_3_name_none() {
+fn the_profiles_of_nctab_name_none() {
     let profile: Profile = toml::from_str("id = \"shop\"\nlabel = \"Shop\"\n").unwrap();
     assert_eq!(named(&profile.into_dialect()), "");
-    assert_eq!(named(&load("id = \"old-shop\"\n").unwrap()), "");
-    // The key is one of format 2.
-    let message = load("id = \"old-shop\"\nimplied_point = [\"X\"]\n")
-        .unwrap_err()
-        .to_string();
-    assert!(message.contains("`implied_point` is a key of dialect files of format 2"));
 }
 
 // D-3.5: writing.

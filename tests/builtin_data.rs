@@ -216,6 +216,7 @@ fn assert_default_modes_and_incremental_addresses(dialect: &Dialect, file: &Data
     let feed_mode = match dialect.default_feed_mode() {
         FeedMode::PerMinute => None,
         FeedMode::PerRevolution => Some("per-revolution"),
+        other => panic!("{name}: a feed mode the data files do not have: {other:?}"),
     };
     assert_eq!(
         file.default_feed_mode.as_deref(),

@@ -1,4 +1,4 @@
-//! The modal state of a program at every line (feature `sim`).
+//! The modal state of a program at every line (feature `state`).
 //!
 //! The state of a line is what the control is doing there: the motion mode,
 //! plane, distance mode, tool, feed, spindle, coolant, and where each axis is at

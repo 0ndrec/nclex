@@ -1,5 +1,5 @@
-//! The `convert_dialect` example (dialect specification, D-8.1): it converts
-//! one dialect file to format 2, next to the original.
+//! The `convert_dialect` example (dialect specification, D-8.1): it writes
+//! one dialect file in the complete form of format 2, next to the original.
 #![cfg(feature = "serde")]
 
 use std::fs;
@@ -31,24 +31,7 @@ fn read(path: &Path) -> Dialect {
     toml::from_str(&fs::read_to_string(path).unwrap()).unwrap()
 }
 
-const SHOP_0_3: &str = r#"id = "shop"
-axes = ["X", "Y", "Z", "B"]
-tool_word = "T"
-arc_tolerance = 0.005
-"#;
-
-#[test]
-fn a_file_of_0_3_is_written_in_format_2_next_to_it() {
-    let dir = directory("0-3");
-    let original = write(&dir, "shop.toml", SHOP_0_3);
-    let written = example::convert(&original).unwrap();
-    assert_eq!(written, dir.join("shop.format2.toml"));
-    let text = fs::read_to_string(&written).unwrap();
-    assert!(text.starts_with("format = 2\nname = \"shop\"\n"), "{text}");
-    assert_eq!(read(&written), read(&original));
-    assert_eq!(fs::read_to_string(&original).unwrap(), SHOP_0_3);
-    fs::remove_dir_all(dir).unwrap();
-}
+const SHOP: &str = "format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 5\n";
 
 #[test]
 fn a_based_file_is_frozen_in_the_complete_form() {
@@ -72,7 +55,7 @@ fn a_based_file_is_frozen_in_the_complete_form() {
 #[test]
 fn an_existing_file_is_never_overwritten() {
     let dir = directory("exists");
-    let original = write(&dir, "shop.toml", SHOP_0_3);
+    let original = write(&dir, "shop.toml", SHOP);
     let existing = write(&dir, "shop.format2.toml", "keep me\n");
     let error = example::convert(&original).unwrap_err();
     assert!(error.contains("shop.format2.toml"), "{error}");
@@ -82,22 +65,21 @@ fn an_existing_file_is_never_overwritten() {
 }
 
 #[test]
-fn a_dialect_whose_name_a_file_cannot_take_is_not_written() {
-    for (test, id) in [("invalid", "My Mill"), ("built-in", "fanuc-mill")] {
-        let dir = directory(test);
-        let original = write(&dir, "mill.toml", &format!("id = \"{id}\"\n"));
-        let error = example::convert(&original).unwrap_err();
-        assert!(error.contains("name"), "{id}: {error}");
-        assert!(error.contains("id"), "{id}: {error}");
-        assert!(!dir.join("mill.format2.toml").exists(), "{id}");
-        fs::remove_dir_all(dir).unwrap();
-    }
+fn a_file_without_format_is_not_converted() {
+    let dir = directory("0-3");
+    let text = "id = \"shop\"\naxes = [\"X\", \"Y\", \"Z\", \"B\"]\narc_tolerance = 0.005\n";
+    let original = write(&dir, "shop.toml", text);
+    let error = example::convert(&original).unwrap_err();
+    assert!(error.contains("format = 2"), "{error}");
+    assert!(error.contains("nclex 0.6"), "{error}");
+    assert!(!dir.join("shop.format2.toml").exists());
+    fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
 fn a_file_that_does_not_load_is_reported_and_nothing_is_written() {
     let dir = directory("bad");
-    let original = write(&dir, "bad.toml", "id = \"shop\"\ncolour = \"red\"\n");
+    let original = write(&dir, "bad.toml", &format!("{SHOP}colour = \"red\"\n"));
     let error = example::convert(&original).unwrap_err();
     assert!(error.contains("bad.toml"), "{error}");
     assert!(error.contains("colour"), "{error}");

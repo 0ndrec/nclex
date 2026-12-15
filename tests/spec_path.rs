@@ -1,6 +1,6 @@
 //! Path geometry (state specification, section 4): the length of every motion
 //! line, and the path lengths of a program.
-#![cfg(feature = "sim")]
+#![cfg(feature = "state")]
 
 use nclex::dialect::{Code, Dialect};
 use nclex::modal::{Effect, Units};

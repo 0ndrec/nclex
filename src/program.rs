@@ -567,7 +567,7 @@ impl Program {
 
     /// The program's stamp: unique to its source and dialect in the process,
     /// and kept by a clone (M-3.5).
-    #[cfg(feature = "sim")]
+    #[cfg(feature = "state")]
     pub(crate) const fn stamp(&self) -> u64 {
         self.stamp
     }
@@ -1074,7 +1074,7 @@ impl<'p> LineTokens<'p> {
     /// The line's kind, as [`kind`](Self::kind) gives it, from the same pass
     /// that shows `see` each token. Without a [`SeeTokens::ACTIVE`] watcher it
     /// is that pass alone, so that the walk pays nothing for one.
-    #[cfg(feature = "sim")]
+    #[cfg(feature = "state")]
     #[inline]
     pub(crate) fn kind_seeing<S: SeeTokens<'p>>(
         mut self,
@@ -1129,7 +1129,7 @@ impl<'p> LineTokens<'p> {
 
 /// What watches the tokens of the lines a walk reads (N-2.7): each token's
 /// kind, and whether the lexer found a problem in it.
-#[cfg(feature = "sim")]
+#[cfg(feature = "state")]
 pub(crate) trait SeeTokens<'p> {
     /// Whether it watches at all; `()` does not.
     const ACTIVE: bool;
@@ -1138,7 +1138,7 @@ pub(crate) trait SeeTokens<'p> {
     fn see(&mut self, kind: TokenKind<'p>, issue: bool);
 }
 
-#[cfg(feature = "sim")]
+#[cfg(feature = "state")]
 impl SeeTokens<'_> for () {
     const ACTIVE: bool = false;
 
@@ -1167,12 +1167,12 @@ pub struct Change {
     new: Range<usize>,
     /// The program's stamps before and after the edit (M-3.5).
     #[cfg_attr(
-        not(feature = "sim"),
+        not(feature = "state"),
         allow(dead_code, reason = "read by the state index")
     )]
     before: u64,
     #[cfg_attr(
-        not(feature = "sim"),
+        not(feature = "state"),
         allow(dead_code, reason = "read by the state index")
     )]
     after: u64,
@@ -1239,13 +1239,13 @@ impl Change {
     }
 
     /// The program's stamp before the edit (M-3.5).
-    #[cfg(feature = "sim")]
+    #[cfg(feature = "state")]
     pub(crate) const fn before(&self) -> u64 {
         self.before
     }
 
     /// The program's stamp after the edit (M-3.5).
-    #[cfg(feature = "sim")]
+    #[cfg(feature = "state")]
     pub(crate) const fn after(&self) -> u64 {
         self.after
     }

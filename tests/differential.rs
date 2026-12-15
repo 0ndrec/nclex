@@ -344,7 +344,7 @@ fn queries_agree_with_the_reference() {
 
 /// A reference decimal, written as nclex writes the same value; one with
 /// more digits than nclex holds is unknown in nclex (M-5.1).
-#[cfg(feature = "sim")]
+#[cfg(feature = "state")]
 fn canonical(json: &Json) -> Json {
     use serde_json::json;
 
@@ -355,7 +355,7 @@ fn canonical(json: &Json) -> Json {
 
 /// A reference tool or offset number; one with more digits than a decimal
 /// holds is unknown in nclex (M-5.1).
-#[cfg(feature = "sim")]
+#[cfg(feature = "state")]
 fn integer(json: &Json) -> Json {
     use serde_json::json;
 
@@ -365,7 +365,7 @@ fn integer(json: &Json) -> Json {
 }
 
 /// Units in the reference's form.
-#[cfg(feature = "sim")]
+#[cfg(feature = "state")]
 const fn units_name(units: nclex::modal::Units) -> &'static str {
     match units {
         nclex::modal::Units::Millimetre => "mm",
@@ -374,7 +374,7 @@ const fn units_name(units: nclex::modal::Units) -> &'static str {
 }
 
 /// An nclex state in the reference's form.
-#[cfg(feature = "sim")]
+#[cfg(feature = "state")]
 fn ours(state: &nclex::state::State, dialect: &Dialect) -> Json {
     use nclex::modal::{Compensation, Distance, FeedMode, Motion, Plane, Spindle};
     use serde_json::json;
@@ -414,6 +414,7 @@ fn ours(state: &nclex::state::State, dialect: &Dialect) -> Json {
         match state.feed_mode() {
             FeedMode::PerMinute => 94,
             FeedMode::PerRevolution => 95,
+            other => panic!("nctab has no feed mode {other:?}"),
         },
         state.tool(),
         state.radius_offset(),
@@ -424,6 +425,7 @@ fn ours(state: &nclex::state::State, dialect: &Dialect) -> Json {
             Spindle::Clockwise => "cw",
             Spindle::CounterClockwise => "ccw",
             Spindle::Stopped => "off",
+            other => panic!("nctab has no spindle state {other:?}"),
         },
         state.coolant(),
         state.moves(),
@@ -433,7 +435,7 @@ fn ours(state: &nclex::state::State, dialect: &Dialect) -> Json {
 
 /// The modal state of every line agrees with the reference's state walk (state
 /// specification, sections 2 and 3).
-#[cfg(feature = "sim")]
+#[cfg(feature = "state")]
 #[test]
 fn states_agree_with_the_reference() {
     use nclex::program::Program;
@@ -494,7 +496,7 @@ fn states_agree_with_the_reference() {
 /// every motion line, measured or not, and the totals.
 /// `dialect` with an arc tolerance of 0 in both unit systems, as nctab has
 /// none (C-15).
-#[cfg(feature = "sim")]
+#[cfg(feature = "state")]
 fn without_arc_tolerance(dialect: Dialect) -> Dialect {
     use nclex::modal::Units;
 
@@ -505,7 +507,7 @@ fn without_arc_tolerance(dialect: Dialect) -> Dialect {
         .unwrap()
 }
 
-#[cfg(feature = "sim")]
+#[cfg(feature = "state")]
 #[test]
 fn paths_agree_with_the_reference() {
     use nclex::path::{Measure, path_lengths, segments};
@@ -540,6 +542,7 @@ fn paths_agree_with_the_reference() {
                 Measure::Linear(length) => json!([line.index(), "linear", length.to_string()]),
                 Measure::Arc(length) => json!([line.index(), "arc", length.to_string()]),
                 Measure::Unmeasured(_) => json!([line.index(), null, null]),
+                other => panic!("nctab has no measure {other:?}"),
             };
             let too_long = line.tokens().any(|token| {
                 matches!(
@@ -593,7 +596,7 @@ fn paths_agree_with_the_reference() {
 }
 
 /// A measure as the reference writes it, with the length as a canonical number.
-#[cfg(feature = "sim")]
+#[cfg(feature = "state")]
 fn normal_measure(measure: &Json) -> Json {
     let mut measure = measure.clone();
     measure[2] = normal(&measure[2]);
@@ -601,7 +604,7 @@ fn normal_measure(measure: &Json) -> Json {
 }
 
 /// A reference decimal by value: without trailing fraction zeros.
-#[cfg(feature = "sim")]
+#[cfg(feature = "state")]
 fn normal(json: &Json) -> Json {
     use serde_json::json;
 

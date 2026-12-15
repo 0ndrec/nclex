@@ -53,7 +53,18 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   so a `char` still works. `WordRole::ALL` is a slice, `&'static [WordRole]`,
   so that a later role does not change its type. `[words]` still has all
   five keys.
-
+- **Breaking:** the feature `sim` is named `state`, with no alias, as it
+  gives the modal state and path lengths, not a simulation:
+  `cargo add nclex --features state`; `lint` enables `state`.
+- **Breaking:** `FeedMode`, `LengthCompensation`, `Spindle` and
+  `path::Measure` are `#[non_exhaustive]`, so that a later version may add
+  inverse-time feed (`G93`), tool centre point control (`G43.4`), a spindle
+  state or a kind of move without breaking code; a `match` on them needs a
+  `_` arm. The enums whose values are fixed (`Plane`, `Units`, `Distance`,
+  `Compensation`, `ColumnUnit`, `Category` and the severities) stay
+  exhaustive.
+- The example `convert_dialect` writes a file of format 2 in the complete
+  form, which freezes a file based on a built-in dialect (D-8.1).
 - `haas-mill` revision 5: its `M` codes come from Haas's mill operator's
   manual for the Next Generation Control, chapter 18 and the page of each
   code (D-5.1); its `G` codes are unchanged. `M10` and `M11` engage and
@@ -104,6 +115,21 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   difference with one decimal more than the tolerance has, at least 4:
   `start and end radii differ by 0.0031, more than the tolerance 0.003`; in
   inches, `0.00031` against `0.0003` (N-5.1, step 8).
+
+### Removed
+
+- **Breaking:** dialect files without `format`, the form of 0.3 deprecated
+  in 0.4, are refused (D-3.6), with a message that says where each such
+  file is read. Convert a file of 0.3 once with the example of nclex 0.6,
+  which writes it in format 2:
+
+  ```bash
+  git clone --branch v0.6.0 https://github.com/0ndrec/nclex
+  cd nclex
+  cargo run --example convert_dialect --features serde -- /path/to/shop.toml
+  ```
+
+  nctab's profiles are read with `dialect::nctab::Profile`, as before.
 
 ## [0.6.0] - 2026-12-14
 
