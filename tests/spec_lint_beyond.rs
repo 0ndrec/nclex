@@ -320,10 +320,10 @@ fn n7_3_the_centre_at_the_start_or_the_end() {
     assert_eq!(zero_radius("G0 X10 Y0\nG3 X10 Y0 I0\n"), [1]);
     // A missing centre word is 0 (M-4.6).
     assert_eq!(zero_radius("G0 X5 Y5\nG2 X5 Y5 J0\n"), [1]);
-    // The centre at the start, the end within the radius tolerance (0.001 mm).
-    assert_eq!(zero_radius("G0 X0 Y0\nG3 X0.001 Y0 I0 J0\n"), [1]);
+    // The centre at the start, the end within the radius tolerance (0.003 mm).
+    assert_eq!(zero_radius("G0 X0 Y0\nG3 X0.003 Y0 I0 J0\n"), [1]);
     // The centre at the end, the start within it.
-    assert_eq!(zero_radius("G0 X0 Y0\nG2 X0.001 Y0 I0.001\n"), [1]);
+    assert_eq!(zero_radius("G0 X0 Y0\nG2 X0.003 Y0 I0.003\n"), [1]);
     // A helix: only the plane counts.
     assert_eq!(zero_radius("G0 X0 Y0 Z0\nG2 X0 Y0 Z-5 I0 J0\n"), [1]);
     // Modal: a line of axis words in arc mode.
@@ -362,7 +362,7 @@ fn n7_3_not_a_zero_radius() {
         "G0 X0 Y0\nG2 X0 Y0 I5\n",
         "G0 X0 Y0\nG2 X10 Y0 I5\n",
         // The radii differ by more than the tolerance: arc-radius-mismatch.
-        "G0 X0 Y0\nG2 X0.002 Y0 I0 J0\n",
+        "G0 X0 Y0\nG2 X0.004 Y0 I0 J0\n",
         "G0 X0 Y0\nG2 X10 Y0 I10\n",
         // R arcs: arc-r-full-circle and arc-r-too-small.
         "G0 X0 Y0\nG2 X0 Y0 R0\n",
@@ -385,10 +385,10 @@ fn n7_3_not_a_zero_radius() {
 
 #[test]
 fn n7_3_the_radius_tolerance_of_the_lines_units() {
-    // Inches: 0.0001.
-    assert_eq!(zero_radius("G20 G0 X0 Y0\nG3 X0.0001 Y0 I0\n"), [1]);
+    // Inches: 0.0003.
+    assert_eq!(zero_radius("G20 G0 X0 Y0\nG3 X0.0003 Y0 I0\n"), [1]);
     assert_eq!(
-        zero_radius("G20 G0 X0 Y0\nG3 X0.0002 Y0 I0\n"),
+        zero_radius("G20 G0 X0 Y0\nG3 X0.0004 Y0 I0\n"),
         Vec::<usize>::new()
     );
     // The dialect's tolerance, compared exactly.
@@ -404,7 +404,7 @@ fn n7_3_one_finding_per_line_with_arc_problems() {
     // ArcProblems reports nothing where ZeroRadiusArc warns, and the other way
     // round: never both on a line.
     let program = Program::new(
-        "G0 X0 Y0\nG2 X0 Y0 I0 J0\nG2 X0.002 Y0 I0\nG2 X0.002 Y0 R0\n",
+        "G0 X0 Y0\nG2 X0 Y0 I0 J0\nG2 X0.004 Y0 I0\nG2 X0.004 Y0 R0\n",
         Dialect::fanuc_mill(),
     )
     .unwrap();

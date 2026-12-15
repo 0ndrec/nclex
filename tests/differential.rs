@@ -635,8 +635,10 @@ fn lints_agree_with_the_reference() {
     {
         // nctab has no arc tolerance (N-6.3), and one radius tolerance,
         // 0.001, whatever the units (C-20).
+        let nctab = Decimal::new(1, 3).unwrap();
         let dialect = without_arc_tolerance(profile(record["dialect"].as_str().unwrap()))
-            .with_radius_tolerance(nclex::modal::Units::Inch, Decimal::new(1, 3).unwrap())
+            .with_radius_tolerance(nclex::modal::Units::Millimetre, nctab)
+            .and_then(|d| d.with_radius_tolerance(nclex::modal::Units::Inch, nctab))
             .unwrap();
         let text = record["text"].as_str().unwrap();
         let program = Program::new(text, dialect).unwrap();
@@ -655,7 +657,15 @@ fn lints_agree_with_the_reference() {
                 ]
                 .contains(&d.code())
             })
-            .map(|d| serde_json::to_value(d.in_program(&program)).unwrap())
+            .map(|d| {
+                let mut json = serde_json::to_value(d.in_program(&program)).unwrap();
+                // nctab's message names no tolerance (C-21).
+                if d.code() == "arc-radius-mismatch" {
+                    let message = d.message().strip_suffix(", more than the tolerance 0.001");
+                    json["message"] = Json::from(message.unwrap());
+                }
+                json
+            })
             .collect();
         // A code with an effect is known (N-6.9), where nctab's dictionary may
         // leave it out.

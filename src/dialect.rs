@@ -56,7 +56,7 @@ pub(crate) use codes::{GROUP_NAMES, GROUPS, group};
 /// format = 2
 /// name = "shop-vmc"
 /// base = "fanuc-mill"
-/// base_revision = 2
+/// base_revision = 5
 /// axes = ["X", "Y", "Z", "A"]      # replaces the base's list whole
 ///
 /// [add.G]
@@ -198,7 +198,7 @@ impl Dialect {
     /// ```
     /// use nclex::dialect::Dialect;
     ///
-    /// assert_eq!(Dialect::built_in_revision("fanuc-mill"), Some(4));
+    /// assert_eq!(Dialect::built_in_revision("fanuc-mill"), Some(5));
     /// assert_eq!(Dialect::built_in_revision("shop"), None);
     /// ```
     #[must_use]
@@ -1128,8 +1128,8 @@ impl Dialect {
     /// use nclex::modal::Units;
     ///
     /// let mill = Dialect::fanuc_mill();
-    /// assert_eq!(mill.radius_tolerance(Units::Millimetre).to_string(), "0.001");
-    /// assert_eq!(mill.radius_tolerance(Units::Inch).to_string(), "0.0001");
+    /// assert_eq!(mill.radius_tolerance(Units::Millimetre).to_string(), "0.003");
+    /// assert_eq!(mill.radius_tolerance(Units::Inch).to_string(), "0.0003");
     /// ```
     #[must_use]
     pub const fn radius_tolerance(&self, units: Units) -> Decimal {
@@ -1145,7 +1145,7 @@ impl Dialect {
     ///
     /// let loose = Dialect::new("shop")?.with_radius_tolerance(Units::Millimetre, "0.01".parse()?)?;
     /// assert_eq!(loose.radius_tolerance(Units::Millimetre).to_string(), "0.01");
-    /// assert_eq!(loose.radius_tolerance(Units::Inch).to_string(), "0.0001");
+    /// assert_eq!(loose.radius_tolerance(Units::Inch).to_string(), "0.0003");
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
@@ -1393,11 +1393,12 @@ const ARC_TOLERANCE: Tolerance = Tolerance {
     inch: Decimal::from_valid_parts(2, 4),
 };
 
-/// The radius tolerance of the built-in dialects: 0.001 mm, nctab's default,
-/// and 0.0001 in, one decimal more (N-1.4).
+/// The radius tolerance of the built-in dialects: 0.003 mm and 0.0003 in,
+/// which cover end points and centres rounded to 3 decimals in millimetres
+/// and to 4 in inches (N-1.4).
 const RADIUS_TOLERANCE: Tolerance = Tolerance {
-    mm: Decimal::from_valid_parts(1, 3),
-    inch: Decimal::from_valid_parts(1, 4),
+    mm: Decimal::from_valid_parts(3, 3),
+    inch: Decimal::from_valid_parts(3, 4),
 };
 
 /// A row of a built-in code table.

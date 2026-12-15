@@ -159,9 +159,9 @@ fn the_arc_tolerance_is_a_number_or_a_string_of_a_decimal() {
     let dialect = load("id = \"x\"\narc_tolerance = 0.005").unwrap();
     assert_eq!(
         dialect.radius_tolerance(Units::Millimetre).to_string(),
-        "0.001"
+        "0.003"
     );
-    assert_eq!(dialect.radius_tolerance(Units::Inch).to_string(), "0.0001");
+    assert_eq!(dialect.radius_tolerance(Units::Inch).to_string(), "0.0003");
 }
 
 #[test]

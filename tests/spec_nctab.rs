@@ -175,7 +175,7 @@ fn nctab_profiles_read_as_specified() {
             );
         }
         assert_eq!(dialect.arc_tolerance(Units::Inch).to_string(), "0.0002");
-        assert_eq!(dialect.radius_tolerance(Units::Inch).to_string(), "0.0001");
+        assert_eq!(dialect.radius_tolerance(Units::Inch).to_string(), "0.0003");
         assert_eq!(
             dialect.effects('M', 6).contains(Effect::ToolChange),
             expected.tool_change,

@@ -22,6 +22,20 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   says. A file
   based on `haas-mill` revision 4 is refused until it names revision 5. The
   codes without a source fall from 311 to 282.
+- `fanuc-mill` revision 5, `fanuc-turn` revision 5, `siemens-iso` revision 5,
+  `generic-iso` revision 6, and `haas-mill` in its revision 5: the radius
+  tolerance of `I J K` arcs is 0.003 mm and 0.0003 in, where it was 0.001 and
+  0.0001 (N-1.4). Rounding end points and centres to 3 decimals in
+  millimetres, or 4 in inches, can make the start and end radii differ by up
+  to 2.83 steps of the last decimal, which a control accepts; the old
+  tolerance reported such arcs as `arc-radius-mismatch`. `Dialect::new`,
+  `Dialect::default` and nctab's profiles under the adapter take the same
+  tolerance; a dialect file states its own. Files based on the revisions of
+  0.6 are refused until they name the new ones.
+- The message of `arc-radius-mismatch` names the tolerance and gives the
+  difference with one decimal more than the tolerance has, at least 4:
+  `start and end radii differ by 0.0031, more than the tolerance 0.003`; in
+  inches, `0.00031` against `0.0003` (N-5.1, step 8).
 
 ## [0.6.0] - 2026-12-14
 

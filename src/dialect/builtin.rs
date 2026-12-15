@@ -9,9 +9,9 @@ use crate::modal::{
     Units,
 };
 
-/// `fanuc-mill`, revision 4.
+/// `fanuc-mill`, revision 5.
 pub(super) const FANUC_MILL: Builtin = Builtin {
-    revision: 4,
+    revision: 5,
     complete: 3,
     max_m_codes: 0,
     units: Units::Millimetre,
@@ -93,9 +93,9 @@ pub(super) const FANUC_MILL: Builtin = Builtin {
     ],
 };
 
-/// `fanuc-turn`, revision 4.
+/// `fanuc-turn`, revision 5.
 pub(super) const FANUC_TURN: Builtin = Builtin {
-    revision: 4,
+    revision: 5,
     complete: 3,
     max_m_codes: 0,
     units: Units::Millimetre,
@@ -338,9 +338,9 @@ pub(super) const HAAS_MILL: Builtin = Builtin {
     ],
 };
 
-/// `siemens-iso`, revision 4.
+/// `siemens-iso`, revision 5.
 pub(super) const SIEMENS_ISO: Builtin = Builtin {
-    revision: 4,
+    revision: 5,
     complete: 3,
     max_m_codes: 0,
     units: Units::Millimetre,
@@ -422,9 +422,9 @@ pub(super) const SIEMENS_ISO: Builtin = Builtin {
     ],
 };
 
-/// `generic-iso`, revision 5.
+/// `generic-iso`, revision 6.
 pub(super) const GENERIC_ISO: Builtin = Builtin {
-    revision: 5,
+    revision: 6,
     complete: 3,
     max_m_codes: 4,
     units: Units::Millimetre,

@@ -702,22 +702,26 @@ fn within_tolerance(
 
 /// How much the radii of an arc about `centre` differ at `start` and at `end`
 /// (N-5.1 step 8): `None` when by at most `tolerance`, compared exactly;
-/// otherwise the exact difference rounded to 4 decimals, ties to even, in
-/// units of 10^−4. `None` too if a value does not fit, which the range of a
-/// decimal rules out.
+/// otherwise the exact difference rounded, ties to even, to one decimal more
+/// than `tolerance` is written with, at least 4 and at most 12: the number of
+/// units of that last decimal, and the number of decimals. `None` too if a
+/// value does not fit, which the range of a decimal rules out.
 #[cfg(feature = "lint")]
 pub(crate) fn radius_mismatch(
     start: (Decimal, Decimal),
     end: (Decimal, Decimal),
     centre: (Decimal, Decimal),
     tolerance: Decimal,
-) -> Option<u128> {
+) -> Option<(u128, u8)> {
     let r0 = sum_of_squares([(centre.0, start.0), (centre.1, start.1)].into_iter())?;
     let r1 = sum_of_squares([(centre.0, end.0), (centre.1, end.1)].into_iter())?;
     let difference = RootDifference::new(&r0, &r1)?;
     let mantissa = u128::try_from(tolerance.mantissa()).ok()?;
     match difference.compare(mantissa, tolerance.scale())? {
-        core::cmp::Ordering::Greater => difference.rounded(),
+        core::cmp::Ordering::Greater => {
+            let decimals = tolerance.scale().saturating_add(1).clamp(4, 12);
+            Some((difference.rounded(decimals)?, decimals))
+        }
         _ => None,
     }
 }
@@ -783,16 +787,16 @@ impl RootDifference {
         Some(l.checked_mul(l)?.cmp(&right))
     }
 
-    /// The difference rounded to 4 decimals, ties to even, in units of
-    /// 10^−4: the `k` with `(k − ½) < d·10^4 ≤ (k + ½)`, found from an
-    /// estimate and exact comparisons with the boundaries `(10k + 5)·10^−5`.
-    fn rounded(&self) -> Option<u128> {
+    /// The difference rounded to `n` decimals, ties to even, in units of
+    /// 10^−n: the `k` with `(k − ½) < d·10^n ≤ (k + ½)`, found from an
+    /// estimate and exact comparisons with the boundaries `(10k + 5)·10^−(n+1)`.
+    fn rounded(&self, n: u8) -> Option<u128> {
         // Whether the difference is at most k + ½ units, and equal to it.
         let at_most = |k: u128| -> Option<core::cmp::Ordering> {
-            self.compare(k.checked_mul(10)?.checked_add(5)?, 5)
+            self.compare(k.checked_mul(10)?.checked_add(5)?, n.checked_add(1)?)
         };
         let below = |k: u128| at_most(k).map(|order| order != core::cmp::Ordering::Greater);
-        let estimate = self.estimate();
+        let estimate = self.estimate(n);
         let margin = estimate / 1_000_000_000 + 2;
         let mut low = estimate.saturating_sub(margin);
         let mut high = estimate.saturating_add(margin);
@@ -817,17 +821,17 @@ impl RootDifference {
         Some(low)
     }
 
-    /// `d·10^4` from `f64`s, as (x − y) / (√x + √y): close to it, if not
+    /// `d·10^n` from `f64`s, as (x − y) / (√x + √y): close to it, if not
     /// exact, and 0 when it is not finite.
     #[allow(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
         reason = "an estimate, saturated, that the exact comparisons correct"
     )]
-    fn estimate(&self) -> u128 {
+    fn estimate(&self, n: u8) -> u128 {
         let difference = self.x.sub(self.y).map_or(0.0, Big::to_f64);
         let sum = libm::sqrt(self.x.to_f64()) + libm::sqrt(self.y.to_f64());
-        let units = difference / sum * libm::pow(10.0, 4.0 - f64::from(self.scale));
+        let units = difference / sum * libm::pow(10.0, f64::from(n) - f64::from(self.scale));
         if units.is_finite() && units > 0.0 {
             units as u128
         } else {
@@ -1515,8 +1519,12 @@ mod exact_tests {
         // √2 − 1 = 0.41421356237…
         let mismatch =
             |tolerance| radius_mismatch(p("1", "1"), p("1", "0"), p("0", "0"), d(tolerance));
-        assert_eq!(mismatch("0.41421356"), Some(4142));
+        // One decimal more than the tolerance, at least 4 and at most 12.
+        assert_eq!(mismatch("0.41421356"), Some((414_213_562, 9)));
         assert_eq!(mismatch("0.41421357"), None);
+        assert_eq!(mismatch("0.00001"), Some((414_214, 6)));
+        assert_eq!(mismatch("0.1"), Some((4142, 4)));
+        assert_eq!(mismatch("0.000000000000001"), Some((414_213_562_373, 12)));
         // √(2·10^24) − 10^12 = 414213562373.0950488…
         let far = radius_mismatch(
             p("1000000000000", "1000000000000"),
@@ -1524,7 +1532,7 @@ mod exact_tests {
             p("0", "0"),
             d("0.001"),
         );
-        assert_eq!(far, Some(4_142_135_623_730_950));
+        assert_eq!(far, Some((4_142_135_623_730_950, 4)));
         // The largest radii: (10^18 − 1)√2 − (10^18 − 1).
         let huge = radius_mismatch(
             p("999999999999999999", "999999999999999999"),
@@ -1532,7 +1540,7 @@ mod exact_tests {
             p("0", "0"),
             d("0"),
         );
-        assert_eq!(huge, Some(4_142_135_623_730_950_483_875));
+        assert_eq!(huge, Some((4_142_135_623_730_950_483_875, 4)));
     }
 
     /// `|√x − √y| × 10^4` for small integer squares at scale `s`, from integer
@@ -1584,7 +1592,7 @@ mod exact_tests {
                 if square(u0, v0) == square(u1, v1) {
                     prop_assert_eq!(found, None);
                 } else {
-                    prop_assert_eq!(found, Some(expected));
+                    prop_assert_eq!(found, Some((expected, 4)));
                 }
             }
         }

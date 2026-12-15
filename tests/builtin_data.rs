@@ -396,8 +396,8 @@ fn m_1_1() -> Vec<(char, u16, &'static str)> {
     codes
 }
 
-/// The tolerances of revision 4 and the default modes of revision 3, which
-/// every built-in dialect keeps (D-5.1).
+/// The tolerances of the revisions of 0.7 and the default modes of revision
+/// 3, which every built-in dialect keeps (D-5.1).
 fn assert_tolerances_and_default_modes(name: &str, file: &DataFile) {
     assert_eq!(
         [
@@ -406,7 +406,7 @@ fn assert_tolerances_and_default_modes(name: &str, file: &DataFile) {
             &file.radius_tolerance_mm,
             &file.radius_tolerance_inch,
         ],
-        ["0.002", "0.0002", "0.001", "0.0001"],
+        ["0.002", "0.0002", "0.003", "0.0003"],
         "{name}"
     );
     assert_eq!(file.default_units, "mm", "{name}");
@@ -475,17 +475,17 @@ fn codes_of(file: &DataFile) -> BTreeMap<(char, Decimal), (Vec<String>, Option<S
 /// M-1.1, both tables complete, no source throughout. Revision 2 gives
 /// effects to the codes 0.3 read by number: `program-end` to `M2` and `M30`,
 /// `tool-change` to `M6` but in `fanuc-turn`, and length compensation to
-/// `G43`, `G44` and `G49` where the dialect knows them (D-5.1). `generic-iso`
-/// and the `M` codes of `haas-mill` follow their sources from revision 5
-/// instead (the next tests).
+/// `G43`, `G44` and `G49` where the dialect knows them (D-5.1). Revision 5
+/// changes only the radius tolerance. `generic-iso` and the `M` codes of
+/// `haas-mill` follow their sources from revision 5 instead (the next tests).
 #[test]
-fn revision_4_is_the_nctab_dictionary_with_the_effects_of_m_1_1_default_modes_and_tolerances() {
+fn revision_5_is_the_nctab_dictionary_with_the_effects_of_m_1_1_default_modes_and_tolerances() {
     for name in Dialect::BUILT_IN
         .into_iter()
         .filter(|&name| name != "generic-iso" && name != "haas-mill")
     {
         let file = data_file(name);
-        assert_eq!(file.revision, 4, "{name}");
+        assert_eq!(file.revision, 5, "{name}");
         assert_tolerances_and_default_modes(name, &file);
         let actual: BTreeMap<(char, Decimal), Vec<String>> = codes_of(&file)
             .into_iter()
@@ -674,11 +674,12 @@ fn generic_iso_revision_5() -> BTreeMap<(char, Decimal), Sourced> {
         .collect()
 }
 
-/// Revision 5 of `generic-iso` takes every code from its sources (D-5.1).
+/// Revision 5 of `generic-iso` takes every code from its sources (D-5.1);
+/// revision 6 changes only the radius tolerance.
 #[test]
-fn generic_iso_revision_5_takes_every_code_from_its_sources() {
+fn generic_iso_revision_6_takes_every_code_from_its_sources() {
     let file = data_file("generic-iso");
-    assert_eq!(file.revision, 5);
+    assert_eq!(file.revision, 6);
     assert_tolerances_and_default_modes("generic-iso", &file);
     let expected = generic_iso_revision_5();
     let g = expected

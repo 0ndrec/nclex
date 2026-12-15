@@ -1,5 +1,5 @@
 format = 2
-revision = 5
+revision = 6
 name = "generic-iso"
 comment = [";", "()"]
 program_delimiters = ["%"]
@@ -9,8 +9,8 @@ axes = ["X", "Y", "Z", "A", "B", "C", "U", "V", "W"]
 arc_centres = "incremental"
 arc_tolerance_mm = "0.002"
 arc_tolerance_inch = "0.0002"
-radius_tolerance_mm = "0.001"
-radius_tolerance_inch = "0.0001"
+radius_tolerance_mm = "0.003"
+radius_tolerance_inch = "0.0003"
 default_units = "mm"
 default_plane = "xy"
 complete_codes = ["G", "M"]

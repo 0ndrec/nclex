@@ -66,7 +66,8 @@ the nclex behaviour.
 | C-17 | `arc-r-too-small` | Reported unless the excess is float noise | Not reported when the half chord exceeds `\|R\|` by at most the dialect's arc tolerance (as C-15) | deliberate | [N-6.3](spec/lint.md) | The test sets the tolerance to 0 in both units |
 | C-18 | `arc-radius-mismatch` | Both radii by `Decimal.sqrt` to 28 digits, subtracted, compared and rounded | The exact difference, compared exactly and rounded exactly, ties to even | deliberate | [N-6.4](spec/lint.md) | None found; every finding is compared |
 | C-19 | Units before the first units code | Unknown; the profile's `units` is read and not used | The dialect's default units; under the adapter, the profile's `units` | deliberate | [M-2.2, M-5.6](spec/state.md) | Where nctab's units are unknown, nclex's must be the dialect's default units |
-| C-20 | Radius tolerance of `I J K` arcs | 0.001 whatever the units (`--arc-tolerance`) | The dialect's for the line's units: 0.001 mm and 0.0001 in built in | deliberate | [N-1.4, N-6.7](spec/lint.md) | The test gives inches nctab's 0.001 |
+| C-20 | Radius tolerance of `I J K` arcs | 0.001 whatever the units (`--arc-tolerance`) | The dialect's for the line's units: 0.003 mm and 0.0003 in built in | deliberate | [N-1.4, N-6.7](spec/lint.md) | The test gives both units nctab's 0.001 |
+| C-21 | Message of `arc-radius-mismatch` | The difference to 4 decimals | The difference to one decimal more than the tolerance (4 to 12), then the tolerance: `…differ by 0.0031, more than the tolerance 0.003` | deliberate | [N-5.1, N-6.7](spec/lint.md) | The test compares the message without the tolerance; with nctab's 0.001 both have 4 decimals |
 
 ## Differences of form
 

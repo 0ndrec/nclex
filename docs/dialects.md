@@ -45,7 +45,7 @@ for name in Dialect::BUILT_IN {
     assert_eq!(dialect.default_units(), Units::Millimetre);
 }
 assert_eq!(Dialect::fanuc_turn().default_plane(), Plane::ZX);
-assert_eq!(Dialect::built_in_revision("fanuc-mill"), Some(4));
+assert_eq!(Dialect::built_in_revision("fanuc-mill"), Some(5));
 ```
 
 ## 2. A file based on a built-in dialect
@@ -58,7 +58,7 @@ control, a fourth axis, through-spindle coolant and no polar coordinates:
 format = 2
 name = "shop-vmc"
 base = "fanuc-mill"
-base_revision = 4
+base_revision = 5
 axes = ["X", "Y", "Z", "A"]   # the whole list: no B or C on this machine
 default_units = "inch"
 
@@ -88,7 +88,7 @@ let text = r#"
 format = 2
 name = "shop-vmc"
 base = "fanuc-mill"
-base_revision = 4
+base_revision = 5
 axes = ["X", "Y", "Z", "A"]
 default_units = "inch"
 
@@ -149,8 +149,8 @@ axes = ["X", "Y", "Z"]
 arc_centres = "incremental"
 arc_tolerance_mm = "0.002"
 arc_tolerance_inch = "0.0002"
-radius_tolerance_mm = "0.001"
-radius_tolerance_inch = "0.0001"
+radius_tolerance_mm = "0.003"
+radius_tolerance_inch = "0.0003"
 default_units = "mm"
 default_plane = "xy"
 complete_codes = []   # the tables list only the codes with effects
@@ -189,7 +189,7 @@ frozen against changes to its base:
 # #[cfg(feature = "serde")] {
 use nclex::dialect::Dialect;
 
-let based = "format = 2\nname = \"shop-vmc\"\nbase = \"fanuc-mill\"\nbase_revision = 4\n";
+let based = "format = 2\nname = \"shop-vmc\"\nbase = \"fanuc-mill\"\nbase_revision = 5\n";
 let vmc: Dialect = toml::from_str(based)?;
 let complete = toml::to_string(&vmc)?;
 assert!(complete.starts_with("format = 2\nname = \"shop-vmc\"\n"));
@@ -226,9 +226,10 @@ it under a name of your own, as above.
 | `[codes.G]`, `[codes.M]` | code entries | The codes the control knows (section 6) | D-1.3 |
 
 Tolerances are strings (`"0.002"`, not `0.002`) so that they are read exactly
-as written. The built-in dialects have 0.002 and 0.001 in millimetres, and
-0.0002 and 0.0001 in inches, as inch programs are written with one decimal
-more.
+as written. The built-in dialects have 0.002 and 0.003 in millimetres, and
+0.0002 and 0.0003 in inches, as inch programs are written with one decimal
+more: they cover end points and centres rounded to 3 decimals in millimetres
+and to 4 in inches.
 
 Letters and characters must not clash ([D-2.1](spec/dialect.md)). The axes,
 the block address, the five word addresses and the letters whose meaning is
@@ -377,7 +378,7 @@ effects of one group, a letter with two roles, a tolerance written as a number.
 format = 2
 name = "shop-vmc"
 base = "fanuc-mill"
-base_revision = 4
+base_revision = 5
 arc_tolerance_mm = 0.002   # a number, not a string
 ```
 
