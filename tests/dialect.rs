@@ -133,7 +133,7 @@ fn built_in_dialects_have_the_specified_axes() {
     assert_eq!(axes(&Dialect::fanuc_mill()), "XYZABC");
     assert_eq!(axes(&Dialect::haas_mill()), "XYZABC");
     assert_eq!(axes(&Dialect::siemens_iso()), "XYZABC");
-    assert_eq!(axes(&Dialect::fanuc_turn()), "XYZBCUW");
+    assert_eq!(axes(&Dialect::fanuc_turn()), "XYZBC");
     assert_eq!(axes(&Dialect::generic_iso()), "XYZABCUVW");
 }
 

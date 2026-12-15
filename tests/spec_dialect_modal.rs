@@ -107,13 +107,27 @@ fn specified_effects() -> Vec<(char, u16, Effect)> {
 /// the spindle and switch the coolant off, `M30` also switches the coolant
 /// off, `M89` stops the spindle and `M199` ends the program. From revision
 /// 5, `G4`, `G10` and `G52` of `fanuc-mill` and `haas-mill` are `no-move`,
-/// their `G65` is `call` and their `G92` is `set-position`.
+/// their `G65` is `call` and their `G92` is `set-position`. `fanuc-turn`
+/// follows FANUC's G code system A from its revision 5: `G90`, `G92` and
+/// `G94` are cycles whose axis words are not a move, `G98` and `G99` set the
+/// feed mode, there is no `G86`, `G91` or `G95`, `G73`, `G74` and `G76` are
+/// not drilling cycles, and its codes of the axis-words group are those of
+/// `fanuc-mill` with `G50` for `G92` and the multiple repetitive cycles
+/// `G70` to `G76`.
 fn built_in_effects(dialect: &Dialect) -> Vec<(char, u16, Effect)> {
     let sourced = dialect.name() == "generic-iso";
     let haas = dialect.name() == "haas-mill";
+    let lathe = dialect.name() == "fanuc-turn";
     let mut effects = Vec::new();
     for (address, code, effect) in specified_effects() {
         match effect {
+            Effect::Motion(Motion::Cycle(73 | 74 | 76 | 86))
+            | Effect::Distance(_)
+            | Effect::FeedMode(_)
+                if lathe =>
+            {
+                continue;
+            }
             Effect::LengthCompensation(_) if dialect.code(address, n(code)).is_none() => continue,
             Effect::ToolChange if dialect.name() == "fanuc-turn" => continue,
             Effect::Spindle(Spindle::Stopped) if haas && (address, code) == ('M', 2) => continue,
@@ -151,9 +165,31 @@ fn built_in_effects(dialect: &Dialect) -> Vec<(char, u16, Effect)> {
             (65, Effect::Call),
             (92, Effect::SetPosition),
         ],
+        "fanuc-turn" => &[
+            (4, no_move),
+            (10, no_move),
+            (50, Effect::SetPosition),
+            (52, no_move),
+            (65, Effect::Call),
+            (70, no_move),
+            (71, Effect::Call),
+            (72, Effect::Call),
+            (73, Effect::Call),
+            (74, Effect::Call),
+            (75, Effect::Call),
+            (76, Effect::Call),
+        ],
         _ => &[],
     };
     effects.extend(axis_words.iter().map(|&(code, effect)| ('G', code, effect)));
+    if lathe {
+        for code in [90, 92, 94] {
+            effects.push(('G', code, Effect::Motion(Motion::Cycle(code))));
+            effects.push(('G', code, no_move));
+        }
+        effects.push(('G', 98, Effect::FeedMode(FeedMode::PerMinute)));
+        effects.push(('G', 99, Effect::FeedMode(FeedMode::PerRevolution)));
+    }
     // A stable sort: each code keeps its effects in their order.
     effects.sort_by_key(|&(address, code, _)| (address, code));
     effects
