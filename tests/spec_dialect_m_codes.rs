@@ -60,12 +60,12 @@ fn based(base: &str, extra: &str) -> String {
 // D-1.5: the value.
 
 #[test]
-fn generic_iso_allows_four_and_the_others_no_limit() {
+fn generic_iso_allows_four_haas_mill_one_and_the_others_no_limit() {
     for name in Dialect::BUILT_IN {
-        let expected = if name == "generic-iso" {
-            limit(4)
-        } else {
-            None
+        let expected = match name {
+            "generic-iso" => limit(4),
+            "haas-mill" => limit(1),
+            _ => None,
         };
         assert_eq!(
             Dialect::built_in(name).unwrap().max_m_codes(),
