@@ -314,10 +314,11 @@ fn codes_of(dialect: &Dialect, effect: Effect) -> Vec<String> {
 #[test]
 fn tools_change_by_the_codes_that_have_the_effect_tool_change() {
     for dialect in built_in() {
-        let expected: &[&str] = if dialect.name() == "fanuc-turn" {
-            &[]
-        } else {
-            &["M6"]
+        // Haas's `M16` is its `M6` (D-5.1, `haas-mill` revision 5).
+        let expected: &[&str] = match dialect.name() {
+            "fanuc-turn" => &[],
+            "haas-mill" => &["M6", "M16"],
+            _ => &["M6"],
         };
         assert_eq!(
             codes_of(&dialect, Effect::ToolChange),
@@ -340,9 +341,15 @@ fn tools_change_by_the_codes_that_have_the_effect_tool_change() {
 #[test]
 fn programs_end_by_m2_and_m30_in_every_built_in_dialect() {
     for dialect in built_in() {
+        // Haas's `M199` also ends a program (D-5.1, `haas-mill` revision 5).
+        let expected: &[&str] = if dialect.name() == "haas-mill" {
+            &["M2", "M30", "M199"]
+        } else {
+            &["M2", "M30"]
+        };
         assert_eq!(
             codes_of(&dialect, Effect::ProgramEnd),
-            ["M2", "M30"],
+            expected,
             "{}",
             dialect.name()
         );

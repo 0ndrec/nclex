@@ -24,7 +24,7 @@
 ///     .filter(|(_, _, entry)| entry.effects().contains(Effect::Spindle(Spindle::Stopped)))
 ///     .map(|(address, code, _)| format!("{address}{code}"))
 ///     .collect();
-/// assert_eq!(effects, ["M2", "M5", "M19", "M30"]);
+/// assert_eq!(effects, ["M5", "M6", "M16", "M19", "M30", "M89"]);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]

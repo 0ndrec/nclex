@@ -19,7 +19,7 @@ use serde::Deserialize;
 
 /// The codes without a source (D-5.2), from nctab's profiles: a debt that only
 /// goes down. Lower it when research gives a code its source; never raise it.
-const UNSOURCED: usize = 311;
+const UNSOURCED: usize = 282;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

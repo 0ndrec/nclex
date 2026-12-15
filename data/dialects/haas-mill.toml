@@ -1,5 +1,5 @@
 format = 2
-revision = 4
+revision = 5
 name = "haas-mill"
 comment = [";", "()"]
 program_delimiters = ["%"]
@@ -14,6 +14,8 @@ radius_tolerance_inch = "0.0001"
 default_units = "mm"
 default_plane = "xy"
 complete_codes = ["G", "M"]
+max_m_codes = 1
+max_m_codes_source = "haas-mill-ngc"
 
 [words]
 tool = "T"
@@ -91,32 +93,90 @@ speed = "S"
 "187" = {}
 
 [codes.M]
-"0" = {}
-"1" = {}
-"2" = { effects = ["spindle-stop", "program-end"] }
-"3" = { effects = ["spindle-cw"] }
-"4" = { effects = ["spindle-ccw"] }
-"5" = { effects = ["spindle-stop"] }
-"6" = { effects = ["tool-change"] }
-"7" = { effects = ["coolant-on"] }
-"8" = { effects = ["coolant-on"] }
-"9" = { effects = ["coolant-off"] }
-"11" = {}
-"12" = {}
-"19" = { effects = ["spindle-stop"] }
-"21" = {}
-"30" = { effects = ["spindle-stop", "program-end"] }
-"31" = {}
-"33" = {}
-"34" = {}
-"35" = {}
-"36" = {}
-"39" = {}
-"41" = {}
-"42" = {}
-"50" = {}
-"88" = {}
-"89" = {}
-"97" = {}
-"98" = {}
-"99" = {}
+"0" = { source = "haas-mill-ngc" }
+"1" = { source = "haas-mill-ngc" }
+"2" = { effects = ["program-end"], source = "haas-mill-ngc" }
+"3" = { effects = ["spindle-cw"], source = "haas-mill-ngc" }
+"4" = { effects = ["spindle-ccw"], source = "haas-mill-ngc" }
+"5" = { effects = ["spindle-stop"], source = "haas-mill-ngc" }
+"6" = { effects = ["spindle-stop", "coolant-off", "tool-change"], source = "haas-mill-ngc" }
+"7" = { effects = ["coolant-on"], source = "haas-mill-ngc" }
+"8" = { effects = ["coolant-on"], source = "haas-mill-ngc" }
+"9" = { effects = ["coolant-off"], source = "haas-mill-ngc" }
+"10" = { source = "haas-mill-ngc" }
+"11" = { source = "haas-mill-ngc" }
+"12" = { source = "haas-mill-ngc" }
+"13" = { source = "haas-mill-ngc" }
+"16" = { effects = ["spindle-stop", "coolant-off", "tool-change"], source = "haas-mill-ngc" }
+"19" = { effects = ["spindle-stop"], source = "haas-mill-ngc" }
+"21" = { source = "haas-mill-ngc" }
+"22" = { source = "haas-mill-ngc" }
+"23" = { source = "haas-mill-ngc" }
+"24" = { source = "haas-mill-ngc" }
+"25" = { source = "haas-mill-ngc" }
+"29" = { source = "haas-mill-ngc" }
+"30" = { effects = ["spindle-stop", "coolant-off", "program-end"], source = "haas-mill-ngc" }
+"31" = { source = "haas-mill-ngc" }
+"33" = { source = "haas-mill-ngc" }
+"34" = { source = "haas-mill-ngc" }
+"35" = { source = "haas-mill-ngc" }
+"36" = { source = "haas-mill-ngc" }
+"39" = { source = "haas-mill-ngc" }
+"41" = { source = "haas-mill-ngc" }
+"42" = { source = "haas-mill-ngc" }
+"46" = { source = "haas-mill-ngc" }
+"48" = { source = "haas-mill-ngc" }
+"50" = { source = "haas-mill-ngc" }
+"51" = { source = "haas-mill-ngc" }
+"52" = { source = "haas-mill-ngc" }
+"53" = { source = "haas-mill-ngc" }
+"54" = { source = "haas-mill-ngc" }
+"55" = { source = "haas-mill-ngc" }
+"59" = { source = "haas-mill-ngc" }
+"61" = { source = "haas-mill-ngc" }
+"62" = { source = "haas-mill-ngc" }
+"63" = { source = "haas-mill-ngc" }
+"64" = { source = "haas-mill-ngc" }
+"65" = { source = "haas-mill-ngc" }
+"69" = { source = "haas-mill-ngc" }
+"70" = { source = "haas-mill-ngc" }
+"71" = { source = "haas-mill-ngc" }
+"73" = { source = "haas-mill-ngc" }
+"74" = { source = "haas-mill-ngc" }
+"75" = { source = "haas-mill-ngc" }
+"78" = { source = "haas-mill-ngc" }
+"79" = { source = "haas-mill-ngc" }
+"80" = { source = "haas-mill-ngc" }
+"81" = { source = "haas-mill-ngc" }
+"82" = { source = "haas-mill-ngc" }
+"83" = { source = "haas-mill-ngc" }
+"84" = { source = "haas-mill-ngc" }
+"86" = { source = "haas-mill-ngc" }
+"88" = { source = "haas-mill-ngc" }
+"89" = { effects = ["spindle-stop"], source = "haas-mill-ngc" }
+"90" = { source = "haas-mill-ngc" }
+"91" = { source = "haas-mill-ngc" }
+"95" = { source = "haas-mill-ngc" }
+"96" = { source = "haas-mill-ngc" }
+"97" = { source = "haas-mill-ngc" }
+"98" = { source = "haas-mill-ngc" }
+"99" = { source = "haas-mill-ngc" }
+"104" = { source = "haas-mill-ngc" }
+"105" = { source = "haas-mill-ngc" }
+"109" = { source = "haas-mill-ngc" }
+"116" = { source = "haas-mill-ngc" }
+"117" = { source = "haas-mill-ngc" }
+"130" = { source = "haas-mill-ngc" }
+"131" = { source = "haas-mill-ngc" }
+"138" = { source = "haas-mill-ngc" }
+"139" = { source = "haas-mill-ngc" }
+"158" = { source = "haas-mill-ngc" }
+"159" = { source = "haas-mill-ngc" }
+"160" = { source = "haas-mill-ngc" }
+"161" = { source = "haas-mill-ngc" }
+"162" = { source = "haas-mill-ngc" }
+"163" = { source = "haas-mill-ngc" }
+"180" = { source = "haas-mill-ngc" }
+"181" = { source = "haas-mill-ngc" }
+"199" = { effects = ["program-end"], source = "haas-mill-ngc" }
+"300" = { source = "haas-mill-ngc" }

@@ -80,6 +80,7 @@ fn renumbered(dialect: &Dialect) -> Dialect {
     }
     ours.with_default_units(dialect.default_units())
         .with_default_plane(dialect.default_plane())
+        .with_max_m_codes(dialect.max_m_codes())
 }
 
 /// `source` with the value `v` of every `G` and `M` word written `v + 500`;

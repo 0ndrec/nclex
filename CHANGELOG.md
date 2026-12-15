@@ -8,6 +8,21 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 
 ## [Unreleased]
 
+### Changed
+
+- `haas-mill` revision 5: its `M` codes come from Haas's mill operator's
+  manual for the Next Generation Control, chapter 18 and the page of each
+  code (D-5.1); its `G` codes are unchanged. `M10` and `M11` engage and
+  release the fourth axis brake, `M12` and `M13` the fifth: revision 4 knew
+  only `M11` and `M12`, as the tool unclamp and clamp. `M6` and `M16` change
+  the tool, stop the spindle and switch the coolant off; `M30` also switches
+  the coolant off; `M2` only ends the program; `M89` stops the spindle;
+  `M199` ends the program; all 87 `M` codes of the manual are known, the
+  others without effect, and a block has at most one `M` word, as the manual
+  says. A file
+  based on `haas-mill` revision 4 is refused until it names revision 5. The
+  codes without a source fall from 311 to 282.
+
 ## [0.6.0] - 2026-12-14
 
 Foundations for tools (milestone 6): what editors, checkers and viewers built
