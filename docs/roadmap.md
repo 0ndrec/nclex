@@ -240,7 +240,7 @@ The API as 1.0 will freeze it, and what real programs showed missing:
       `dialect::nctab`
 - [x] Every public enum and struct that may grow is `#[non_exhaustive]`;
       `cargo semver-checks` runs in CI
-- [ ] README, specifications and examples describe 0.7 and nothing else
+- [x] README, specifications and examples describe 0.7 and nothing else
 - [ ] 0.7.0 published on crates.io by the release workflow
 
 ## 1.0 — API freeze
