@@ -57,6 +57,9 @@ struct DataFile {
     incremental_addresses: BTreeMap<String, String>,
     #[serde(default)]
     incremental_addresses_source: Option<String>,
+    /// The source of a word role without an address (M-1.2, D-5.2).
+    #[serde(default)]
+    words_source: Option<String>,
     words: Words,
     codes: Codes,
 }
@@ -69,6 +72,19 @@ struct Words {
     length_offset: String,
     feed: String,
     speed: String,
+}
+
+impl Words {
+    /// Each role with its address, `""` for none.
+    fn roles(&self) -> [(WordRole, &str); 5] {
+        [
+            (WordRole::Tool, &self.tool),
+            (WordRole::RadiusOffset, &self.radius_offset),
+            (WordRole::LengthOffset, &self.length_offset),
+            (WordRole::Feed, &self.feed),
+            (WordRole::Speed, &self.speed),
+        ]
+    }
 }
 
 #[derive(Deserialize)]
@@ -280,15 +296,9 @@ fn every_built_in_dialect_equals_its_data_file() {
             NonZeroU8::new(file.max_m_codes),
             "{name}: M codes per block"
         );
-        let words = [
-            (WordRole::Tool, &file.words.tool),
-            (WordRole::RadiusOffset, &file.words.radius_offset),
-            (WordRole::LengthOffset, &file.words.length_offset),
-            (WordRole::Feed, &file.words.feed),
-            (WordRole::Speed, &file.words.speed),
-        ];
-        for (role, text) in words {
-            assert_eq!(dialect.address(role), one(text), "{name}: {role:?}");
+        for (role, text) in file.words.roles() {
+            let address = (!text.is_empty()).then(|| one(text));
+            assert_eq!(dialect.address(role), address, "{name}: {role:?}");
         }
 
         let codes: Vec<Row> = dialect
@@ -359,6 +369,11 @@ fn every_source_is_listed_and_described() {
                 "incremental_addresses",
                 !file.incremental_addresses.is_empty(),
                 &file.incremental_addresses_source,
+            ),
+            (
+                "words without an address",
+                file.words.roles().iter().any(|(_, text)| text.is_empty()),
+                &file.words_source,
             ),
         ];
         for (key, value, source) in given {
@@ -682,11 +697,23 @@ fn fanuc_turn_revision_5_follows_the_g_code_system_a() {
         .iter()
         .map(|(axis, address)| (axis.as_str(), address.as_str()))
         .collect();
-    assert_eq!(incremental, [("X", "U"), ("Y", "V"), ("Z", "W")]);
+    assert_eq!(
+        incremental,
+        [("C", "H"), ("X", "U"), ("Y", "V"), ("Z", "W")]
+    );
     assert_eq!(
         file.incremental_addresses_source.as_deref(),
         Some(FANUC_DESCRIPTIONS)
     );
+    // The `T` word gives the offset number: no offset words (section 8.1).
+    let words: Vec<_> = file
+        .words
+        .roles()
+        .into_iter()
+        .map(|(_, text)| text)
+        .collect();
+    assert_eq!(words, ["T", "", "", "F", "S"]);
+    assert_eq!(file.words_source.as_deref(), Some(FANUC_DESCRIPTIONS));
     assert_eq!(
         (
             file.default_feed_mode.as_deref(),

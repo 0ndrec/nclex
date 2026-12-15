@@ -47,7 +47,7 @@ fn renumbered(dialect: &Dialect) -> Dialect {
         .and_then(|d| d.with_axes(dialect.axes()))
         .unwrap()
         .with_absolute_arc_centres(dialect.absolute_arc_centres());
-    for role in WordRole::ALL {
+    for &role in WordRole::ALL {
         ours = ours.with_address(role, dialect.address(role)).unwrap();
     }
     let base: Vec<_> = ours.codes().map(|(a, c, _)| (a, c)).collect();
@@ -162,7 +162,8 @@ fn meaning(program: &Program, back: u16) -> Vec<String> {
     );
     out.extend(motion_mode_lines(program.lines()).map(|line| format!("mode {}", line.index())));
     out.extend(
-        tool_changes(program.lines(), dialect.address(WordRole::Tool))
+        (dialect.address(WordRole::Tool).into_iter())
+            .flat_map(|tool| tool_changes(program.lines(), tool))
             .map(|change| format!("tool {} {:?}", change.line().index(), change.tool())),
     );
     out.extend(lint(program).diagnostics().iter().map(|d| {

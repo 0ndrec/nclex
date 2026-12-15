@@ -491,8 +491,25 @@ fn a_role_moves_through_a_free_letter() {
         .and_then(|d| d.with_address(WordRole::RadiusOffset, 'T'))
         .and_then(|d| d.with_address(WordRole::Tool, 'D'))
         .unwrap();
-    assert_eq!(swapped.address(WordRole::Tool), 'D');
-    assert_eq!(swapped.address(WordRole::RadiusOffset), 'T');
+    assert_eq!(swapped.address(WordRole::Tool), Some('D'));
+    assert_eq!(swapped.address(WordRole::RadiusOffset), Some('T'));
+}
+
+#[test]
+fn a_role_without_an_address_frees_its_letter() {
+    // A lathe whose H is the incremental address of C (D-1.7, M-1.2).
+    let taken = shop().with_incremental_addresses([('C', 'H')]);
+    assert_eq!(kind(taken), DialectErrorKind::ConflictingRole('H'));
+    let lathe = shop()
+        .with_address(WordRole::LengthOffset, None)
+        .and_then(|d| d.with_incremental_addresses([('C', 'H')]))
+        .unwrap();
+    assert_eq!(lathe.incremental_axis('H'), Some('C'));
+    // The letter is now taken from the role.
+    assert_eq!(
+        kind(lathe.with_address(WordRole::LengthOffset, 'H')),
+        DialectErrorKind::ConflictingRole('H')
+    );
 }
 
 #[test]
@@ -513,7 +530,11 @@ fn built_in_dialects_keep_the_consistency_rules() {
         let name = dialect.name().to_owned();
         let mut letters: Vec<char> = "GMOIJKR".chars().collect();
         letters.push(dialect.block_address());
-        letters.extend(WordRole::ALL.map(|role| dialect.address(role)));
+        letters.extend(
+            WordRole::ALL
+                .iter()
+                .filter_map(|&role| dialect.address(role)),
+        );
         letters.extend(dialect.axes());
         for (axis, address) in dialect.incremental_addresses() {
             assert!(dialect.is_axis(axis), "{name}: {axis}");
@@ -559,7 +580,7 @@ fn an_incremental_address_moves_one_axis() {
     // No dialect but fanuc-turn has one.
     for dialect in built_in() {
         let expected: &[_] = if dialect.name() == "fanuc-turn" {
-            &[('X', 'U'), ('Y', 'V'), ('Z', 'W')]
+            &[('X', 'U'), ('Y', 'V'), ('Z', 'W'), ('C', 'H')]
         } else {
             &[]
         };
@@ -660,6 +681,9 @@ fn a_dialect_built_from_its_parts_equals_the_original() {
             .and_then(|d| d.with_axes(dialect.axes()))
             .unwrap()
             .with_absolute_arc_centres(dialect.absolute_arc_centres());
+        for &role in WordRole::ALL {
+            rebuilt = rebuilt.with_address(role, dialect.address(role)).unwrap();
+        }
         for (address, code, _) in shop().codes().collect::<Vec<_>>() {
             rebuilt = rebuilt.without_code(address, code).unwrap();
         }
