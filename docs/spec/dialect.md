@@ -357,11 +357,33 @@ sources differ, revision 5 follows NIST. Against revision 4:
 - a block has at most four `M` words (D-1.5), as NIST RS274NGC v3 allows
   (section 3.3.5); GOST 20999-83 gives no limit.
 
+Revision 5 of `haas-mill` takes its `M` codes from Haas's mill operator's
+manual for its current control, by the same rule; its `G` codes stay those of
+revision 4. Through-spindle coolant is not the coolant of the state, which
+`M7`, `M8` and `M9` switch, so the codes that switch only it do not change
+that coolant. Against revision 4:
+
+- `M10` and `M11` engage and release the brake of a fourth axis, `M12` and
+  `M13` that of a fifth, all four known without effect; revision 4 knew only
+  `M11` and `M12`, which nctab's profile took for the tool unclamp and clamp,
+  Haas's `M82` and `M86`;
+- `M6`, and `M16`, which Haas gives the same meaning, change the tool and also
+  stop the spindle and switch the coolant off; `M30` also switches the
+  coolant off; `M2` only ends the program; `M89`, which switches
+  through-spindle coolant off, also stops the spindle; `M199` ends the
+  program;
+- the manual's other `M` codes are known, without effect: `M21` to `M25`,
+  `M29`, `M46`, `M48`, `M51` to `M55`, `M59`, `M61` to `M65`, `M69` to `M71`,
+  `M73` to `M75`, `M78` to `M84`, `M86`, `M90`, `M91`, `M95`, `M96`, `M104`,
+  `M105`, `M109`, `M116`, `M117`, `M130`, `M131`, `M138`, `M139`, `M158` to
+  `M163`, `M180`, `M181` and `M300`;
+- a block has at most one `M` word (D-1.5), as the manual says.
+
 The codes, their sources, where the sources differ and what was left out and
 why are in `docs/research/code-dictionaries.md`. `Dialect::new` and
 `Dialect::default` take the codes and the limit of `generic-iso`, so they
-have these too. The other built-in dialects give no limit until a source
-gives theirs.
+have these too. `fanuc-mill`, `fanuc-turn` and `siemens-iso` give no limit
+until a source gives theirs.
 
 **D-5.2 Sources.** `data/sources.toml` lists the documents the data comes from,
 each with an identifier, title, edition or year, and where it can be obtained.
