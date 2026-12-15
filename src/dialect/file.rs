@@ -131,6 +131,8 @@ pub(super) struct AnyFile {
     complete_codes: Option<Vec<String>>,
     max_m_codes: Option<IntegerValue>,
     implied_point: Option<Vec<String>>,
+    default_feed_mode: Option<String>,
+    incremental_addresses: Option<BTreeMap<String, String>>,
     words: Option<WordsFile>,
     codes: Option<TablesFile>,
     add: Option<TablesFile>,
@@ -277,6 +279,8 @@ struct Parts {
     complete: [bool; 2],
     max_m_codes: Option<NonZeroU8>,
     implied_point: Vec<char>,
+    default_feed_mode: FeedMode,
+    incremental: Vec<(char, char)>,
     codes: BTreeMap<(char, Decimal), Code>,
 }
 
@@ -302,6 +306,8 @@ impl Parts {
             ],
             max_m_codes: dialect.max_m_codes(),
             implied_point: dialect.implied_point().collect(),
+            default_feed_mode: dialect.default_feed_mode,
+            incremental: dialect.incremental_addresses().collect(),
             codes: dialect
                 .codes()
                 .map(|(address, code, entry)| ((address, code), entry.clone()))
@@ -326,6 +332,7 @@ impl Parts {
             feed: 0,
             speed: 0,
         };
+        dialect.incremental = [0; 26];
         dialect.codes = Cow::Owned(Vec::new());
         dialect.complete = 0;
         dialect = dialect
@@ -343,7 +350,11 @@ impl Parts {
                 .with_address(role, address)
                 .map_err(|error| format!("words.{key}: {error}"))?;
         }
-        dialect = dialect.with_axes(self.axes).map_err(at("axes"))?;
+        dialect = dialect
+            .with_axes(self.axes)
+            .map_err(at("axes"))?
+            .with_incremental_addresses(self.incremental)
+            .map_err(at("incremental_addresses"))?;
         for ((address, code), entry) in self.codes {
             dialect = dialect
                 .with_code(address, code, entry)
@@ -367,7 +378,8 @@ impl Parts {
         Ok(dialect
             .with_max_m_codes(self.max_m_codes)
             .with_default_units(self.default_units)
-            .with_default_plane(self.default_plane))
+            .with_default_plane(self.default_plane)
+            .with_default_feed_mode(self.default_feed_mode))
     }
 }
 
@@ -578,7 +590,7 @@ impl TryFrom<AnyFile> for Dialect {
 impl AnyFile {
     /// The keys of format 2 that the form of 0.3 does not have, and whether
     /// the file gives them.
-    fn format_2_keys(&self) -> [(&'static str, bool); 19] {
+    fn format_2_keys(&self) -> [(&'static str, bool); 21] {
         [
             ("name", self.name.is_some()),
             ("base", self.base.is_some()),
@@ -597,6 +609,11 @@ impl AnyFile {
             ("complete_codes", self.complete_codes.is_some()),
             ("max_m_codes", self.max_m_codes.is_some()),
             ("implied_point", self.implied_point.is_some()),
+            ("default_feed_mode", self.default_feed_mode.is_some()),
+            (
+                "incremental_addresses",
+                self.incremental_addresses.is_some(),
+            ),
             ("words", self.words.is_some()),
             ("codes", self.codes.is_some()),
             ("add", self.add.is_some()),
@@ -733,10 +750,13 @@ impl AnyFile {
         } else {
             self.check_complete()?;
             let mut parts = Parts::of(&Dialect::generic_iso());
-            // The two fields a complete file may leave out: none is no limit,
-            // and no address for an implied point.
+            // The fields a complete file may leave out: none is no limit, no
+            // address for an implied point, feed per minute and no
+            // incremental address.
             parts.max_m_codes = None;
             parts.implied_point.clear();
+            parts.default_feed_mode = FeedMode::PerMinute;
+            parts.incremental.clear();
             self.set_fields(&mut parts)?;
             parts
         };
@@ -908,6 +928,12 @@ impl AnyFile {
         if let Some(addresses) = self.implied_point.take() {
             parts.implied_point = chars("implied_point", &addresses)?;
         }
+        if let Some(mode) = self.default_feed_mode.take() {
+            parts.default_feed_mode = feed_mode_value(&mode)?;
+        }
+        if let Some(pairs) = self.incremental_addresses.take() {
+            parts.incremental = incremental_value(&pairs)?;
+        }
         if let Some(words) = self.words.take() {
             let given = [
                 words.tool,
@@ -991,6 +1017,31 @@ fn plane_value(text: &str) -> Result<Plane, String> {
     }
 }
 
+/// The value of `default_feed_mode` (D-3.1).
+fn feed_mode_value(text: &str) -> Result<FeedMode, String> {
+    match text {
+        "per-minute" => Ok(FeedMode::PerMinute),
+        "per-revolution" => Ok(FeedMode::PerRevolution),
+        other => Err(format!(
+            "default_feed_mode: {other:?} is not \"per-minute\" or \"per-revolution\""
+        )),
+    }
+}
+
+/// The value of `incremental_addresses` (D-3.1): pairs of an axis and its
+/// address, each one character.
+fn incremental_value(pairs: &BTreeMap<String, String>) -> Result<Vec<(char, char)>, String> {
+    pairs
+        .iter()
+        .map(|(axis, address)| {
+            Ok((
+                one_char("incremental_addresses: an axis", axis)?,
+                one_char(&format!("incremental_addresses.{axis}"), address)?,
+            ))
+        })
+        .collect()
+}
+
 /// A dialect as written: the complete form of format 2, keys in the order of
 /// D-3.1 (D-3.5).
 #[derive(Serialize)]
@@ -1016,6 +1067,12 @@ pub(super) struct WrittenFile {
     /// Written only when it names an address, as 0.4 wrote a dialect.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     implied_point: Vec<String>,
+    /// Written only when it is per revolution.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    default_feed_mode: Option<&'static str>,
+    /// Written only when an axis has one.
+    #[serde(skip_serializing_if = "WrittenPairs::is_empty")]
+    incremental_addresses: WrittenPairs,
     words: WrittenWords,
     codes: WrittenCodes,
 }
@@ -1035,6 +1092,21 @@ struct WrittenCodes {
     g: WrittenTable,
     #[serde(rename = "M")]
     m: WrittenTable,
+}
+
+/// The incremental addresses, by axis in the order of the axes.
+struct WrittenPairs(Vec<(String, String)>);
+
+impl WrittenPairs {
+    fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl Serialize for WrittenPairs {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_map(self.0.iter().map(|(axis, address)| (axis, address)))
+    }
 }
 
 /// A code table, in increasing value.
@@ -1111,6 +1183,16 @@ impl From<Dialect> for WrittenFile {
                 .collect(),
             max_m_codes: dialect.max_m_codes().map(NonZeroU8::get),
             implied_point: dialect.implied_point().map(String::from).collect(),
+            default_feed_mode: match dialect.default_feed_mode {
+                FeedMode::PerMinute => None,
+                FeedMode::PerRevolution => Some("per-revolution"),
+            },
+            incremental_addresses: WrittenPairs(
+                dialect
+                    .incremental_addresses()
+                    .map(|(axis, address)| (axis.into(), address.into()))
+                    .collect(),
+            ),
             words: WrittenWords {
                 tool: address(WordRole::Tool),
                 radius_offset: address(WordRole::RadiusOffset),

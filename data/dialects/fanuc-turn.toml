@@ -5,7 +5,7 @@ comment = [";", "()"]
 program_delimiters = ["%"]
 block_skip = "/"
 block_number = "N"
-axes = ["X", "Y", "Z", "B", "C", "U", "W"]
+axes = ["X", "Y", "Z", "B", "C"]
 arc_centres = "incremental"
 arc_tolerance_mm = "0.002"
 arc_tolerance_inch = "0.0002"
@@ -14,6 +14,10 @@ radius_tolerance_inch = "0.0003"
 default_units = "mm"
 default_plane = "zx"
 complete_codes = ["G", "M"]
+default_feed_mode = "per-revolution"
+default_feed_mode_source = "fanuc-0i-f-descriptions"
+incremental_addresses = { X = "U", Y = "V", Z = "W" }
+incremental_addresses_source = "fanuc-0i-f-descriptions"
 
 [words]
 tool = "T"
@@ -23,59 +27,56 @@ feed = "F"
 speed = "S"
 
 [codes.G]
-"0" = { effects = ["rapid"] }
-"1" = { effects = ["linear"] }
-"2" = { effects = ["arc-cw"] }
-"3" = { effects = ["arc-ccw"] }
-"4" = {}
-"10" = {}
-"17" = { effects = ["plane-xy"] }
-"18" = { effects = ["plane-zx"] }
-"19" = { effects = ["plane-yz"] }
-"20" = { effects = ["inch"] }
-"21" = { effects = ["mm"] }
-"28" = { effects = ["reference-return"] }
-"30" = { effects = ["reference-return"] }
-"32" = {}
-"40" = { effects = ["comp-off"] }
-"41" = { effects = ["comp-left"] }
-"42" = { effects = ["comp-right"] }
-"50" = {}
-"52" = {}
-"53" = { effects = ["reference-return"] }
-"54" = {}
-"55" = {}
-"56" = {}
-"57" = {}
-"58" = {}
-"59" = {}
-"65" = {}
-"70" = {}
-"71" = {}
-"72" = {}
-"73" = { effects = ["cycle"] }
-"74" = { effects = ["cycle"] }
-"75" = {}
-"76" = { effects = ["cycle"] }
-"80" = { effects = ["cancel-cycle"] }
-"81" = { effects = ["cycle"] }
-"82" = { effects = ["cycle"] }
-"83" = { effects = ["cycle"] }
-"84" = { effects = ["cycle"] }
-"85" = { effects = ["cycle"] }
-"86" = { effects = ["cycle"] }
-"87" = { effects = ["cycle"] }
-"88" = { effects = ["cycle"] }
-"89" = { effects = ["cycle"] }
-"90" = { effects = ["absolute"] }
-"91" = { effects = ["incremental"] }
-"92" = {}
-"94" = { effects = ["feed-per-minute"] }
-"95" = { effects = ["feed-per-revolution"] }
-"96" = {}
-"97" = {}
-"98" = {}
-"99" = {}
+"0" = { effects = ["rapid"], source = "fanuc-0i-f-handbook" }
+"1" = { effects = ["linear"], source = "fanuc-0i-f-handbook" }
+"2" = { effects = ["arc-cw"], source = "fanuc-0i-f-handbook" }
+"3" = { effects = ["arc-ccw"], source = "fanuc-0i-f-handbook" }
+"4" = { effects = ["no-move"], source = "fanuc-0i-f-handbook" }
+"10" = { effects = ["no-move"], source = "fanuc-0i-f-handbook" }
+"17" = { effects = ["plane-xy"], source = "fanuc-0i-f-handbook" }
+"18" = { effects = ["plane-zx"], source = "fanuc-0i-f-handbook" }
+"19" = { effects = ["plane-yz"], source = "fanuc-0i-f-handbook" }
+"20" = { effects = ["inch"], source = "fanuc-0i-f-handbook" }
+"21" = { effects = ["mm"], source = "fanuc-0i-f-handbook" }
+"28" = { effects = ["reference-return"], source = "fanuc-0i-f-handbook" }
+"30" = { effects = ["reference-return"], source = "fanuc-0i-f-handbook" }
+"32" = { source = "fanuc-0i-f-handbook" }
+"40" = { effects = ["comp-off"], source = "fanuc-0i-f-handbook" }
+"41" = { effects = ["comp-left"], source = "fanuc-0i-f-handbook" }
+"42" = { effects = ["comp-right"], source = "fanuc-0i-f-handbook" }
+"50" = { effects = ["set-position"], source = "fanuc-0i-f-descriptions" }
+"52" = { effects = ["no-move"], source = "fanuc-0i-f-handbook" }
+"53" = { effects = ["reference-return"], source = "fanuc-0i-f-handbook" }
+"54" = { source = "fanuc-0i-f-handbook" }
+"55" = { source = "fanuc-0i-f-handbook" }
+"56" = { source = "fanuc-0i-f-handbook" }
+"57" = { source = "fanuc-0i-f-handbook" }
+"58" = { source = "fanuc-0i-f-handbook" }
+"59" = { source = "fanuc-0i-f-handbook" }
+"65" = { effects = ["call"], source = "fanuc-0i-f-handbook" }
+"70" = { effects = ["no-move"], source = "fanuc-0i-f-descriptions" }
+"71" = { effects = ["call"], source = "fanuc-0i-f-descriptions" }
+"72" = { effects = ["call"], source = "fanuc-0i-f-descriptions" }
+"73" = { effects = ["call"], source = "fanuc-0i-f-descriptions" }
+"74" = { effects = ["call"], source = "fanuc-0i-f-descriptions" }
+"75" = { effects = ["call"], source = "fanuc-0i-f-descriptions" }
+"76" = { effects = ["call"], source = "fanuc-0i-f-descriptions" }
+"80" = { effects = ["cancel-cycle"], source = "fanuc-0i-f-handbook" }
+"81" = { effects = ["cycle"], source = "fanuc-0i-f-handbook" }
+"82" = { effects = ["cycle"], source = "fanuc-0i-f-handbook" }
+"83" = { effects = ["cycle"], source = "fanuc-0i-f-handbook" }
+"84" = { effects = ["cycle"], source = "fanuc-0i-f-handbook" }
+"85" = { effects = ["cycle"], source = "fanuc-0i-f-handbook" }
+"87" = { effects = ["cycle"], source = "fanuc-0i-f-handbook" }
+"88" = { effects = ["cycle"], source = "fanuc-0i-f-handbook" }
+"89" = { effects = ["cycle"], source = "fanuc-0i-f-handbook" }
+"90" = { effects = ["cycle", "no-move"], source = "fanuc-0i-f-descriptions" }
+"92" = { effects = ["cycle", "no-move"], source = "fanuc-0i-f-descriptions" }
+"94" = { effects = ["cycle", "no-move"], source = "fanuc-0i-f-descriptions" }
+"96" = { source = "fanuc-0i-f-handbook" }
+"97" = { source = "fanuc-0i-f-handbook" }
+"98" = { effects = ["feed-per-minute"], source = "fanuc-0i-f-handbook" }
+"99" = { effects = ["feed-per-revolution"], source = "fanuc-0i-f-handbook" }
 
 [codes.M]
 "0" = {}
