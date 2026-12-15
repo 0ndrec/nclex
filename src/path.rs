@@ -499,17 +499,7 @@ fn measure_move(
             _ => Err(Reason::Position),
         }
     };
-    // Another axis moves when it is known at only one end or at both ends
-    // with different values (M-4.2).
-    if dialect
-        .axes()
-        .filter(|axis| !matches!(axis, 'X' | 'Y' | 'Z'))
-        .any(|axis| match (state.start(axis), state.position(axis)) {
-            (None, None) => false,
-            (Some(start), Some(end)) => start != end,
-            _ => true,
-        })
-    {
+    if state.moves_other_axis() {
         return Err(Reason::Axis);
     }
     let moves = [travel('X')?, travel('Y')?, travel('Z')?];

@@ -472,6 +472,25 @@ impl State {
         self.axes.start(slot(axis)?)
     }
 
+    /// Whether the line moves an axis other than `X`, `Y` and `Z`: one known
+    /// at only one end, or at both ends with different values (M-4.2). Only
+    /// the axes the line set can have moved.
+    pub(crate) fn moves_other_axis(&self) -> bool {
+        // The slots of `X`, `Y` and `Z`.
+        const XYZ: u32 = bit(23) | bit(24) | bit(25);
+        let mut others = self.axes.moved & !XYZ;
+        while others != 0 {
+            let slot = others.trailing_zeros() as usize;
+            others &= others - 1;
+            match (self.axes.start(slot), self.axes.end(slot)) {
+                (None, None) => {}
+                (Some(start), Some(end)) if start == end => {}
+                _ => return true,
+            }
+        }
+        false
+    }
+
     /// Applies `line` (M-2.3 to M-2.7), reading its packed tokens: one pass
     /// for the line's kind, one over its words, and one over its axis words if
     /// it has any. `tests::apply_reference` is the same rules over decoded
@@ -1741,6 +1760,18 @@ mod tests {
                 fast.apply(line, &words);
                 apply_reference(&mut reference, line, &words);
                 prop_assert_eq!(&fast, &reference, "line {:?}", line.content());
+                // The moved mask finds the same other axes as a scan of the
+                // dialect's axes.
+                let scanned = program
+                    .dialect()
+                    .axes()
+                    .filter(|axis| !matches!(axis, 'X' | 'Y' | 'Z'))
+                    .any(|axis| match (fast.start(axis), fast.position(axis)) {
+                        (None, None) => false,
+                        (Some(start), Some(end)) => start != end,
+                        _ => true,
+                    });
+                prop_assert_eq!(fast.moves_other_axis(), scanned, "line {:?}", line.content());
             }
         }
     }
