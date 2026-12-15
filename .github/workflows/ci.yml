@@ -127,7 +127,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      # No cache: the job installs one pinned package, and the repository has
+      # no Python lock file for a cache key (setup-uv warns without one).
       - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: false
       - name: Regenerate the reference with the pinned nctab release
         run: uv run --no-project --with nctab==0.2.1 python -I tests/differential/generate.py
       - name: The committed reference is current
