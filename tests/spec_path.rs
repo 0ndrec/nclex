@@ -152,11 +152,44 @@ fn m_4_2_an_axis_known_at_one_end_only() {
 
 #[test]
 fn m_4_2_only_x_y_z_count() {
-    assert_eq!(last("G0 X0 Y0 Z0\nG1 X1 A90"), linear("1"));
-    assert_eq!(last("G0 X0 Y0 Z0 A0\nG1 A90"), linear("0"));
+    // An axis that does not move: unknown at both ends, or equal ends.
+    assert_eq!(last("G0 X0 Y0 Z0\nG1 X1"), linear("1"));
+    assert_eq!(last("G0 X0 Y0 Z0 A90\nG1 X1 A90"), linear("1"));
+    assert_eq!(last("G0 X0 Y0 Z0 A90\nG1 X1 A90.000"), linear("1"));
     let lathe = Dialect::fanuc_mill().with_axes("XZ".chars()).unwrap();
     let p = Program::new("G0 X0 Z0\nG1 X3 Z4 Y7", lathe).unwrap();
     assert_eq!(last_in(&p, 3), linear("5"), "Y is not an axis here");
+}
+
+#[test]
+fn m_4_2_a_line_that_moves_another_axis_is_not_measured() {
+    let axis = Measure::Unmeasured(Reason::Axis);
+    assert_eq!(last("G0 X0 Y0 Z0 A0\nG1 A90"), axis, "a turn alone");
+    assert_eq!(
+        last("G0 X0 Y0 Z0 A0\nG1 X1 A90"),
+        axis,
+        "a turn with a move"
+    );
+    assert_eq!(last("G0 X0 Y0 Z0\nG1 X1 A90"), axis, "A known at one end");
+    assert_eq!(
+        last("G0 X0 Y0 Z0 A0\nG1 X1 A#1"),
+        axis,
+        "A unknown at the end"
+    );
+    let p = Program::new("G0 X0 Y0 Z0 W0\nG1 W5", Dialect::generic_iso()).unwrap();
+    assert_eq!(last_in(&p, 3), axis, "a linear axis beside Z");
+    assert_eq!(last("G0 X0 Y0 Z0 A0\nG1 X#2 A90"), axis, "before position");
+    assert_eq!(last("G0 X0 Y0 Z0 A0\nG2 X10 Y0 A90"), axis, "before centre");
+    assert_eq!(
+        last("G0 X0 Y0 Z0 A0\nG81 X1 Z-5 R1 A90"),
+        Measure::Unmeasured(Reason::Cycle),
+        "a cycle first"
+    );
+    // A lathe's incremental address moves X, which is measured.
+    let p = Program::new("G0 X0 Z0\nG1 U-2. W-1.", Dialect::fanuc_turn()).unwrap();
+    assert_eq!(last_in(&p, 3), linear("2.236"));
+    let p = Program::new("G0 X0 Z0 C0\nG1 H90.", Dialect::fanuc_turn()).unwrap();
+    assert_eq!(last_in(&p, 3), axis, "H moves C");
 }
 
 #[test]
@@ -322,7 +355,11 @@ fn m_4_6_absolute_centres() {
 #[test]
 fn m_4_7_helical_arcs() {
     assert_eq!(last("G0 X10 Y0 Z0\nG3 X10 Y0 Z5 I-10"), arc("63.031"));
-    assert_eq!(last("G0 X10 Y0 Z0\nG3 X10 Y0 I-10 A5"), arc("62.832"));
+    assert_eq!(last("G0 X10 Y0 Z0 A5\nG3 X10 Y0 I-10 A5"), arc("62.832"));
+    assert_eq!(
+        last("G0 X10 Y0 Z0 A0\nG3 X10 Y0 I-10 A5"),
+        Measure::Unmeasured(Reason::Axis)
+    );
 }
 
 #[test]
