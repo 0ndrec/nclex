@@ -77,9 +77,11 @@ speed = "S"
 "89" = { effects = ["cycle"] }
 "90" = { effects = ["absolute"] }
 "91" = { effects = ["incremental"] }
-"92" = { effects = ["set-position"], source = "fanuc-0i-f-descriptions" }
+"92" = { effects = ["speed-limit", "set-position"], source = "fanuc-0i-f-descriptions" }
 "94" = { effects = ["feed-per-minute"] }
 "95" = { effects = ["feed-per-revolution"] }
+"96" = { effects = ["speed-surface"], source = "fanuc-0i-f-handbook" }
+"97" = { effects = ["speed-rpm"], source = "fanuc-0i-f-handbook" }
 "98" = {}
 "99" = {}
 

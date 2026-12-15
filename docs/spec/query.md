@@ -55,7 +55,9 @@ line, then of position.
 **S-3.1 Tool changes.** `tool_changes(lines, address)` yields the lines whose
 first word with `address` (in practice `T`) selects a different tool from the
 last tool change before it: its tool is the word's value when that is an integer
-number, and none otherwise. A line whose tool is none is always a change; a line
+number, and none otherwise; when the line's dialect has tool offset digits
+(D-1.8), the value from 0 without them, so `T0101` then `T0102` is one
+change, and none for a negative value. A line whose tool is none is always a change; a line
 whose tool equals the last change's tool is not. The first line with the
 address is a change.
 

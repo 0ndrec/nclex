@@ -200,7 +200,8 @@ M03/M04 starts the spindle` (the first code of each of the two effects, those
 the dialect has, joined by `/`).
 
 **N-4.4 `SpeedWithoutSpindle`.** Only when the dialect has a speed address
-and a code of `spindle-cw` or `spindle-ccw`. A line that has a speed word, whose state's
+and a code of `spindle-cw` or `spindle-ccw`. A line that has a speed word and
+no code of `speed-limit` (its speed word is a limit, as in `G50 S3000`), whose state's
 spindle is stopped and that has neither effect gets an info
 `speed-without-spindle`: `S word without M03/M04 on the block` (the dialect's
 speed address; the codes as in N-4.3).

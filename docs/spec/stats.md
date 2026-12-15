@@ -35,7 +35,9 @@ statistics give each code used and its number of uses, by address (`G` before
 number that does not fit (L-5.2), uses none.
 
 **T-2.2 Tools.** A word with the dialect's tool address (M-1.2) whose value is
-an integer names that tool. The statistics give each tool named once, in the
+an integer names that tool; with tool offset digits (D-1.8), the value from 0
+without them, so `T0303` and `T0304` name tool 3, and a negative value names
+none. The statistics give each tool named once, in the
 order of the first word that names it. A tool word with a fraction or an
 expression names none.
 
@@ -43,8 +45,10 @@ expression names none.
 the dialect's feed address (M-1.2) whose value is a number, and the same for
 its speed address; none without such a word. Of two words with equal values,
 the earlier one's value is kept, as written. The values are those of the
-words: they are compared as numbers whatever the feed mode, the units or the
-other words of their lines.
+words: they are compared as numbers whatever the feed mode, the speed mode,
+the units or the other words of their lines, except that a speed word on a
+line with a code that has the effect `speed-limit` (D-1.4) is a limit, not a
+speed: neither this range nor T-2.4 counts it.
 
 **T-2.4 Words left out.** The number of words that T-2.1 to T-2.3 leave out,
 for codes, tools, feeds and speeds apart: `G` and `M` words that use no code,
@@ -72,13 +76,14 @@ units, positions in both are compared as numbers.
 **T-3.3 Path lengths.** The path lengths of the lines (M-4.9), each length
 rounded to `digits` fraction digits (M-4.1).
 
-**T-3.4 Units and feed modes.** The number of motion lines (M-2.7) in each of
-the units, and the number of motion lines whose motion is linear, an arc or a
-canned cycle in each feed mode (M-2.1). The path lengths add lengths in the
-units of their lines (M-4.9), the extents compare positions as written (T-3.2),
-and the range of feeds compares feeds whatever the mode (T-2.3): where a
-program has motion lines in both units, or such lines in both feed modes, these
-numbers show that its totals, extents or range of feeds mix the two.
+**T-3.4 Units, feed modes and speed modes.** The number of motion lines
+(M-2.7) in each of the units, and the number of motion lines whose motion is
+linear, an arc or a canned cycle in each feed mode and in each speed mode
+(M-2.1). The path lengths add lengths in the units of their lines (M-4.9),
+the extents compare positions as written (T-3.2), and the ranges of feeds and
+speeds compare values whatever the mode (T-2.3): where a program has motion
+lines in both units, or such lines in both feed modes or both speed modes,
+these numbers show that its totals, extents or ranges mix the two.
 
 **T-3.5 Cost.** Motion statistics are a fixed-size value; adding a line
 allocates nothing.

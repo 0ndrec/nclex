@@ -223,6 +223,7 @@ it under a name of your own, as above.
 | `implied_point` | a list of letters other than `G` and `M`; may be left out | The addresses on which a number without a decimal point is read in the control's least input increment | [D-1.6](spec/dialect.md) |
 | `incremental_addresses` | a table from axes to letters, such as `{ X = "U", Z = "W" }`; may be left out | The address whose words move each axis by their value in either distance mode | [D-1.7](spec/dialect.md) |
 | `default_feed_mode` | `"per-minute"` or `"per-revolution"`; may be left out, for per minute | The feed mode of the lines before the first feed mode code | M-2.2 |
+| `tool_offset_digits` | an integer from 1 to 3; may be left out, for none | How many of the lowest digits of a tool word are the offset number, as the machine is set | [D-1.8](spec/dialect.md) |
 | `[words]` | `tool`, `radius_offset`, `length_offset`, `feed`, `speed`: one letter each, or `""` for none | The addresses of the tool, offset, feed and speed words; `""` when the control has no such word | M-1.2 |
 | `[codes.G]`, `[codes.M]` | code entries | The codes the control knows (section 6) | D-1.3 |
 
@@ -305,6 +306,7 @@ The effects ([D-1.4](spec/dialect.md)):
 | length compensation | `length-comp-off`, `length-comp-positive`, `length-comp-negative` |
 | units | `inch`, `mm` |
 | feed mode | `feed-per-minute`, `feed-per-revolution` |
+| speed | `speed-rpm`, `speed-surface`, `speed-limit` |
 | axis words | `reference-return`, `no-move`, `call`, `set-position` |
 | spindle | `spindle-cw`, `spindle-ccw`, `spindle-stop` |
 | coolant | `coolant-on`, `coolant-off` |
@@ -343,10 +345,26 @@ from a contour written after them: the contour is walked once, and the passes
 are not counted, so the path length is a lower bound there.
 
 **A lathe's `T` word.** On a Fanuc lathe `T0303` selects tool 3 and offset 3
-in one word; nclex keeps the word's value, 303, as the state's tool, and
-`fanuc-turn` has no offset words ([D-5.1](spec/dialect.md)). Split the value
-yourself when you need the two numbers: how many digits are the offset is a
-parameter of the control, one to three.
+in one word: how many of the lowest digits are the offset, one to three, is a
+parameter of the machine. Give it as `tool_offset_digits` in a file based on
+`fanuc-turn` ([D-1.8](spec/dialect.md)): with `tool_offset_digits = 2` the
+state has tool 3 and offsets 3, the statistics list tool 3, and `T0303` then
+`T0304` is one tool change. Without the key nclex keeps the whole value, 303,
+as the tool.
+
+**What the `S` word is.** `G96` makes `S` a surface speed that the control
+keeps by changing the spindle speed, `G97` makes it the spindle speed in
+revolutions per minute, and on a Fanuc lathe `G50 S3000` sets the highest
+spindle speed instead ([M-2.5](spec/state.md)). Give such codes
+`speed-surface`, `speed-rpm` and `speed-limit`: the state then keeps the speed
+mode and the speed limit apart from the speed, `speed-without-spindle` says
+nothing on `G50 S3000`, and the motion statistics count the lines in each
+speed mode, so a range of `S` values that mixes the two shows.
+
+**Axes other than `X`, `Y` and `Z`.** A line in which a rotary axis or an
+axis beside `X`, `Y` or `Z` moves is not measured, with the reason *axis*
+([M-4.2](spec/state.md)): its share of the path depends on the machine. Its
+positions are kept as written.
 
 **Text that is not NC code.** Some CAM systems can mark each line of their
 output with where it came from, for example a prefix `[L0067, B000020]` that

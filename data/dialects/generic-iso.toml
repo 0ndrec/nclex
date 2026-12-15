@@ -71,8 +71,8 @@ speed = "S"
 "91" = { effects = ["incremental"], source = "nist-rs274ngc-v3" }
 "94" = { effects = ["feed-per-minute"], source = "nist-rs274ngc-v3" }
 "95" = { effects = ["feed-per-revolution"], source = "gost-20999-83" }
-"96" = { source = "gost-20999-83" }
-"97" = { source = "gost-20999-83" }
+"96" = { effects = ["speed-surface"], source = "gost-20999-83" }
+"97" = { effects = ["speed-rpm"], source = "gost-20999-83" }
 "98" = { source = "nist-rs274ngc-v3" }
 "99" = { source = "nist-rs274ngc-v3" }
 

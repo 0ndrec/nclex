@@ -125,8 +125,9 @@ const PROFILES: [Expected; 5] = [
 /// The effects and codes of the profile of a built-in dialect whose data is
 /// nctab's (D-5.1) are those of the built-in dialect, but for the length
 /// compensation codes, which the adapter makes known in every profile, and
-/// for the effects `no-move`, `call` and `set-position`, which nctab has not
-/// (M-1.1) and the built-in dialects take from their sources.
+/// for the effects of the axis-words and speed groups, which nctab has not
+/// (M-1.1) and the built-in dialects take from their sources, with the codes
+/// `G96` and `G97` that `fanuc-mill` knows from them.
 fn assert_same_codes_as_built_in(dialect: &Dialect) {
     let name = dialect.name();
     let built_in = Dialect::built_in(name).unwrap();
@@ -142,7 +143,14 @@ fn assert_same_codes_as_built_in(dialect: &Dialect) {
     let theirs: Vec<_> = effects(&built_in)
         .into_iter()
         .filter(|&(_, _, effect)| {
-            !matches!(effect, Effect::NoMove | Effect::Call | Effect::SetPosition)
+            !matches!(
+                effect,
+                Effect::NoMove
+                    | Effect::Call
+                    | Effect::SetPosition
+                    | Effect::SpeedMode(_)
+                    | Effect::SpeedLimit
+            )
         })
         .collect();
     assert_eq!(ours, theirs, "{name}: effects");
@@ -151,7 +159,14 @@ fn assert_same_codes_as_built_in(dialect: &Dialect) {
         .map(|(a, c, _)| (a, c))
         .filter(|&(a, c)| !length(a, c))
         .collect();
-    let built: Vec<_> = built_in.codes().map(|(a, c, _)| (a, c)).collect();
+    let sourced = |address: char, code: Decimal| {
+        name == "fanuc-mill" && address == 'G' && ["96", "97"].map(dec).contains(&code)
+    };
+    let built: Vec<_> = built_in
+        .codes()
+        .map(|(a, c, _)| (a, c))
+        .filter(|&(a, c)| !sourced(a, c))
+        .collect();
     assert_eq!(codes, built, "{name}: codes");
 }
 

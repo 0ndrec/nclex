@@ -230,6 +230,9 @@ The API as 1.0 will freeze it, and what real programs showed missing:
       `G90`, `G92` and `G94` as turning cycles
 - [x] Word roles without an address, for a control without such a word: a
       Fanuc lathe's `T` word gives the offset number, and its `H` moves `C`
+- [x] What the machine decides, as dialect data: the tool offset digits of
+      the `T` word (`T0303`), the speed group (`G96`, `G97`, `G50 S`); and no
+      path length for a move of a rotary or other axis beside `X Y Z`
 - [x] Feature `sim` renamed `state`: it gives the modal state and path
       lengths, not a simulation
 - [x] Dialect files without `format` (the form of 0.3, deprecated in 0.4) are

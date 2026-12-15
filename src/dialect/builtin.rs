@@ -5,8 +5,8 @@
 
 use super::{Builtin, row};
 use crate::modal::{
-    Compensation, Distance, Effect as E, FeedMode, LengthCompensation, Motion, Plane, Spindle,
-    Units,
+    Compensation, Distance, Effect as E, FeedMode, LengthCompensation, Motion, Plane, SpeedMode,
+    Spindle, Units,
 };
 
 /// `fanuc-mill`, revision 5.
@@ -73,9 +73,11 @@ pub(super) const FANUC_MILL: Builtin = Builtin {
         row(b'G', 89, 0, &[E::Motion(Motion::Cycle(89))], None),
         row(b'G', 90, 0, &[E::Distance(Distance::Absolute)], None),
         row(b'G', 91, 0, &[E::Distance(Distance::Incremental)], None),
-        row(b'G', 92, 0, &[E::SetPosition], None),
+        row(b'G', 92, 0, &[E::SpeedLimit, E::SetPosition], None),
         row(b'G', 94, 0, &[E::FeedMode(FeedMode::PerMinute)], None),
         row(b'G', 95, 0, &[E::FeedMode(FeedMode::PerRevolution)], None),
+        row(b'G', 96, 0, &[E::SpeedMode(SpeedMode::Surface)], None),
+        row(b'G', 97, 0, &[E::SpeedMode(SpeedMode::Rpm)], None),
         row(b'G', 98, 0, &[], None),
         row(b'G', 99, 0, &[], None),
         row(b'M', 0, 0, &[], None),
@@ -122,7 +124,7 @@ pub(super) const FANUC_TURN: Builtin = Builtin {
         row(b'G', 40, 0, &[E::Compensation(Compensation::Off)], None),
         row(b'G', 41, 0, &[E::Compensation(Compensation::Left)], None),
         row(b'G', 42, 0, &[E::Compensation(Compensation::Right)], None),
-        row(b'G', 50, 0, &[E::SetPosition], None),
+        row(b'G', 50, 0, &[E::SpeedLimit, E::SetPosition], None),
         row(b'G', 52, 0, &[E::NoMove], None),
         row(b'G', 53, 0, &[E::ReferenceReturn], None),
         row(b'G', 54, 0, &[], None),
@@ -151,8 +153,8 @@ pub(super) const FANUC_TURN: Builtin = Builtin {
         row(b'G', 90, 0, &[E::Motion(Motion::Cycle(90)), E::NoMove], None),
         row(b'G', 92, 0, &[E::Motion(Motion::Cycle(92)), E::NoMove], None),
         row(b'G', 94, 0, &[E::Motion(Motion::Cycle(94)), E::NoMove], None),
-        row(b'G', 96, 0, &[], None),
-        row(b'G', 97, 0, &[], None),
+        row(b'G', 96, 0, &[E::SpeedMode(SpeedMode::Surface)], None),
+        row(b'G', 97, 0, &[E::SpeedMode(SpeedMode::Rpm)], None),
         row(b'G', 98, 0, &[E::FeedMode(FeedMode::PerMinute)], None),
         row(b'G', 99, 0, &[E::FeedMode(FeedMode::PerRevolution)], None),
         row(b'M', 0, 0, &[], None),
@@ -483,8 +485,8 @@ pub(super) const GENERIC_ISO: Builtin = Builtin {
         row(b'G', 91, 0, &[E::Distance(Distance::Incremental)], None),
         row(b'G', 94, 0, &[E::FeedMode(FeedMode::PerMinute)], None),
         row(b'G', 95, 0, &[E::FeedMode(FeedMode::PerRevolution)], None),
-        row(b'G', 96, 0, &[], None),
-        row(b'G', 97, 0, &[], None),
+        row(b'G', 96, 0, &[E::SpeedMode(SpeedMode::Surface)], None),
+        row(b'G', 97, 0, &[E::SpeedMode(SpeedMode::Rpm)], None),
         row(b'G', 98, 0, &[], None),
         row(b'G', 99, 0, &[], None),
         row(b'M', 0, 0, &[], None),

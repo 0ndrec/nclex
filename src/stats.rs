@@ -31,6 +31,7 @@ use core::ops::RangeInclusive;
 
 use crate::dialect::WordRole;
 use crate::lex::{LineKind, Value};
+use crate::modal::Effect;
 use crate::number::Decimal;
 use crate::program::{Line, Lines};
 
@@ -128,6 +129,12 @@ impl Statistics {
         let tool = dialect.address(WordRole::Tool);
         let feed = dialect.address(WordRole::Feed);
         let speed = dialect.address(WordRole::Speed);
+        let divisor = dialect
+            .tool_offset_digits()
+            .map(|digits| 10_i64.pow(u32::from(digits)));
+        // The line's speed words, kept until it is known whether a code of
+        // the line makes them a limit (T-2.3).
+        let (mut speeds, mut speeds_left_out, mut limit) = (None, 0, false);
         let mut words = line.tokens();
         while let Some((address, value)) = words.next_word_value() {
             let number = match value {
@@ -139,12 +146,26 @@ impl Statistics {
                     Some(number) => {
                         let code = (address, number.without_trailing_zeros());
                         *self.codes.entry(code).or_insert(0) += 1;
+                        limit |= number
+                            .to_i64()
+                            .and_then(|code| u16::try_from(code).ok())
+                            .is_some_and(|code| {
+                                dialect.effects(address, code).contains(Effect::SpeedLimit)
+                            });
                     }
                     None => self.codes_left_out += 1,
                 }
             }
             if Some(address) == tool {
-                match number.and_then(Decimal::to_i64) {
+                let value = number.and_then(Decimal::to_i64);
+                let value = match divisor {
+                    // The value without its offset digits (T-2.2).
+                    Some(divisor) => value
+                        .filter(|&value| value >= 0)
+                        .map(|value| value / divisor),
+                    None => value,
+                };
+                match value {
                     Some(tool) => {
                         if self.named.insert(tool) {
                             self.tools.push(tool);
@@ -161,10 +182,17 @@ impl Statistics {
             }
             if Some(address) == speed {
                 match number {
-                    Some(number) => widen(&mut self.speeds, number),
-                    None => self.speeds_left_out += 1,
+                    Some(number) => widen(&mut speeds, number),
+                    None => speeds_left_out += 1,
                 }
             }
+        }
+        if !limit {
+            if let Some((least, greatest)) = speeds {
+                widen(&mut self.speeds, least);
+                widen(&mut self.speeds, greatest);
+            }
+            self.speeds_left_out += speeds_left_out;
         }
     }
 
@@ -431,7 +459,7 @@ mod motion {
     use core::ops::RangeInclusive;
 
     use super::widen;
-    use crate::modal::{FeedMode, Motion, Units};
+    use crate::modal::{FeedMode, Motion, SpeedMode, Units};
     use crate::number::Decimal;
     use crate::path::{PathLengths, measure};
     use crate::program::{Line, Program};
@@ -465,6 +493,8 @@ mod motion {
         units: [usize; 2],
         /// Fed motion lines by feed mode, in the order of `feed_slot`.
         feed_modes: [usize; 2],
+        /// Fed motion lines by speed mode, in the order of `speed_slot`.
+        speed_modes: [usize; 2],
     }
 
     impl MotionStatistics {
@@ -486,6 +516,7 @@ mod motion {
                 digits,
                 units: [0; 2],
                 feed_modes: [0; 2],
+                speed_modes: [0; 2],
             }
         }
 
@@ -527,6 +558,9 @@ mod motion {
                 }
                 let fed = !matches!(state.motion(), Some(Motion::Rapid) | None);
                 if let Some(count) = self.feed_modes.get_mut(feed_slot(state.feed_mode())) {
+                    *count += usize::from(fed);
+                }
+                if let Some(count) = self.speed_modes.get_mut(speed_slot(state.speed_mode())) {
                     *count += usize::from(fed);
                 }
             }
@@ -619,6 +653,31 @@ mod motion {
                 .unwrap_or_default()
         }
 
+        /// The number of motion lines whose motion is linear, an arc or a
+        /// canned cycle, in speed mode `mode` (T-3.4). With such lines in
+        /// both modes, the range of speeds (T-2.3) mixes spindle speeds and
+        /// surface speeds.
+        ///
+        /// ```
+        /// use nclex::dialect::Dialect;
+        /// use nclex::modal::SpeedMode;
+        /// use nclex::program::Program;
+        /// use nclex::stats::motion_statistics;
+        ///
+        /// let text = "G97 S1000 M3\nG1 X50 Z0 F0.2\nG96 S180\nG1 X20\nX10\n";
+        /// let stats = motion_statistics(&Program::new(text, Dialect::fanuc_turn())?, 3);
+        /// let modes = [SpeedMode::Rpm, SpeedMode::Surface].map(|mode| stats.speed_moves_in(mode));
+        /// assert_eq!(modes, [1, 2]);
+        /// # Ok::<(), Box<dyn std::error::Error>>(())
+        /// ```
+        #[must_use]
+        pub fn speed_moves_in(&self, mode: SpeedMode) -> usize {
+            self.speed_modes
+                .get(speed_slot(mode))
+                .copied()
+                .unwrap_or_default()
+        }
+
         fn extent_mut(&mut self, axis: char) -> Option<&mut Option<(Decimal, Decimal)>> {
             self.extents.get_mut(slot(axis)?)
         }
@@ -647,11 +706,14 @@ mod motion {
             let units = [Units::Millimetre, Units::Inch].map(|units| (units, self.moves_in(units)));
             let modes = [FeedMode::PerMinute, FeedMode::PerRevolution]
                 .map(|mode| (mode, self.feed_moves_in(mode)));
+            let speed_modes =
+                [SpeedMode::Rpm, SpeedMode::Surface].map(|mode| (mode, self.speed_moves_in(mode)));
             f.debug_struct("MotionStatistics")
                 .field("extents", &Extents(&self.extents))
                 .field("path", &self.path)
                 .field("moves_in", &Counts(units))
                 .field("feed_moves_in", &Counts(modes))
+                .field("speed_moves_in", &Counts(speed_modes))
                 .finish_non_exhaustive()
         }
     }
@@ -695,6 +757,14 @@ mod motion {
         match mode {
             FeedMode::PerMinute => 0,
             FeedMode::PerRevolution => 1,
+        }
+    }
+
+    /// The place of `mode` in [`MotionStatistics`]'s counts.
+    const fn speed_slot(mode: SpeedMode) -> usize {
+        match mode {
+            SpeedMode::Rpm => 0,
+            SpeedMode::Surface => 1,
         }
     }
 

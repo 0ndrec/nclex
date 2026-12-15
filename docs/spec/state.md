@@ -50,13 +50,19 @@ the axis words of a block that are not a move (M-2.6): no move, a call that
 nclex does not follow, and setting the coordinates of the current position.
 No code of M-1.1 has them, so nctab's profiles under the adapter have none;
 the built-in dialects give them to the codes their sources describe so
-(D-5.1).
+(D-5.1). So does the speed group, also from 0.7, which tells what the speed
+word of a block is (M-2.5): the spindle speed in revolutions per minute
+(`speed-rpm`, `G97`), the surface speed that the control keeps by changing
+the spindle speed (`speed-surface`, `G96`), or, in its block only, the
+highest spindle speed allowed (`speed-limit`, `G50 S` on a Fanuc lathe).
 
 **M-1.2 Word addresses.** A dialect names the address of the tool number (`T`),
 radius offset (`D`), length offset (`H`), feed (`F`) and spindle speed (`S`).
 Each is an ASCII letter stored in upper case, or none when the control has no
 such word: a Fanuc lathe has no offset words, as the `T` word gives the offset
-number too. A role without an address keeps its value unknown (M-2.5).
+number too. A role without an address keeps its value unknown (M-2.5). How
+many of the lowest digits of a tool word are the offset number, if any, is
+the dialect's tool offset digits ([D-1.8](dialect.md)).
 
 **M-1.3 Arc centres.** A dialect says whether `I J K` are offsets from the arc's
 start point (the built-in default, Fanuc) or absolute coordinates.
@@ -80,16 +86,21 @@ decimal.
 **M-2.1 Contents.** A state holds: the motion mode (none, one of the four
 motions, or a canned cycle with its code); the plane; the distance mode; cutter
 compensation; tool length compensation (off, positive or negative); units
-(millimetres or inches); feed mode; tool, radius offset and length offset
-(integers, each unknown until set); feed and spindle speed (decimals, unknown
+(millimetres or inches); feed mode; speed mode (revolutions per minute or
+surface speed); tool, radius offset and length offset (integers, each unknown
+until set); feed, spindle speed and spindle speed limit (decimals, unknown
 until set); the spindle (clockwise, counter-clockwise, stopped); coolant (on or
 off); and, for each axis of the dialect, the position at the start and at the
 end of the line (a decimal, or unknown).
 
 **M-2.2 Initial state.** Before the first line: no motion mode, the dialect's
 default plane, default units and default feed mode ([D-1.1](dialect.md)),
-absolute, cutter and length compensation off, tool and offsets unknown, feed
-and speed unknown, spindle stopped, coolant off, every position unknown. No
+absolute, cutter and length compensation off, speed in revolutions per
+minute, tool and offsets unknown, feed, speed and speed limit unknown,
+spindle stopped, coolant off, every position unknown. A control starts in
+revolutions per minute: FANUC's lathes and machining centres start in `G97`
+(handbook of the Series 0i-F, tables 3.1 and 3.2), and GOST 20999-83 has a
+lathe start in `G97`. No
 code is read for it: the lines before the first code that sets the plane, the
 units or the feed mode are in the dialect's.
 
@@ -123,8 +134,17 @@ block number:
   axis words as its first line does;
 - a tool, radius-offset or length-offset word sets that number if its value is an
   integer, and makes it unknown otherwise (a fraction, an expression, a number
-  out of range);
-- a feed or speed word with a number sets it; an expression leaves it unchanged;
+  out of range). With tool offset digits `n` ([D-1.8](dialect.md)), a tool
+  word whose value is an integer from 0 sets the tool to the value without
+  its lowest `n` digits and both offsets to those digits (`T0303` with 2:
+  tool 3, offsets 3), and any other value makes all three unknown;
+- a feed word with a number sets the feed; an expression leaves it
+  unchanged;
+- a speed word is applied after the line's other words: with a number it
+  sets the speed, or the speed limit if a code of the line has the effect
+  `speed-limit`; an expression leaves either unchanged. A line that changes
+  the speed mode and does not set the speed makes the speed unknown: the
+  spindle turns at a speed the program does not state;
 - an axis word is collected for M-2.6;
 - other words have no effect.
 
@@ -215,11 +235,15 @@ The caller gives a number of decimals `d` (at most 18; a larger value counts as
 18). Every length is rounded to `d` decimals, ties away from zero. A line that
 cannot be measured gets one of the reasons of M-4.8 instead of a length.
 
-**M-4.2 Deltas.** A line in a canned cycle is not measured (*cycle*). Otherwise,
-for each of the axes `X`, `Y`, `Z` that the dialect has, the delta is end minus
-start: an axis unknown at both ends did not move and its delta is 0; an axis
-known at only one end makes the line not measurable (*position*). An axis the
-dialect lacks has delta 0.
+**M-4.2 Deltas.** A line in a canned cycle is not measured (*cycle*). A line
+in which an axis other than `X`, `Y` and `Z` moves is not measured (*axis*):
+the axis turns, or moves beside one of the three, and its share of the
+length depends on the machine's kinematics, which no dialect holds. An axis
+moves when it is known at both ends with different values, or at only one
+end. Otherwise, for each of the axes `X`, `Y`, `Z` that the dialect has, the
+delta is end minus start: an axis unknown at both ends did not move and its
+delta is 0; an axis known at only one end makes the line not measurable
+(*position*). An axis the dialect lacks has delta 0.
 
 **M-4.3 Straight moves.** The length of a rapid or linear line is
 `√(Δx² + Δy² + Δz²)`, computed exactly and then rounded.
@@ -283,7 +307,7 @@ dialect says centres are absolute. A sum that does not fit is *range*.
 2π is the `f64` nearest to it.
 
 **M-4.8 Reasons.** A motion line that is not measured has one reason: *cycle*
-(M-4.2), *position* (M-4.2, M-4.4), *centre* (M-4.5, M-4.6) or *range*: a
+(M-4.2), *axis* (M-4.2), *position* (M-4.2, M-4.4), *centre* (M-4.5, M-4.6) or *range*: a
 value, a length, or the running total of M-4.9 does not fit a decimal of 18
 digits.
 
