@@ -23,8 +23,8 @@ nclex 1.0 is seven parts, and nothing more:
 | Program store | `program` | |
 | Dialect system | `dialect`, `modal` | `serde` for files |
 | Queries | `query` | |
-| Modal state | `state` | `sim` (`state` from 0.7) |
-| Basic geometry | `path`: positions, arc centres, lengths | `sim` (`state` from 0.7) |
+| Modal state | `state` | `state` (`sim` before 0.7) |
+| Basic geometry | `path`: positions, arc centres, lengths | `state` (`sim` before 0.7) |
 | Basic diagnostics | the lexer's diagnostics, `lint` | `lint` |
 
 ## M0 — Foundations
@@ -223,17 +223,19 @@ store, with no server or user interface of nclex's own.
 
 The API as 1.0 will freeze it, and what real programs showed missing:
 
-- [ ] Axis words that are not a move: a dwell, offsets, a macro call, a
+- [x] Axis words that are not a move: a dwell, offsets, a macro call, a
       coordinate system setting (`no-move`, `call`, `set-position`)
-- [ ] Fanuc lathes in the G code system A: incremental addresses (`U` and
+- [x] Fanuc lathes in the G code system A: incremental addresses (`U` and
       `W` for `X` and `Z`) as dialect data, feed per revolution at the start,
       `G90`, `G92` and `G94` as turning cycles
-- [ ] Feature `sim` renamed `state`: it gives the modal state and path
+- [x] Word roles without an address, for a control without such a word: a
+      Fanuc lathe's `T` word gives the offset number, and its `H` moves `C`
+- [x] Feature `sim` renamed `state`: it gives the modal state and path
       lengths, not a simulation
-- [ ] Dialect files without `format` (the form of 0.3, deprecated in 0.4) are
+- [x] Dialect files without `format` (the form of 0.3, deprecated in 0.4) are
       no longer read as dialects; nctab's profiles keep loading through
       `dialect::nctab`
-- [ ] Every public enum and struct that may grow is `#[non_exhaustive]`;
+- [x] Every public enum and struct that may grow is `#[non_exhaustive]`;
       `cargo semver-checks` runs in CI
 - [ ] README, specifications and examples describe 0.7 and nothing else
 - [ ] 0.7.0 published on crates.io by the release workflow

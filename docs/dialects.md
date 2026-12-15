@@ -375,7 +375,7 @@ for other uses. The lint rules about a role without an address are done
 
 ## 7. Check the dialect on a program
 
-Run a program you know through the state walk and lint (features `sim` and
+Run a program you know through the state walk and lint (features `state` and
 `lint`), and look at what changes:
 
 ```rust
@@ -424,15 +424,20 @@ arc_tolerance_mm = 0.002   # a number, not a string
 
 ## 8. Older files and nctab's profiles
 
-**Files of nclex 0.3**, without `format`, are still read until 1.0, as 0.3
-read them ([D-3.6](spec/dialect.md)). Convert them once: the example program
-writes the dialect in format 2 next to the original and never changes the
-original.
+**Files without `format`** are refused ([D-3.6](spec/dialect.md)). A file
+of nclex 0.3 is converted once with the example program of nclex 0.6, the
+last version that reads it; it writes the dialect in format 2 next to the
+original and never changes the original:
 
 ```bash
-cargo run --example convert_dialect --features serde -- shop.toml
-# writes shop.format2.toml
+git clone --branch v0.6.0 https://github.com/0ndrec/nclex
+cd nclex
+cargo run --example convert_dialect --features serde -- /path/to/shop.toml
+# writes /path/to/shop.format2.toml
 ```
+
+The same example of this version writes a file based on a built-in dialect
+in the complete form, which freezes it ([D-8](spec/dialect.md)).
 
 **nctab's machine profiles** are read by the adapter `dialect::nctab::Profile`
 ([D-6](spec/dialect.md)), as nctab reads them:

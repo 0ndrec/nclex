@@ -3,7 +3,7 @@
 Status: **normative from M6**. Statistics sum up the lines of a
 [`Program`](program.md) in one pass, as plain values: lines by kind and by
 terminator, the codes used, the tools, the range of feeds and speeds, and the
-words these leave out; with the modal state (feature `sim`), the extent of each
+words these leave out; with the modal state (feature `state`), the extent of each
 axis, the path lengths, and the motion lines in each of the units and feed
 modes.
 
@@ -56,7 +56,7 @@ words are left out.
 **T-2.5 Cost.** The statistics keep one entry per code used and per tool
 named, and allocate nothing else.
 
-## 3. Motion (feature `sim`)
+## 3. Motion (feature `state`)
 
 **T-3.1 One walk.** `motion_statistics(program, digits)` walks the states of
 the program once (M-3.1). `MotionStatistics::new(digits)`, then

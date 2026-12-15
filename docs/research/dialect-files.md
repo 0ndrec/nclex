@@ -79,7 +79,8 @@ splits one dialect across files that can contradict each other.
   example program does it for a file, keeping the original, as `update_ini`
   does.
 - The 0.3 form is deprecated in 0.4 and removed at 1.0, when the nctab adapter
-  is the only reader of nctab's keys.
+  is the only reader of nctab's keys. (Done in 0.7, the last version before
+  1.0 that may break: a file without `format` is refused, D-3.6.)
 
 What still breaks in 0.4, whatever the file form: the Rust API of codes and
 effects, and builders that refuse inconsistent dialects. None of the dialect
