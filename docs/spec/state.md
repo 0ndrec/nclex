@@ -98,6 +98,16 @@ units or the feed mode are in the dialect's.
 state is the one in effect *for* the line: a `G91` in a block makes that block's
 own coordinates incremental (Fanuc semantics).
 
+Lines are taken in the order of the text, each once. nclex does not follow a
+subprogram call (`M98`, `M198`), a return (`M99`), a jump (`GOTO`, `IF`,
+`WHILE`) or a repeat count: a subprogram in the same text is walked where it
+is written, from the state of the line before it, and a program that calls
+it shows its state as if the call were not there. Path lengths (M-4) count
+what is written, once: the passes a multiple repetitive cycle such as
+`G71` makes from its contour are not counted, and its contour blocks are
+walked once, as written. A program whose path matters through calls or
+cycles of that kind gets a lower bound.
+
 **M-2.4 Lines without effect.** Blank, comment and header lines (L-6), and lines
 with no word other than the block number, change nothing except that the start of
 every axis becomes its end.

@@ -335,6 +335,48 @@ the cycle then reads its axis words so, as a lathe's turning cycle `G90`,
 which is `cycle` and `no-move` in `fanuc-turn`, ends each pass where it
 started. Give `call` to a cycle that ends where its documents do not say.
 
+**Calls and jumps are not followed.** nclex walks the lines in the order of
+the text ([M-2.3](spec/state.md)). It does not jump to a subprogram for `M98`
+or back for `M99`, and does not repeat blocks; a subprogram in the same text
+is walked where it is written. A lathe's `G71` to `G73` take their passes
+from a contour written after them: the contour is walked once, and the passes
+are not counted, so the path length is a lower bound there.
+
+**A lathe's `T` word.** On a Fanuc lathe `T0303` selects tool 3 and offset 3
+in one word; nclex keeps the word's value, 303, as the state's tool, and
+`fanuc-turn` has no offset words ([D-5.1](spec/dialect.md)). Split the value
+yourself when you need the two numbers: how many digits are the offset is a
+parameter of the control, one to three.
+
+**Text that is not NC code.** Some CAM systems can mark each line of their
+output with where it came from, for example a prefix `[L0067, B000020]` that
+names a line of the post-processor and a block of the toolpath. nclex reads
+such a prefix as the control would: its characters are `unexpected-char`
+warnings and its `B000020` is a word, here a move of the `B` axis that the
+program does not make. Remove the prefix before lexing and keep it beside the
+line: the program keeps one line per line, so a diagnostic's line number
+finds its tag.
+
+```rust
+use nclex::dialect::Dialect;
+use nclex::program::Program;
+
+let traced = "[L0067, B000020] G0 X15. Y36.473\n[L0085, B000100] G1 Z-1. F300\n";
+// "[tag] block" gives the tag and the block; a line without a tag is kept.
+let (tags, blocks): (Vec<Option<&str>>, Vec<&str>) = traced
+    .lines()
+    .map(|line| {
+        line.strip_prefix('[')
+            .and_then(|rest| rest.split_once("] "))
+            .map_or((None, line), |(tag, block)| (Some(tag), block))
+    })
+    .unzip();
+let program = Program::new(blocks.join("\n"), Dialect::fanuc_mill())?;
+assert_eq!(program.lines().count(), tags.len());
+assert_eq!(tags[1], Some("L0085, B000100"));
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
 **Complete tables.** `complete_codes` names the addresses whose table lists
 every code the control knows. For those addresses lint warns `unknown-code`
 on any other code ([N-3.3](spec/lint.md)). Leave an address out when its table

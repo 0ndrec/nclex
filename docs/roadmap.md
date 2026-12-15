@@ -283,6 +283,12 @@ simplicity before features.
   for `I` and `K` on a diameter axis. Incremental addresses and the G code
   system A of `fanuc-turn` came in 0.7, from FANUC's documents for the
   Series 0i-F
+- Annotations a CAM system adds at the start of a line, such as a
+  post-processor's trace tags `[L0067, B000020]`, as dialect data that lexes
+  them apart from the block
+  ([#52](https://github.com/0ndrec/nclex/issues/52), option B), once a
+  second CAM system's trace format shows the form generalises. Until then
+  the caller removes them before lexing, as the dialect guide shows
 
 ## Removed
 

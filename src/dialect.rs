@@ -76,11 +76,9 @@ pub(crate) use codes::{GROUP_NAMES, GROUPS};
 /// is always written in the complete form, every field and every code, so
 /// that writing a dialect based on a built-in one freezes it.
 ///
-/// A file without `format` is a file of nclex 0.3, nctab's machine profile
-/// keys plus `arc_tolerance`; it is read with the nctab adapter
-/// (`dialect::nctab`) as 0.3 read it, and a key nclex does not know is refused. This form is deprecated
-/// and removed in 1.0: reading such a file and writing the dialect converts
-/// it to format 2.
+/// A file without `format` is refused: nctab's machine profiles are read with
+/// `dialect::nctab::Profile`, and a file of nclex 0.3 is converted once with the
+/// example `convert_dialect` of nclex 0.6.
 ///
 /// [dialect specification]: https://github.com/0ndrec/nclex/blob/main/docs/spec/dialect.md
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
