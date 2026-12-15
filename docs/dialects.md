@@ -223,7 +223,7 @@ it under a name of your own, as above.
 | `implied_point` | a list of letters other than `G` and `M`; may be left out | The addresses on which a number without a decimal point is read in the control's least input increment | [D-1.6](spec/dialect.md) |
 | `incremental_addresses` | a table from axes to letters, such as `{ X = "U", Z = "W" }`; may be left out | The address whose words move each axis by their value in either distance mode | [D-1.7](spec/dialect.md) |
 | `default_feed_mode` | `"per-minute"` or `"per-revolution"`; may be left out, for per minute | The feed mode of the lines before the first feed mode code | M-2.2 |
-| `[words]` | `tool`, `radius_offset`, `length_offset`, `feed`, `speed`: one letter each | The addresses of the tool, offset, feed and speed words | M-1.2 |
+| `[words]` | `tool`, `radius_offset`, `length_offset`, `feed`, `speed`: one letter each, or `""` for none | The addresses of the tool, offset, feed and speed words; `""` when the control has no such word | M-1.2 |
 | `[codes.G]`, `[codes.M]` | code entries | The codes the control knows (section 6) | D-1.3 |
 
 Tolerances are strings (`"0.002"`, not `0.002`) so that they are read exactly
@@ -269,8 +269,15 @@ assert!(lathe.effects('M', 88).contains(Effect::Coolant(true)));
 let lathe = lathe
     .with_address(WordRole::Tool, 'Q')?
     .with_axes(['X', 'Z', 'C', 'T'])?;
-assert_eq!(lathe.address(WordRole::Tool), 'Q');
+assert_eq!(lathe.address(WordRole::Tool), Some('Q'));
 assert!(Dialect::new("shop")?.with_axes(['X', 'T']).is_err());
+
+// A role the control has no word for has no address, which frees its
+// letter: here `H` moves `C` by an amount, as on a Fanuc lathe.
+let lathe = lathe
+    .with_address(WordRole::LengthOffset, None)?
+    .with_incremental_addresses([('X', 'U'), ('C', 'H')])?;
+assert_eq!(lathe.incremental_axis('H'), Some('C'));
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
@@ -355,9 +362,16 @@ of `X` and `Z` by an amount. Give such a control
 `incremental_addresses = { X = "U", Z = "W" }`: `U-2.` then moves `X` by −2
 whatever the distance mode, and `G28 U0` returns `X` to the reference position
 ([D-1.7](spec/dialect.md)). An incremental address cannot also be an axis.
-`fanuc-turn` has `U`, `W` and `V` for `X`, `Z` and `Y`, and starts in feed
-per revolution (`default_feed_mode = "per-revolution"`), as FANUC's lathes
-do.
+`fanuc-turn` has `U`, `W`, `V` and `H` for `X`, `Z`, `Y` and `C`, and
+starts in feed per revolution (`default_feed_mode = "per-revolution"`), as
+FANUC's lathes do.
+
+**Words a control does not have.** Every key of `[words]` is given; `""`
+says the control has no such word. A Fanuc lathe has no offset words: the
+`T` word holds the tool and the offset number (`T0303`), so `fanuc-turn` has
+`radius_offset = ""` and `length_offset = ""`, and its `D` and `H` are free
+for other uses. The lint rules about a role without an address are done
+([N-4](spec/lint.md)): no `comp-without-offset` on a lathe's `G41`.
 
 ## 7. Check the dialect on a program
 

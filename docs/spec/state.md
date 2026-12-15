@@ -54,7 +54,9 @@ the built-in dialects give them to the codes their sources describe so
 
 **M-1.2 Word addresses.** A dialect names the address of the tool number (`T`),
 radius offset (`D`), length offset (`H`), feed (`F`) and spindle speed (`S`).
-Each is an ASCII letter stored in upper case.
+Each is an ASCII letter stored in upper case, or none when the control has no
+such word: a Fanuc lathe has no offset words, as the `T` word gives the offset
+number too. A role without an address keeps its value unknown (M-2.5).
 
 **M-1.3 Arc centres.** A dialect says whether `I J K` are offsets from the arc's
 start point (the built-in default, Fanuc) or absolute coordinates.
