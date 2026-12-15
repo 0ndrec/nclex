@@ -84,8 +84,8 @@ axes = ["X", "Z", "C"]
 arc_centres = "incremental"
 arc_tolerance_mm = "0.002"
 arc_tolerance_inch = "0.0002"
-radius_tolerance_mm = "0.001"
-radius_tolerance_inch = "0.0001"
+radius_tolerance_mm = "0.003"
+radius_tolerance_inch = "0.0003"
 default_units = "mm"
 default_plane = "zx"
 complete_codes = []
@@ -204,11 +204,11 @@ M = { "6" = { effects = ["tool-change"] } }
         r#"arc_tolerance_inch = "0.003""#,
     )
     .replace(
-        r#"radius_tolerance_mm = "0.001""#,
+        r#"radius_tolerance_mm = "0.003""#,
         r#"radius_tolerance_mm = "0.0005""#,
     )
     .replace(
-        r#"radius_tolerance_inch = "0.0001""#,
+        r#"radius_tolerance_inch = "0.0003""#,
         r#"radius_tolerance_inch = "0.00002""#,
     )
     .replace(r#"default_units = "mm""#, r#"default_units = "inch""#)
@@ -280,7 +280,7 @@ fn a_dialect_is_written_in_the_complete_form_in_a_fixed_order() {
             r#""program_delimiters":["%"],"block_skip":"/","block_number":"N","#,
             r#""axes":["X","Z","C"],"arc_centres":"incremental","#,
             r#""arc_tolerance_mm":"0.002","arc_tolerance_inch":"0.0002","#,
-            r#""radius_tolerance_mm":"0.001","radius_tolerance_inch":"0.0001","#,
+            r#""radius_tolerance_mm":"0.003","radius_tolerance_inch":"0.0003","#,
             r#""default_units":"mm","default_plane":"zx","#,
             r#""complete_codes":[],"#,
             r#""words":{"tool":"T","radius_offset":"D","length_offset":"H","feed":"F","speed":"S"},"#,
@@ -747,13 +747,13 @@ fn decimals_are_strings_of_at_least_0() {
     );
     assert_refused(
         &minimal("").replace(
-            "radius_tolerance_inch = \"0.0001\"",
+            "radius_tolerance_inch = \"0.0003\"",
             "radius_tolerance_inch = 1",
         ),
         &["radius_tolerance_inch", "\"1\""],
     );
     assert_refused(
-        &minimal("").replace("\"0.001\"", "\"-0.001\""),
+        &minimal("").replace("\"0.003\"", "\"-0.003\""),
         &["radius_tolerance_mm", "at least 0"],
     );
     assert_refused(
@@ -782,7 +782,7 @@ fn a_tolerance_has_a_key_for_each_unit_system() {
     );
     assert_refused(
         &minimal("").replace(
-            "radius_tolerance_mm = \"0.001\"\nradius_tolerance_inch = \"0.0001\"",
+            "radius_tolerance_mm = \"0.003\"\nradius_tolerance_inch = \"0.0003\"",
             "radius_tolerance = \"0.001\"",
         ),
         &["radius_tolerance"],

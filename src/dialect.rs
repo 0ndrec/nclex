@@ -1393,11 +1393,12 @@ const ARC_TOLERANCE: Tolerance = Tolerance {
     inch: Decimal::from_valid_parts(2, 4),
 };
 
-/// The radius tolerance of the built-in dialects: 0.001 mm, nctab's default,
-/// and 0.0001 in, one decimal more (N-1.4).
+/// The radius tolerance of the built-in dialects: 0.003 mm and 0.0003 in,
+/// which cover end points and centres rounded to 3 decimals in millimetres
+/// and to 4 in inches (N-1.4).
 const RADIUS_TOLERANCE: Tolerance = Tolerance {
-    mm: Decimal::from_valid_parts(1, 3),
-    inch: Decimal::from_valid_parts(1, 4),
+    mm: Decimal::from_valid_parts(3, 3),
+    inch: Decimal::from_valid_parts(3, 4),
 };
 
 /// A row of a built-in code table.

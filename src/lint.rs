@@ -2155,7 +2155,10 @@ impl Rule for MissingDelimiter {
 /// let summary = Lint::empty().with_rule(ArcProblems::default()).run(&program);
 /// let diagnostic = &summary.diagnostics()[0];
 /// assert_eq!(diagnostic.code(), "arc-radius-mismatch");
-/// assert_eq!(diagnostic.message(), "start and end radii differ by 0.2000");
+/// assert_eq!(
+///     diagnostic.message(),
+///     "start and end radii differ by 0.2000, more than the tolerance 0.003"
+/// );
 /// # Ok::<(), nclex::program::ProgramError>(())
 /// ```
 #[derive(Debug, Clone, Default)]
@@ -2237,15 +2240,17 @@ impl Rule for ArcProblems {
                     return;
                 };
                 let tolerance = dialect.radius_tolerance(state.units());
-                if let Some(units) = radius_mismatch(start, end, centre, tolerance) {
+                if let Some((units, decimals)) = radius_mismatch(start, end, centre, tolerance) {
+                    let unit = 10_u128.pow(u32::from(decimals));
                     cx.report(
                         at,
                         Severity::Error,
                         "arc-radius-mismatch",
                         format_args!(
-                            "start and end radii differ by {}.{:04}",
-                            units / 10_000,
-                            units % 10_000
+                            "start and end radii differ by {}.{:0width$}, more than the tolerance {tolerance}",
+                            units / unit,
+                            units % unit,
+                            width = usize::from(decimals),
                         ),
                     );
                 }
