@@ -1,4 +1,5 @@
-//! Converts a dialect file to format 2 (dialect specification, D-8.1).
+//! Writes a dialect file in the complete form of format 2 (dialect
+//! specification, D-8.1): a file based on a built-in dialect is frozen.
 //!
 //! ```text
 //! cargo run --example convert_dialect --features serde -- shop.toml
@@ -16,36 +17,24 @@ use std::process::ExitCode;
 
 use nclex::dialect::Dialect;
 
-/// Reads the dialect file at `original`, of any form, and writes the dialect
-/// in format 2 next to it as `<name>.format2.toml`; returns the path written.
-/// The original is never changed and no file is overwritten.
+/// Reads the dialect file at `original` and writes the dialect in the
+/// complete form of format 2 next to it as `<name>.format2.toml`; returns the
+/// path written. The original is never changed and no file is overwritten.
 ///
 /// # Errors
 ///
-/// A message naming the file: it cannot be read or does not load; the
-/// dialect's name is one a file cannot take, so the converted file would not
-/// load; or the file to write exists or cannot be written.
+/// A message naming the file: it cannot be read or does not load; or the
+/// file to write exists or cannot be written.
 pub(crate) fn convert(original: &Path) -> Result<PathBuf, String> {
     let shown = original.display();
     let text = fs::read_to_string(original).map_err(|error| format!("{shown}: {error}"))?;
     let dialect: Dialect = toml::from_str(&text).map_err(|error| format!("{shown}: {error}"))?;
     let converted = toml::to_string(&dialect).map_err(|error| format!("{shown}: {error}"))?;
-    // A written dialect reads back as the same one (D-3.5), unless a file
-    // cannot take its name: then nothing is written.
-    match toml::from_str::<Dialect>(&converted) {
-        Ok(again) if again == dialect => {}
-        Ok(_) => {
-            return Err(format!(
-                "{shown}: the dialect does not read back as written; please report this"
-            ));
-        }
-        Err(error) => {
-            return Err(format!(
-                "{shown}: the dialect cannot be a file of format 2 as it is ({}); give it a name \
-                 of its own in `id` (or `name`) and convert again",
-                error.message()
-            ));
-        }
+    // A written dialect reads back as the same one (D-3.5).
+    if toml::from_str::<Dialect>(&converted).ok().as_ref() != Some(&dialect) {
+        return Err(format!(
+            "{shown}: the dialect does not read back as written; please report this"
+        ));
     }
     let stem = original
         .file_stem()

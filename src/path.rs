@@ -1,4 +1,4 @@
-//! Path lengths of a program (feature `sim`).
+//! Path lengths of a program (feature `state`).
 //!
 //! Each motion line is measured from its modal state: rapid and linear moves as
 //! straight lines, arcs along the circle (helical arcs included). Lines whose
@@ -61,6 +61,7 @@ const ZERO: Decimal = Decimal::from_valid_parts(0, 0);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Measure {
     /// A rapid move, and its length.
     Rapid(Decimal),

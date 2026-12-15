@@ -196,6 +196,7 @@ pub enum Compensation {
 /// assert!(fanuc.effects('G', 49).contains(Effect::LengthCompensation(LengthCompensation::Off)));
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum LengthCompensation {
     /// No compensation (`G49`).
     Off,
@@ -230,6 +231,7 @@ pub enum Units {
 /// assert!(Dialect::fanuc_turn().effects('G', 99).contains(Effect::FeedMode(FeedMode::PerRevolution)));
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum FeedMode {
     /// Distance per minute (`G94`).
     PerMinute,
@@ -247,6 +249,7 @@ pub enum FeedMode {
 /// assert!(Dialect::fanuc_mill().effects('M', 30).contains(Effect::Spindle(Spindle::Stopped)));
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Spindle {
     /// Turning clockwise (`M3`).
     Clockwise,

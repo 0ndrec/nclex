@@ -1,9 +1,8 @@
 //! Dialect files (feature `serde`; dialect specification, sections 3 and 4).
 //!
 //! A file with `format = 2` is nclex's own form: complete, or based on a
-//! built-in dialect by revision. A file without `format` is the form of 0.3,
-//! read by the nctab adapter with the differences of D-3.6. A dialect is always
-//! written in the complete form of format 2 (D-3.5).
+//! built-in dialect by revision. A file without `format` is refused (D-3.6).
+//! A dialect is always written in the complete form of format 2 (D-3.5).
 
 use alloc::borrow::{Cow, ToOwned};
 use alloc::collections::BTreeMap;
@@ -15,7 +14,6 @@ use core::num::NonZeroU8;
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize, Serializer};
 
-use super::nctab::{self, Case, FileUnits, ProfileFile, Unused};
 use super::{
     AsciiSet, Code, Dialect, DialectError, DialectErrorKind, Tolerance, WordAddresses, WordRole,
     shortest, valid_name,
@@ -116,17 +114,20 @@ fn effect_named(name: &str, code: u16) -> Option<Effect> {
         })
 }
 
-/// A file of either form, with the keys of both, so that a key of the other
-/// form is told which form it belongs to (D-4, case 2).
+/// A file of format 2, with the keys of nctab's profiles and of 0.3 beside its
+/// own, so that such a key is told where it belongs (D-4, case 2).
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct AnyFile {
     format: Option<IntegerValue>,
-    // Format 2 only.
     name: Option<String>,
     base: Option<String>,
     base_revision: Option<u32>,
+    comment: Option<Vec<String>>,
+    program_delimiters: Option<Vec<String>>,
     block_skip: Option<String>,
+    block_number: Option<String>,
+    axes: Option<Vec<String>>,
     arc_centres: Option<String>,
     arc_tolerance_mm: Option<FileDecimal>,
     arc_tolerance_inch: Option<FileDecimal>,
@@ -144,37 +145,32 @@ pub(super) struct AnyFile {
     add: Option<TablesFile>,
     replace: Option<TablesFile>,
     remove: Option<RemoveFile>,
-    // Both forms.
-    comment: Option<Vec<String>>,
-    program_delimiters: Option<Vec<String>>,
-    block_number: Option<String>,
-    axes: Option<Vec<String>>,
-    // The form of 0.3 only: one arc tolerance in program units.
-    arc_tolerance: Option<FileDecimal>,
-    // nctab's profiles, the form of 0.3.
-    id: Option<String>,
-    label: Option<String>,
-    max_block_number: Option<Unused<Option<i64>>>,
-    arc_ijk: Option<Unused<bool>>,
-    arc_r: Option<Unused<bool>>,
-    arc_center_absolute: Option<bool>,
-    diameter_mode: Option<Unused<bool>>,
-    tool_word: Option<String>,
-    length_comp: Option<String>,
-    radius_comp: Option<String>,
-    feed: Option<String>,
-    spindle: Option<String>,
-    incremental: Option<String>,
-    absolute: Option<String>,
-    planes: Option<BTreeMap<String, String>>,
-    toolchange_patterns: Option<Vec<String>>,
-    skip_address: Option<String>,
-    case: Option<Unused<Case>>,
-    decimal_sep: Option<Unused<String>>,
-    units: Option<FileUnits>,
-    digits: Option<Unused<i64>>,
-    gcodes: Option<BTreeMap<String, String>>,
-    mcodes: Option<BTreeMap<String, String>>,
+    // The key of 0.3: one arc tolerance in program units.
+    arc_tolerance: Option<IgnoredAny>,
+    // nctab's profiles.
+    id: Option<IgnoredAny>,
+    label: Option<IgnoredAny>,
+    max_block_number: Option<IgnoredAny>,
+    arc_ijk: Option<IgnoredAny>,
+    arc_r: Option<IgnoredAny>,
+    arc_center_absolute: Option<IgnoredAny>,
+    diameter_mode: Option<IgnoredAny>,
+    tool_word: Option<IgnoredAny>,
+    length_comp: Option<IgnoredAny>,
+    radius_comp: Option<IgnoredAny>,
+    feed: Option<IgnoredAny>,
+    spindle: Option<IgnoredAny>,
+    incremental: Option<IgnoredAny>,
+    absolute: Option<IgnoredAny>,
+    planes: Option<IgnoredAny>,
+    toolchange_patterns: Option<IgnoredAny>,
+    skip_address: Option<IgnoredAny>,
+    case: Option<IgnoredAny>,
+    decimal_sep: Option<IgnoredAny>,
+    units: Option<IgnoredAny>,
+    digits: Option<IgnoredAny>,
+    gcodes: Option<IgnoredAny>,
+    mcodes: Option<IgnoredAny>,
 }
 
 /// The value of an integer key, `format` or `max_m_codes`: an integer, or
@@ -186,8 +182,8 @@ enum IntegerValue {
     Other(IgnoredAny),
 }
 
-/// A decimal in a file: a string in format 2 (D-3.4); also a number in the
-/// form of 0.3, read from its shortest form.
+/// A decimal in a file: a string (D-3.4); a number is read only to be told
+/// so, from its shortest form.
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum FileDecimal {
@@ -206,17 +202,12 @@ impl FileDecimal {
         }
     }
 
-    /// The value, written either way (the form of 0.3).
-    fn value(&self, key: &str) -> Result<Decimal, String> {
-        let text = self.text();
-        text.parse()
-            .map_err(|error| format!("{key}: {text:?} is not a decimal: {error}"))
-    }
-
-    /// The value, written as a string (format 2, D-3.4).
+    /// The value, written as a string (D-3.4).
     fn string(&self, key: &str) -> Result<Decimal, String> {
         match self {
-            Self::Text(_) => self.value(key),
+            Self::Text(text) => text
+                .parse()
+                .map_err(|error| format!("{key}: {text:?} is not a decimal: {error}")),
             _ => Err(format!(
                 "{key}: write the decimal as a string, \"{}\", so that it is read exactly",
                 self.text()
@@ -579,15 +570,18 @@ impl TryFrom<AnyFile> for Dialect {
 
     fn try_from(file: AnyFile) -> Result<Self, String> {
         match file.format {
-            None => file.into_0_3(),
+            None => Err(format!(
+                "missing key `format`: a dialect file starts with `format = {FORMAT}`; a file of \
+                 nclex 0.3, which has no `format`, is converted with the example \
+                 convert_dialect of nclex 0.6, and nctab's profiles are read with dialect::nctab"
+            )),
             Some(IntegerValue::Integer(2)) => file.into_format_2(),
             Some(IntegerValue::Integer(n)) if n > 2 => Err(format!(
                 "format: format {n} is newer than this nclex reads (format {FORMAT}); the file \
                  needs a newer nclex"
             )),
             Some(IntegerValue::Integer(n)) => Err(format!(
-                "format: there is no format {n}; this nclex reads format {FORMAT}, and the files \
-                 of 0.3, which have no `format`"
+                "format: there is no format {n}; this nclex reads format {FORMAT}"
             )),
             Some(IntegerValue::Other(_)) => Err(format!("format: must be the integer {FORMAT}")),
         }
@@ -595,40 +589,6 @@ impl TryFrom<AnyFile> for Dialect {
 }
 
 impl AnyFile {
-    /// The keys of format 2 that the form of 0.3 does not have, and whether
-    /// the file gives them.
-    fn format_2_keys(&self) -> [(&'static str, bool); 21] {
-        [
-            ("name", self.name.is_some()),
-            ("base", self.base.is_some()),
-            ("base_revision", self.base_revision.is_some()),
-            ("block_skip", self.block_skip.is_some()),
-            ("arc_centres", self.arc_centres.is_some()),
-            ("arc_tolerance_mm", self.arc_tolerance_mm.is_some()),
-            ("arc_tolerance_inch", self.arc_tolerance_inch.is_some()),
-            ("radius_tolerance_mm", self.radius_tolerance_mm.is_some()),
-            (
-                "radius_tolerance_inch",
-                self.radius_tolerance_inch.is_some(),
-            ),
-            ("default_units", self.default_units.is_some()),
-            ("default_plane", self.default_plane.is_some()),
-            ("complete_codes", self.complete_codes.is_some()),
-            ("max_m_codes", self.max_m_codes.is_some()),
-            ("implied_point", self.implied_point.is_some()),
-            ("default_feed_mode", self.default_feed_mode.is_some()),
-            (
-                "incremental_addresses",
-                self.incremental_addresses.is_some(),
-            ),
-            ("words", self.words.is_some()),
-            ("codes", self.codes.is_some()),
-            ("add", self.add.is_some()),
-            ("replace", self.replace.is_some()),
-            ("remove", self.remove.is_some()),
-        ]
-    }
-
     /// The keys of nctab's profiles that format 2 does not have, and whether
     /// the file gives them.
     fn nctab_keys(&self) -> [(&'static str, bool); 23] {
@@ -659,76 +619,12 @@ impl AnyFile {
         ]
     }
 
-    /// The form of 0.3: nctab's keys read by the adapter, with the
-    /// differences of D-3.6.
-    fn into_0_3(self) -> Result<Dialect, String> {
-        if let Some((key, _)) = self.format_2_keys().into_iter().find(|&(_, given)| given) {
-            return Err(format!(
-                "`{key}` is a key of dialect files of format 2: the file lacks `format = 2` at \
-                 its top, or is a file of nclex 0.3, which has no `{key}`"
-            ));
-        }
-        let Some(id) = self.id else {
-            return Err("missing key `id`".to_owned());
-        };
-        let profile = ProfileFile {
-            id,
-            label: self.label.unwrap_or_default(),
-            block_number: self
-                .block_number
-                .unwrap_or_else(nctab::default_block_number),
-            _max_block_number: self.max_block_number.unwrap_or_default(),
-            comment: self.comment.unwrap_or_else(nctab::default_comment),
-            program_delimiters: self
-                .program_delimiters
-                .unwrap_or_else(nctab::default_program_delimiters),
-            // The axes of 0.3's default, generic-iso's.
-            axes: self
-                .axes
-                .unwrap_or_else(|| Dialect::generic_iso().axes().map(String::from).collect()),
-            _arc_ijk: self.arc_ijk.unwrap_or_default(),
-            _arc_r: self.arc_r.unwrap_or_default(),
-            arc_center_absolute: self.arc_center_absolute.unwrap_or_default(),
-            _diameter_mode: self.diameter_mode.unwrap_or_default(),
-            tool_word: self.tool_word.unwrap_or_else(nctab::default_tool_word),
-            length_comp: self.length_comp.unwrap_or_else(nctab::default_length_comp),
-            radius_comp: self.radius_comp.unwrap_or_else(nctab::default_radius_comp),
-            feed: self.feed.unwrap_or_else(nctab::default_feed),
-            spindle: self.spindle.unwrap_or_else(nctab::default_spindle),
-            incremental: self.incremental.unwrap_or_else(nctab::default_incremental),
-            absolute: self.absolute.unwrap_or_else(nctab::default_absolute),
-            planes: self.planes.unwrap_or_else(nctab::default_planes),
-            toolchange_patterns: self
-                .toolchange_patterns
-                .unwrap_or_else(nctab::default_toolchange_patterns),
-            skip_address: self
-                .skip_address
-                .unwrap_or_else(nctab::default_skip_address),
-            _case: self.case.unwrap_or_default(),
-            _decimal_sep: self.decimal_sep.unwrap_or_default(),
-            units: self.units.unwrap_or_default(),
-            _digits: self.digits.unwrap_or_default(),
-            gcodes: self.gcodes.unwrap_or_default(),
-            mcodes: self.mcodes.unwrap_or_default(),
-        };
-        let dialect = profile.dialect()?;
-        // One value in program units, as 0.3 had: both unit systems'.
-        let Some(tolerance) = self.arc_tolerance else {
-            return Ok(dialect);
-        };
-        let tolerance = tolerance.value("arc_tolerance")?;
-        dialect
-            .with_arc_tolerance(Units::Millimetre, tolerance)
-            .and_then(|d| d.with_arc_tolerance(Units::Inch, tolerance))
-            .map_err(|error| format!("arc_tolerance: {error}"))
-    }
-
     /// Format 2, complete (D-3.1) or based on a built-in dialect (D-3.2).
     fn into_format_2(mut self) -> Result<Dialect, String> {
         if let Some((key, _)) = self.nctab_keys().into_iter().find(|&(_, given)| given) {
             return Err(format!(
-                "`{key}` is a key of nctab's profiles, not of format 2: a file of that form has \
-                 no `format` key, or is read with dialect::nctab"
+                "`{key}` is a key of nctab's profiles, not of format 2: nctab's profiles are \
+                 read with dialect::nctab"
             ));
         }
         if self.arc_tolerance.is_some() {

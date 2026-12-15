@@ -65,9 +65,9 @@ fn classify_program(text: &str, dialect: &Dialect) -> usize {
         .count()
 }
 
-/// Walking the modal state of every line (feature `sim`): reading each state in
+/// Walking the modal state of every line (feature `state`): reading each state in
 /// place, and copying it out as the iterator does.
-#[cfg(feature = "sim")]
+#[cfg(feature = "state")]
 fn bench_states(c: &mut Criterion, built: &Program, bytes: u64) {
     let mut group = c.benchmark_group("state");
     group.throughput(Throughput::Bytes(bytes));
@@ -93,7 +93,7 @@ fn bench_states(c: &mut Criterion, built: &Program, bytes: u64) {
 
 /// A program of arcs: alternating `G2` and `G3`, half with `I J` centres and
 /// half with `R`, on a pseudo-random walk.
-#[cfg(feature = "sim")]
+#[cfg(feature = "state")]
 fn arc_program(blocks: usize) -> String {
     let mut text = String::from("G90 G17 G21\r\nG0 X0 Y0 Z0\r\n");
     let mut state: u64 = 6983;
@@ -131,9 +131,9 @@ fn arc_program(blocks: usize) -> String {
     text
 }
 
-/// Path lengths (feature `sim`): the straight moves of the CAM program, and a
+/// Path lengths (feature `state`): the straight moves of the CAM program, and a
 /// program of arcs.
-#[cfg(feature = "sim")]
+#[cfg(feature = "state")]
 fn bench_paths(c: &mut Criterion, built: &Program, bytes: u64) {
     let mut group = c.benchmark_group("path");
     group.throughput(Throughput::Bytes(bytes));
@@ -228,9 +228,9 @@ fn benches(c: &mut Criterion) {
     group.finish();
 
     bench_queries(c, &built, program.len() as u64);
-    #[cfg(feature = "sim")]
+    #[cfg(feature = "state")]
     bench_states(c, &built, program.len() as u64);
-    #[cfg(feature = "sim")]
+    #[cfg(feature = "state")]
     bench_paths(c, &built, program.len() as u64);
 
     let mut group = c.benchmark_group("stream");

@@ -43,10 +43,10 @@
 //!   blocks and the starts of programs in a program.
 //! - [`stream`]: reading a program line by line from any `BufRead`.
 //! - [`stats`]: statistics of a program in one pass: lines by kind and by
-//!   terminator, codes, tools, feeds and speeds; with feature `sim`, the
+//!   terminator, codes, tools, feeds and speeds; with feature `state`, the
 //!   extent of each axis and the path lengths.
-//! - `state` (feature `sim`): the modal state of a program at every line.
-//! - `path` (feature `sim`): the length of every motion line, and of the path.
+//! - `state` (feature `state`): the modal state of a program at every line.
+//! - `path` (feature `state`): the length of every motion line, and of the path.
 //! - `lint` (feature `lint`): what a control would refuse in a program, or
 //!   what is probably a mistake.
 //! - [`number`]: exact fixed-point decimals.
@@ -72,13 +72,13 @@ pub mod lex;
 pub mod lint;
 pub mod modal;
 pub mod number;
-#[cfg(feature = "sim")]
-#[cfg_attr(docsrs, doc(cfg(feature = "sim")))]
+#[cfg(feature = "state")]
+#[cfg_attr(docsrs, doc(cfg(feature = "state")))]
 pub mod path;
 pub mod program;
 pub mod query;
-#[cfg(feature = "sim")]
-#[cfg_attr(docsrs, doc(cfg(feature = "sim")))]
+#[cfg(feature = "state")]
+#[cfg_attr(docsrs, doc(cfg(feature = "state")))]
 pub mod state;
 pub mod stats;
 pub mod stream;
