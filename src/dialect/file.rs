@@ -35,8 +35,14 @@ const UNIT_KEYS: [(Units, &str); 2] = [(Units::Millimetre, "mm"), (Units::Inch, 
 const SEMICOLON: &str = ";";
 const PARENTHESES: &str = "()";
 
-/// The keys of `words`, in the order of [`WordRole::ALL`].
-const WORD_KEYS: [&str; 5] = ["tool", "radius_offset", "length_offset", "feed", "speed"];
+/// The keys of `words`, with their roles.
+const WORD_KEYS: [(&str, WordRole); 5] = [
+    ("tool", WordRole::Tool),
+    ("radius_offset", WordRole::RadiusOffset),
+    ("length_offset", WordRole::LengthOffset),
+    ("feed", WordRole::Feed),
+    ("speed", WordRole::Speed),
+];
 
 /// The effects of D-1.4 with their names, in the order of D-1.4; `cycle`
 /// stands for the cycle of whatever code has it.
@@ -219,7 +225,8 @@ impl FileDecimal {
     }
 }
 
-/// `words`: all five addresses, given or not (D-3.2).
+/// `words`: all five keys, given or not, `""` for a role without an address
+/// (D-3.1, D-3.2).
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct WordsFile {
@@ -270,7 +277,7 @@ struct Parts {
     skip_mark: Option<char>,
     block_address: char,
     axes: Vec<char>,
-    words: [char; 5],
+    words: [Option<char>; 5],
     absolute_arc_centres: bool,
     arc_tolerance: Tolerance,
     radius_tolerance: Tolerance,
@@ -294,7 +301,7 @@ impl Parts {
             skip_mark: dialect.skip_mark(),
             block_address: dialect.block_address(),
             axes: dialect.axes().collect(),
-            words: WordRole::ALL.map(|role| dialect.address(role)),
+            words: WORD_KEYS.map(|(_, role)| dialect.address(role)),
             absolute_arc_centres: dialect.absolute_arc_centres,
             arc_tolerance: dialect.arc_tolerance,
             radius_tolerance: dialect.radius_tolerance,
@@ -345,7 +352,7 @@ impl Parts {
             .map_err(at("block_skip"))?
             .with_block_address(self.block_address)
             .map_err(at("block_number"))?;
-        for ((key, role), address) in WORD_KEYS.into_iter().zip(WordRole::ALL).zip(self.words) {
+        for ((key, role), address) in WORD_KEYS.into_iter().zip(self.words) {
             dialect = dialect
                 .with_address(role, address)
                 .map_err(|error| format!("words.{key}: {error}"))?;
@@ -935,19 +942,7 @@ impl AnyFile {
             parts.incremental = incremental_value(&pairs)?;
         }
         if let Some(words) = self.words.take() {
-            let given = [
-                words.tool,
-                words.radius_offset,
-                words.length_offset,
-                words.feed,
-                words.speed,
-            ];
-            for ((key, text), slot) in WORD_KEYS.into_iter().zip(given).zip(&mut parts.words) {
-                let text = text.ok_or_else(|| {
-                    format!("words: missing key `{key}`; words gives all five addresses")
-                })?;
-                *slot = one_char(&format!("words.{key}"), &text)?;
-            }
+            parts.words = words_value(words)?;
         }
         Ok(())
     }
@@ -1015,6 +1010,32 @@ fn plane_value(text: &str) -> Result<Plane, String> {
             "default_plane: {other:?} is not \"xy\", \"zx\" or \"yz\""
         )),
     }
+}
+
+/// The value of `words` (D-3.1): all five keys, `""` for a role without an
+/// address (M-1.2).
+fn words_value(words: WordsFile) -> Result<[Option<char>; 5], String> {
+    let given = [
+        words.tool,
+        words.radius_offset,
+        words.length_offset,
+        words.feed,
+        words.speed,
+    ];
+    let mut addresses = [None; 5];
+    for (((key, _), text), slot) in WORD_KEYS.into_iter().zip(given).zip(&mut addresses) {
+        let text = text.ok_or_else(|| {
+            format!(
+                "words: missing key `{key}`; words gives all five keys, \"\" for a role the \
+                 control has no word for"
+            )
+        })?;
+        *slot = match text.as_str() {
+            "" => None,
+            text => Some(one_char(&format!("words.{key}"), text)?),
+        };
+    }
+    Ok(addresses)
 }
 
 /// The value of `default_feed_mode` (D-3.1).
@@ -1135,7 +1156,7 @@ impl From<Dialect> for WrittenFile {
         .into_iter()
         .filter_map(|(enabled, form)| enabled.then_some(form))
         .collect();
-        let address = |role| String::from(dialect.address(role));
+        let address = |role| dialect.address(role).map(String::from).unwrap_or_default();
         let table = |wanted: char| {
             WrittenTable(
                 dialect

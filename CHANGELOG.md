@@ -39,8 +39,20 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 - A canned cycle whose code has an effect of the axis-words group gives it
   to the later lines of the cycle that have no such code (M-2.5): their axis
   words are read as the first line's. No dialect of 0.6 has such a cycle.
+- A word role may have no address (M-1.2), for a control without such a
+  word, as a Fanuc lathe takes its offset number from the `T` word: `""` in
+  `[words]`, and `None` for `Dialect::with_address`. Its letter is free for
+  another role, its value stays unknown, and the lint rules about it are done
+  (N-4): `comp-without-offset`, `length-comp-without-offset`,
+  `speed-without-spindle`, `feed-missing` and `tool-not-changed`.
 
 ### Changed
+
+- **Breaking:** `Dialect::address` returns `Option<char>`, `None` for a role
+  without an address; `Dialect::with_address` takes `impl Into<Option<char>>`,
+  so a `char` still works. `WordRole::ALL` is a slice, `&'static [WordRole]`,
+  so that a later role does not change its type. `[words]` still has all
+  five keys.
 
 - `haas-mill` revision 5: its `M` codes come from Haas's mill operator's
   manual for the Next Generation Control, chapter 18 and the page of each
@@ -81,9 +93,13 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   start point; `G98` and `G99` set feed per minute and per revolution;
   `G91`, `G95` and `G86` are unknown; `G70` is `no-move` and `G71` to `G76`
   are `call`; `G4`, `G10` and `G52` are `no-move`, `G65` is `call` and `G50`
-  is `set-position`. Every `G` code has its source; the `M` codes are those
-  of revision 4. `X` is read as written, whether the machine programs it as
-  a diameter or not. The codes without a source fall from 272 to 219.
+  is `set-position`. `H` is the incremental address of `C`, and the lathe
+  has no radius-offset and no length-offset word: the `T` word gives the
+  offset number, as in `T0303` (descriptions, section 8.1); revision 4 had
+  `D` and `H`, as nctab's profile has. Every `G` code has its source; the
+  `M` codes are those of revision 4. `X` is read as written, whether the
+  machine programs it as a diameter or not. The codes without a source fall
+  from 272 to 219.
 - The message of `arc-radius-mismatch` names the tolerance and gives the
   difference with one decimal more than the tolerance has, at least 4:
   `start and end radii differ by 0.0031, more than the tolerance 0.003`; in

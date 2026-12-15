@@ -143,7 +143,7 @@ impl Statistics {
                     None => self.codes_left_out += 1,
                 }
             }
-            if address == tool {
+            if Some(address) == tool {
                 match number.and_then(Decimal::to_i64) {
                     Some(tool) => {
                         if self.named.insert(tool) {
@@ -153,13 +153,13 @@ impl Statistics {
                     None => self.tools_left_out += 1,
                 }
             }
-            if address == feed {
+            if Some(address) == feed {
                 match number {
                     Some(number) => widen(&mut self.feeds, number),
                     None => self.feeds_left_out += 1,
                 }
             }
-            if address == speed {
+            if Some(address) == speed {
                 match number {
                     Some(number) => widen(&mut self.speeds, number),
                     None => self.speeds_left_out += 1,

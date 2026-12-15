@@ -16,13 +16,14 @@ default_plane = "zx"
 complete_codes = ["G", "M"]
 default_feed_mode = "per-revolution"
 default_feed_mode_source = "fanuc-0i-f-descriptions"
-incremental_addresses = { X = "U", Y = "V", Z = "W" }
+incremental_addresses = { X = "U", Y = "V", Z = "W", C = "H" }
 incremental_addresses_source = "fanuc-0i-f-descriptions"
+words_source = "fanuc-0i-f-descriptions"
 
 [words]
 tool = "T"
-radius_offset = "D"
-length_offset = "H"
+radius_offset = ""
+length_offset = ""
 feed = "F"
 speed = "S"
 
