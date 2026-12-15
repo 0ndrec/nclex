@@ -27,7 +27,9 @@ correct programs.
 | `gost-20999-83` | GOST 20999-83, numerical control devices for metal-working equipment: coding of control program information; decree of Gosstandart of 28 March 1983, no. 1434; in force from 1 July 1984, replacing GOST 20999-78; identical to ST SEV 3585-82 | the second source of `generic-iso`: confirms NIST's codes and adds codes NIST lacks | public text (Russian); listed as in force (catalogue of 2023) |
 | — | ISO 6983-1:1982, first edition (withdrawn), the free preview of 9 of its 14 pages in the iTeh standards store | read for comparison; no code rests on it, as the preview is partial and the edition withdrawn | preview public |
 | — | ISO 6983-1:2009, second edition (confirmed 2025); its normative Annex E gives the G and M codes | not used | paid; its free previews hold only the front matter |
-| `haas-mill-ngc` | Haas Automation, Mill Operator's Manual for the Next Generation Control, chapter 18 (M-codes), and the page of each code in Haas's G-code, M-code and setting reference; online edition, read 2026-12-15 | the `M` codes of `haas-mill` (revision 5), and its `M` codes per block | public, [haascnc.com](https://www.haascnc.com/service/online-operator-s-manuals/mill-operator-s-manual/mill---m-codes.html) |
+| `haas-mill-ngc` | Haas Automation, Mill Operator's Manual for the Next Generation Control, chapter 18 (M-codes), and the page of each code in Haas's G-code, M-code and setting reference; online edition, read 2026-12-15 | the `M` codes of `haas-mill` (revision 5), its `M` codes per block, and its `G4`, `G10`, `G52`, `G65`, `G92` | public, [haascnc.com](https://www.haascnc.com/service/online-operator-s-manuals/mill-operator-s-manual/mill---m-codes.html) |
+| `fanuc-0i-f-handbook` | FANUC Series 0i-MODEL F, Operation and Maintenance Handbook, B-64607EN/01: chapter 3 (G code lists, table 3.1 for machining centres, table 3.2 for lathes) and chapter 4 (program formats) | `G4`, `G10`, `G52`, `G65` of `fanuc-mill` (revision 5) | not public; FANUC supplies it with the control |
+| `fanuc-0i-f-descriptions` | FANUC Series 0i-MODEL F, Descriptions, B-64602EN/01: chapter 5 (program input), section 5.18.2.1 (setting a workpiece coordinate system) | `G92` of `fanuc-mill` (revision 5) | not public; FANUC supplies it with the control |
 | manufacturers' manuals | Siemens SINUMERIK ISO dialects programming manual; Fanuc operator's manuals for milling and turning | the vendor dialects, each named down to the control and edition | Siemens public; Fanuc not public |
 
 Rules for using them:
@@ -183,6 +185,28 @@ a control's addresses for an implied point, so `generic-iso` names none.
 - `G70`, `G71`: only the withdrawn edition of ISO 6983 names them, and on Fanuc
   lathes the same numbers are cycles.
 
+### `fanuc-mill`
+
+Read on 2026-12-15 in FANUC's operation and maintenance handbook for the
+Series 0i-F (B-64607EN/01) and FANUC's descriptions of the Series 0i-F
+(B-64602EN/01). Only five codes take their data from them in revision 5,
+those whose axis words are not a move; the rest of the table stays nctab's,
+without a source, until the table is read whole.
+
+| Code | Effect | What the handbook says |
+|---|---|---|
+| G4 | no-move | dwell, group 00 (table 3.1); `G04 X_` or `G04 P_` (chapter 4) |
+| G10 | no-move | programmable data input, group 00 (table 3.1); `G10 L2 Pp IP_` sets a workpiece origin offset, the axis words its value (chapter 4) |
+| G52 | no-move | local coordinate system setting, group 00 (table 3.1); `G52 IP_` (chapter 4) |
+| G65 | call | macro call, group 00 (table 3.1); `G65 P_ L_` with arguments: `P` the program, `L` the repetitions (chapter 4, section 5.6.1) |
+| G92 | set-position | `G92 IP_` sets the workpiece coordinate system so that the current tool position is at the position given (descriptions, section 5.18.2.1) |
+
+`G52` and `G10` change offsets, which nclex does not apply, as for `G54` to
+`G59`: the positions keep their values. The descriptions say that `G52`
+makes the commanded position the zero point of a local coordinate system
+(section 5.18.3); nclex keeps the positions in the coordinates the program
+had, as for `G54` to `G59`.
+
 ### `haas-mill`
 
 Read on 2026-12-15 on haascnc.com, in a browser: chapter 18 (M-codes) of the
@@ -259,3 +283,14 @@ order (M-3.1) and leaves control flow to the caller.
 **What nctab's profile had wrong.** It named `M11` the tool unclamp and `M12`
 the tool clamp, did not know `M10` and `M13`, and gave `M30` only its
 spindle stop and `M6` only its tool change.
+
+**Five `G` codes** take their data from Haas's code pages in revision 5,
+those whose axis words are not a move; the other `G` codes stay nctab's.
+
+| Code | Effect | What Haas's page says |
+|---|---|---|
+| G4 | no-move | dwell for the time in `P` |
+| G10 | no-move | sets offsets: `L` the kind, `P` which, the axis words their values |
+| G52 | no-move | a shift of all work coordinate systems |
+| G65 | call | calls a subprogram as a macro, the other words its arguments; the macro may move the tool |
+| G92 | set-position | moves no axis; shifts the work coordinate systems so that the axis words become the current position |

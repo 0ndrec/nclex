@@ -43,6 +43,12 @@ the spindle, `M2` and `M30` also the coolant). A dialect can map or unmap any
 code.
 From 0.4 the effects are part of a dialect's code table ([D-1.3, D-1.4](dialect.md)),
 and a code may have one effect of each group.
+From 0.7 the axis-words group has three effects nctab has not, which tell
+the axis words of a block that are not a move (M-2.6): no move, a call that
+nclex does not follow, and setting the coordinates of the current position.
+No code of M-1.1 has them, so nctab's profiles under the adapter have none;
+the built-in dialects give them to the codes their sources describe so
+(D-5.1).
 
 **M-1.2 Word addresses.** A dialect names the address of the tool number (`T`),
 radius offset (`D`), length offset (`H`), feed (`F`) and spindle speed (`S`).
@@ -109,7 +115,9 @@ every axis becomes its end.
 block number:
 
 - a `G` or `M` word whose value is an integer applies its code's effect, if any
-  (M-1.1). A later word overrides an earlier one in the same group;
+  (M-1.1). A later word overrides an earlier one in the same group; so the
+  line's effect of the axis-words group, if any, is that of its last word
+  with one;
 - a tool, radius-offset or length-offset word sets that number if its value is an
   integer, and makes it unknown otherwise (a fraction, an expression, a number
   out of range);
@@ -118,18 +126,24 @@ block number:
 - other words have no effect.
 
 **M-2.6 Positions.** After all words are applied, every axis starts the line at
-its previous end. Then, for each collected axis word in order:
+its previous end. Then, by the line's effect of the axis-words group (M-2.5):
 
-- if the line has a reference-return code, the axis end becomes unknown;
-- if the value is not a number, it becomes unknown;
-- in absolute mode, the end is the value;
-- in incremental mode, the end is the previous end plus the value, or unknown if
-  the previous end is unknown.
+- `no-move`: no axis moves, whatever the axis words;
+- `call`: no axis moves for the axis words, and every axis of the dialect ends
+  the line unknown, as the macro or subprogram called may move it; the modes
+  keep the values the line gives them;
+- otherwise, for each collected axis word in order:
+  - with `reference-return`, the axis end becomes unknown;
+  - if the value is not a number, it becomes unknown;
+  - with `set-position`, and otherwise in absolute mode, the end is the value;
+  - in incremental mode, the end is the previous end plus the value, or
+    unknown if the previous end is unknown.
 
-Axes without a word keep their position.
+Axes without a word keep their position, except after a call.
 
-**M-2.7 Moving line.** A line is a *motion line* if its kind is motion (L-6) and
-its state has a motion mode.
+**M-2.7 Moving line.** A line is a *motion line* if its kind is motion (L-6),
+its state has a motion mode, and it has no effect `no-move`, `call` or
+`set-position`: its axis words move no axis along a path.
 
 **M-2.8 Exactness.** Positions, feed and speed are exact decimals (G3); the sum
 in incremental mode is exact.

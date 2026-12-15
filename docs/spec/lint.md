@@ -344,13 +344,14 @@ The same code twice (`G1 G01`), and two codes with the same effect
 
 **N-7.2 `AxisWordsConflict`.** A line with an axis word (L-6.3) and two `G`
 words, one whose effects include a motion other than `rapid` and
-`cancel-cycle` and another whose effects include `reference-return`, gets a
-warning `axis-words-conflict`: `G1 and G28 both take the axis words`. Both
-codes take the line's axis words: the state gives them to the reference return
-(M-2.6) and keeps the motion mode, while controls differ in which code moves
-the axes, and at which feed. A rapid beside a reference return is no conflict:
-posts write `G91 G0 G28 Z0` to set the motion mode, and the return is at rapid
-either way.
+`cancel-cycle` and another whose effects include an effect of the axis-words
+group (`reference-return`, `no-move`, `call`, `set-position`), gets a warning
+`axis-words-conflict`: `G1 and G28 both take the axis words`. Both codes take
+the line's axis words: the state gives them to the code of the axis-words
+group (M-2.6) and keeps the motion mode, while controls differ in which code
+takes them, and at which feed a move goes. A rapid beside such a code is no
+conflict: posts write `G91 G0 G28 Z0` to set the motion mode, and the return
+is at rapid either way.
 The words are the first word that pairs so with an earlier word, and that
 earlier word, in the order of the line. One diagnostic per line; words have
 effects as in N-7.1.

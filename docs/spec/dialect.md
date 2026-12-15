@@ -82,11 +82,21 @@ and a group:
 | length compensation | `length-comp-off`, `length-comp-positive`, `length-comp-negative` |
 | units | `inch`, `mm` |
 | feed mode | `feed-per-minute`, `feed-per-revolution` |
-| reference return | `reference-return` |
+| axis words | `reference-return`, `no-move`, `call`, `set-position` |
 | spindle | `spindle-cw`, `spindle-ccw`, `spindle-stop` |
 | coolant | `coolant-on`, `coolant-off` |
 | tool change | `tool-change` |
 | program end | `program-end` |
+
+The effects of the axis-words group say what the axis words of a block are
+when they are not a move to the point they name (M-2.6): `reference-return`,
+the axes go to positions the program does not state; `no-move`, they are
+arguments or settings (a dwell, offset data, a shift of the coordinate
+systems) and no axis moves; `call`, they are the arguments of a macro or
+subprogram that nclex does not follow, and every axis position is unknown
+after the block; `set-position`, they give the current position new
+coordinates, without a move. The group was named reference return until 0.7,
+when it had no other effect.
 
 A code has at most one effect of each group (`M30` may stop the spindle and the
 coolant and end the program; no code may both start and stop the spindle). Its
@@ -378,6 +388,24 @@ that coolant. Against revision 4:
   `M105`, `M109`, `M116`, `M117`, `M130`, `M131`, `M138`, `M139`, `M158` to
   `M163`, `M180`, `M181` and `M300`;
 - a block has at most one `M` word (D-1.5), as the manual says.
+
+In revision 5, the axis words of the codes below are not a move (D-1.4), as
+the sources say: in `fanuc-mill` from FANUC's operation and maintenance
+handbook for the Series 0i-F (its G code list for machining centres in
+chapter 3, the program formats of chapter 4, and the macro call of section
+5.6.1) and from FANUC's descriptions of the Series 0i-F (section 5.18.2.1,
+for `G92`), in `haas-mill` from Haas's page for each code:
+
+- `G4`, a dwell, `G10`, which sets offsets, and `G52`, which shifts the
+  coordinate systems: `no-move`; as with `G54` to `G59`, nclex does not apply
+  the offsets, so the positions keep their values;
+- `G65`, which calls a macro with arguments: `call`;
+- `G92`, which sets the workpiece coordinate system so that the current
+  position has the coordinates of its axis words, without moving:
+  `set-position`.
+
+`siemens-iso` keeps these codes as in revision 4 until a source describes
+them, and `generic-iso` leaves `G10` and `G92` unknown, as before.
 
 The revisions of 0.7, revision 5 of `fanuc-mill`, `fanuc-turn`, `haas-mill`
 and `siemens-iso` and revision 6 of `generic-iso`, give `I J K` arcs the
