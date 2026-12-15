@@ -256,7 +256,7 @@ fn fields_are_checked_together_not_against_defaults() {
     .replace(r#"block_skip = "/""#, r#"block_skip = "%""#);
     let dialect = load(&text).unwrap();
     assert!(dialect.is_axis('T'));
-    assert_eq!(dialect.address(WordRole::Tool), 'Q');
+    assert_eq!(dialect.address(WordRole::Tool), Some('Q'));
     assert_eq!(dialect.skip_mark(), Some('%'));
     assert!(dialect.is_program_delimiter('/'));
 }
@@ -368,6 +368,7 @@ fn written_dialects_read_back_as_equal_dialects() {
         .and_then(|d| d.with_skip_mark(None))
         .and_then(|d| d.with_axes(['Z', 'q']))
         .and_then(|d| d.with_address(WordRole::Tool, 'E'))
+        .and_then(|d| d.with_address(WordRole::LengthOffset, None))
         .and_then(|d| d.without_code('G', dec("18")))
         .and_then(|d| {
             d.with_code(
@@ -382,6 +383,7 @@ fn written_dialects_read_back_as_equal_dialects() {
         .with_absolute_arc_centres(true);
     let text = toml::to_string(&custom).unwrap();
     assert!(text.starts_with("format = 2\nname = \"shop\"\n"), "{text}");
+    assert!(text.contains("\nlength_offset = \"\"\n"), "{text}");
     assert_eq!(load(&text).unwrap(), custom, "{text}");
     assert_eq!(toml::to_string(&load(&text).unwrap()).unwrap(), text);
 }
@@ -423,6 +425,7 @@ fn the_data_files_without_revision_and_sources_read_as_the_built_in_dialects() {
             "max_m_codes_source",
             "default_feed_mode_source",
             "incremental_addresses_source",
+            "words_source",
         ] {
             data.remove(key);
         }
@@ -517,7 +520,7 @@ fn a_field_of_a_based_file_replaces_the_base_value_whole() {
     "#;
     let dialect = load(text).unwrap();
     assert_eq!(dialect.axes().collect::<String>(), "XYZD");
-    assert_eq!(dialect.address(WordRole::RadiusOffset), 'B');
+    assert_eq!(dialect.address(WordRole::RadiusOffset), Some('B'));
     assert!(!dialect.has_complete_table('G') && dialect.has_complete_table('M'));
     // Without `M6` no code changes tools.
     assert!(dialect.code('M', dec("6")).is_none());
@@ -585,6 +588,30 @@ fn the_keys_of_nctab_profiles_are_pointed_to_their_reader() {
         let name = key.split(' ').next().unwrap();
         assert_refused(&minimal(key), &[name, "format", "nctab"]);
     }
+}
+
+// D-3.1, M-1.2: `""` is a role without an address.
+
+#[test]
+fn an_empty_word_address_is_a_role_without_one() {
+    let text = minimal("").replace("length_offset = \"H\"", "length_offset = \"\"");
+    let dialect = load(&text).unwrap();
+    assert_eq!(dialect.address(WordRole::LengthOffset), None);
+    assert_eq!(dialect.address(WordRole::RadiusOffset), Some('D'));
+    // So in a file based on a built-in dialect, which frees `H` for `C`.
+    let lathe = load(
+        "format = 2\nname = \"lathe\"\nbase = \"fanuc-mill\"\nbase_revision = 5\n\
+         incremental_addresses = { X = \"U\", C = \"H\" }\n\
+         [words]\ntool = \"T\"\nradius_offset = \"\"\nlength_offset = \"\"\n\
+         feed = \"F\"\nspeed = \"S\"\n",
+    )
+    .unwrap();
+    assert_eq!(lathe.incremental_axis('H'), Some('C'));
+    assert_eq!(lathe.address(WordRole::RadiusOffset), None);
+    assert_eq!(
+        toml::to_string(&load(&toml::to_string(&lathe).unwrap()).unwrap()).unwrap(),
+        toml::to_string(&lathe).unwrap()
+    );
 }
 
 #[test]

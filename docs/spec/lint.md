@@ -176,14 +176,19 @@ complete, are not judged.
 The state of a line is its state of M-2.3, with that line's words applied; the
 *last* line is the last line of the program.
 
-**N-4.1 `CompWithoutOffset`.** A line that has the effect `comp-left` or
-`comp-right`, has no radius-offset word (M-1.2) and whose state has no radius
-offset gets a warning `comp-without-offset`: `cutter compensation without a D
-word` (the dialect's address).
+A rule that reads a word role (M-1.2) is done when the dialect has no address
+for it: the control takes that value some other way, as a Fanuc lathe takes
+its offset number from the `T` word.
 
-**N-4.2 `LengthCompWithoutOffset`.** A line that has the effect
-`length-comp-positive` or `length-comp-negative` and no length-offset word
-gets a warning `length-comp-without-offset`: `G43/G44 without an H word` (the
+**N-4.1 `CompWithoutOffset`.** Only when the dialect has a radius-offset
+address. A line that has the effect `comp-left` or `comp-right`, has no
+radius-offset word (M-1.2) and whose state has no radius offset gets a warning
+`comp-without-offset`: `cutter compensation without a D word` (the dialect's
+address).
+
+**N-4.2 `LengthCompWithoutOffset`.** Only when the dialect has a
+length-offset address. A line that has the effect `length-comp-positive` or
+`length-comp-negative` and no length-offset word gets a warning `length-comp-without-offset`: `G43/G44 without an H word` (the
 first code of each of the two effects, those the dialect has, joined by `/`;
 the dialect's address).
 
@@ -194,8 +199,8 @@ state is stopped, a warning `cutting-without-spindle`: `feed move before
 M03/M04 starts the spindle` (the first code of each of the two effects, those
 the dialect has, joined by `/`).
 
-**N-4.4 `SpeedWithoutSpindle`.** Only when the dialect has a code of
-`spindle-cw` or `spindle-ccw`. A line that has a speed word, whose state's
+**N-4.4 `SpeedWithoutSpindle`.** Only when the dialect has a speed address
+and a code of `spindle-cw` or `spindle-ccw`. A line that has a speed word, whose state's
 spindle is stopped and that has neither effect gets an info
 `speed-without-spindle`: `S word without M03/M04 on the block` (the dialect's
 speed address; the codes as in N-4.3).
@@ -207,12 +212,12 @@ dialect that has the effect `incremental`, and the lowest that has `absolute`,
 each written as `G` and its value with at least two integer digits; when no
 code has `absolute`, the message ends `(no code restores absolute)`.
 
-**N-4.6 `FeedMissing`.** The first motion line whose motion mode is linear or
-an arc decides, and the rule is then done: if its state has no feed, an error
+**N-4.6 `FeedMissing`.** Only when the dialect has a feed address. The first
+motion line whose motion mode is linear or an arc decides, and the rule is then done: if its state has no feed, an error
 `feed-missing`: `feed move with no F word in effect`.
 
-**N-4.7 `ToolNotChanged`.** Only when the dialect has a code of
-`tool-change` (N-1.2). Lines are taken in order, with at most one pending
+**N-4.7 `ToolNotChanged`.** Only when the dialect has a tool address and a
+code of `tool-change` (N-1.2). Lines are taken in order, with at most one pending
 line:
 
 1. a line that has the effect `tool-change` clears the pending line;

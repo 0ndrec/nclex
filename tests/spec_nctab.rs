@@ -170,7 +170,10 @@ fn nctab_profiles_read_as_specified() {
         assert_eq!(dialect.skip_mark(), Some('/'));
         assert_eq!(dialect.block_address(), 'N');
         assert_eq!(dialect.axes().collect::<String>(), expected.axes, "{name}");
-        let words: String = WordRole::ALL.iter().map(|&r| dialect.address(r)).collect();
+        let words: String = WordRole::ALL
+            .iter()
+            .map(|&r| dialect.address(r).unwrap_or('-'))
+            .collect();
         assert_eq!(words, "TDHFS", "{name}");
         assert!(!dialect.absolute_arc_centres());
         // The tolerances of the built-in dialects (D-6.2).
@@ -271,7 +274,10 @@ fn keys_default_as_in_nctab() {
     assert_eq!(shop.skip_mark(), Some('/'));
     assert_eq!(shop.block_address(), 'N');
     assert_eq!(shop.axes().collect::<String>(), "XYZABC");
-    let words: String = WordRole::ALL.iter().map(|&r| shop.address(r)).collect();
+    let words: String = WordRole::ALL
+        .iter()
+        .map(|&r| shop.address(r).unwrap_or('-'))
+        .collect();
     assert_eq!(words, "TDHFS");
     assert!(!shop.absolute_arc_centres());
     assert!(shop.effects('M', 6).contains(Effect::ToolChange));

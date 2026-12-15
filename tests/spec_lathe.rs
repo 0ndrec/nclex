@@ -1,7 +1,8 @@
 //! Lathes in FANUC's G code system A: incremental addresses (dialect
 //! specification, D-1.7, D-2.1, D-3), the default feed mode (D-1.1, M-2.2),
-//! the axis words they read (L-6.3, M-2.5 to M-2.7, M-4, N-7.2) and the
-//! revision 5 of `fanuc-turn` (D-5.1).
+//! the axis words they read (L-6.3, M-2.5 to M-2.7, M-4, N-7.2), word roles
+//! without an address (M-1.2, N-4) and the revision 5 of `fanuc-turn`
+//! (D-5.1).
 
 #![cfg(any(feature = "serde", feature = "sim"))]
 
@@ -102,7 +103,10 @@ M = {{}}
     fn a_based_file_keeps_or_replaces_each_key_whole() {
         let kept = load(&based("fanuc-turn", "")).unwrap();
         assert_eq!(kept.default_feed_mode(), FeedMode::PerRevolution);
-        assert_eq!(pairs(&kept), [('X', 'U'), ('Y', 'V'), ('Z', 'W')]);
+        assert_eq!(
+            pairs(&kept),
+            [('X', 'U'), ('Y', 'V'), ('Z', 'W'), ('C', 'H')]
+        );
         let text = based(
             "fanuc-turn",
             "default_feed_mode = \"per-minute\"\nincremental_addresses = { X = \"U\" }",
@@ -315,6 +319,18 @@ mod state {
     }
 
     #[test]
+    fn m_1_2_a_fanuc_lathe_has_no_offset_words_and_h_moves_c() {
+        let states = walk("G0 C10. T0303\nH90. D5\n", Dialect::fanuc_turn());
+        let c: Vec<_> = states.iter().map(|state| state.position('C')).collect();
+        assert_eq!(c, [Some(dec("10")), Some(dec("100"))]);
+        // The `T` word gives the offset number; `D` and `H` give none.
+        for state in &states {
+            assert_eq!(state.tool(), Some(303));
+            assert_eq!((state.radius_offset(), state.length_offset()), (None, None));
+        }
+    }
+
+    #[test]
     fn m_2_5_every_line_of_a_turning_cycle_leaves_the_positions() {
         let text = "G0 X52. Z2.\nG90 X48. Z-30. F0.2\nX46.\nU-8. W-32.\nG0 X100.\n";
         let states = walk(text, Dialect::fanuc_turn());
@@ -425,4 +441,56 @@ fn n_7_2_a_word_of_an_incremental_address_is_an_axis_word() {
     );
     assert_eq!(found("G28 U0 W0\n"), Vec::<String>::new());
     assert_eq!(found("G1 G28 P1\n"), Vec::<String>::new());
+}
+
+#[cfg(feature = "lint")]
+#[test]
+fn n_4_a_rule_about_a_role_without_an_address_is_done() {
+    use nclex::dialect::WordRole;
+    use nclex::lint::{
+        CompWithoutOffset, FeedMissing, LengthCompWithoutOffset, Lint, SpeedWithoutSpindle,
+        ToolNotChanged,
+    };
+    use nclex::program::Program;
+
+    let codes = |source: &str, dialect: Dialect| -> Vec<String> {
+        let program = Program::new(source, dialect).unwrap();
+        let mut codes: Vec<_> = Lint::empty()
+            .with_rule(CompWithoutOffset::default())
+            .with_rule(LengthCompWithoutOffset::default())
+            .with_rule(SpeedWithoutSpindle::default())
+            .with_rule(FeedMissing::default())
+            .with_rule(ToolNotChanged::default())
+            .run(&program)
+            .diagnostics()
+            .iter()
+            .map(|d| d.code().to_owned())
+            .collect();
+        codes.sort_unstable();
+        codes
+    };
+    let program = "T1\nS100\nG1 X1.\nG41 X2.\nG43 Z1.\nM30\n";
+    assert_eq!(
+        codes(program, Dialect::fanuc_mill()),
+        [
+            "comp-without-offset",
+            "feed-missing",
+            "length-comp-without-offset",
+            "speed-without-spindle",
+            "tool-not-changed",
+        ]
+    );
+    let mut bare = Dialect::fanuc_mill();
+    for &role in WordRole::ALL {
+        bare = bare.with_address(role, None).unwrap();
+    }
+    assert_eq!(codes(program, bare), Vec::<String>::new());
+    // A Fanuc lathe's G41 takes its offset from the `T` word.
+    assert_eq!(
+        codes(
+            "T0101 M3 S500\nG41 G1 X10. Z0 F0.2\n",
+            Dialect::fanuc_turn()
+        ),
+        Vec::<String>::new()
+    );
 }

@@ -562,7 +562,9 @@ impl<'a> Context<'a> {
     ///     }
     ///
     ///     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, _: &State) {
-    ///         let tool = cx.dialect().address(WordRole::Tool);
+    ///         let Some(tool) = cx.dialect().address(WordRole::Tool) else {
+    ///             return;
+    ///         };
     ///         if line.content().starts_with(tool) {
     ///             cx.report(Some(line.index()), Severity::Info, "tool", "tool word");
     ///         }
@@ -1655,7 +1657,10 @@ impl Rule for CompWithoutOffset {
         {
             return;
         }
-        let offset = cx.dialect().address(WordRole::RadiusOffset);
+        // Without the word, the control takes the offset some other way (N-4).
+        let Some(offset) = cx.dialect().address(WordRole::RadiusOffset) else {
+            return;
+        };
         if !cx.words().has(offset) && state.radius_offset().is_none() {
             cx.report(
                 Some(line.index()),
@@ -1704,7 +1709,9 @@ impl Rule for LengthCompWithoutOffset {
             return;
         }
         let dialect = cx.dialect();
-        let offset = dialect.address(WordRole::LengthOffset);
+        let Some(offset) = dialect.address(WordRole::LengthOffset) else {
+            return;
+        };
         if !words.has(offset) {
             // The line has one of the effects, so the dialect has a code of it.
             let codes = EitherCode::of(dialect, positive, negative);
@@ -1805,7 +1812,10 @@ impl Rule for SpeedWithoutSpindle {
 
     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, state: &State) {
         let dialect = cx.dialect();
-        let speed = dialect.address(WordRole::Speed);
+        let Some(speed) = dialect.address(WordRole::Speed) else {
+            self.off = true;
+            return;
+        };
         let words = cx.words();
         if words.has(speed)
             && state.spindle() == Spindle::Stopped
@@ -1933,12 +1943,15 @@ impl Rule for FeedMissing {
             return;
         }
         self.decided = true;
+        let Some(feed) = cx.dialect().address(WordRole::Feed) else {
+            return;
+        };
         if state.feed().is_none() {
             cx.report(
                 Some(line.index()),
                 Severity::Error,
                 "feed-missing",
-                "feed move with no F word in effect",
+                format_args!("feed move with no {feed} word in effect"),
             );
         }
     }
@@ -1985,7 +1998,10 @@ impl Rule for ToolNotChanged {
 
     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, state: &State) {
         let dialect = cx.dialect();
-        let tool = dialect.address(WordRole::Tool);
+        let Some(tool) = dialect.address(WordRole::Tool) else {
+            self.off = true;
+            return;
+        };
         let words = cx.words();
         if words.has_effect(Effect::ToolChange) {
             self.pending = None;

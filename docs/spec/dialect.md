@@ -37,7 +37,7 @@ Three principles decide every rule below:
 | block address | the address of block numbers | L-3 |
 | axes | the addresses of axis words | L-3 |
 | incremental addresses | for some axes, a second address whose words move the axis by their value in either distance mode (D-1.7) | [M-2.6](state.md) |
-| word addresses | tool, radius offset, length offset, feed, speed | [M-1.2](state.md) |
+| word addresses | tool, radius offset, length offset, feed, speed: each a letter, or none for a control without such a word | [M-1.2](state.md) |
 | arc centres | `I J K` as offsets from the start point, or absolute | M-1.3 |
 | arc tolerances | for each unit system, how far an `R` arc's half chord may exceed `\|R\|` | M-1.5 |
 | radius tolerances | for each unit system, how far an `I J K` arc's end radius may differ from its start radius | [N-1.4](lint.md) |
@@ -142,7 +142,7 @@ dialect before 0.7, reads every axis word by the distance mode.
 
 **D-2.1 One role per character.** A character has at most one role in a
 dialect. The addresses whose meaning the specifications fix (`G`, `M`, `O`,
-`I`, `J`, `K`, `R`), the block address, the five word addresses, the axes and
+`I`, `J`, `K`, `R`), the block address, the word addresses, the axes and
 the incremental addresses are pairwise different letters; the axis of an
 incremental address is one of the axes, and has one incremental address at
 most; the block skip, the program delimiters and the
@@ -184,7 +184,7 @@ default_units = "mm"             # or "inch"
 default_plane = "zx"             # or "xy", "yz"
 complete_codes = []              # ["G", "M"] when the tables list every code
 
-[words]
+[words]                          # "" for a role the control has no word for
 tool = "T"
 radius_offset = "D"
 length_offset = "H"
@@ -245,7 +245,7 @@ G = ["15", "16"]
 - `format`, `name`, `base` and `base_revision` are required.
 - Any key of the complete form except `codes` may be given; it replaces the
   base's value whole. Nothing is merged: `axes` above is the whole list, and
-  `words`, if given, has all five addresses. Each tolerance key is a value of
+  `words`, if given, has all five keys. Each tolerance key is a value of
   its own: `arc_tolerance_inch` alone changes the arc tolerance in inches
   only.
 - `add` adds codes the base does not know; `replace` replaces whole the entry
@@ -310,7 +310,9 @@ the key or code concerned and, where there is one, the fix:
    of 0.3, is told that format 2 gives a tolerance per unit system,
    `arc_tolerance_mm` and `arc_tolerance_inch`.
 3. **Missing key**: a field of the complete form, or `name`, `base`,
-   `base_revision` of the based form.
+   `base_revision` of the based form, or one of the five keys of `words`,
+   which gives `""` for a role without an address, so that no role is lost
+   by a key left out.
 4. **Mixed forms**: `codes` with `base`; `add`, `replace`, `remove` or
    `base_revision` without `base`.
 5. **Unknown base**, or a **base revision** other than the current revision of
@@ -435,12 +437,15 @@ In revision 5, `fanuc-turn` follows FANUC's G code system A, the system the
 handbook and descriptions of the Series 0i-F give for lathes (handbook,
 table 3.2; descriptions, chapter 5). Against revision 4:
 
-- `U`, `W` and `V` are the incremental addresses of `X`, `Z` and `Y` (D-1.7;
-  descriptions, table 5.10 (a)), no longer axes of their own: `U-2.` moves
-  `X` by −2 in every block, and `G28 U0` returns `X` to the reference
-  position. `H`, which the table gives to `C`, stays the address of the
-  length offset, as nctab's profile has it, until a dialect can leave that
-  address out: `C` has no incremental address;
+- `U`, `W`, `V` and `H` are the incremental addresses of `X`, `Z`, `Y` and
+  `C` (D-1.7; descriptions, table 5.10 (a)); `U`, `W` and `V` are no longer
+  axes of their own: `U-2.` moves `X` by −2 in every block, and `G28 U0`
+  returns `X` to the reference position;
+- the lathe has no radius-offset and no length-offset word (M-1.2): the
+  lowest digits of the `T` word are the offset number (descriptions,
+  section 8.1), and the offset numbers `D` and `H` are of the machining
+  centre only (table 5.7 (a)). Revision 4 had `D` and `H`, as nctab's
+  profile has;
 - `G90`, `G92` and `G94` are the cutting, threading and end face cycles of
   group 01, where revision 4 had absolute programming, no effect and feed
   per minute. Each is `cycle` and `no-move`: its axis words are the end
@@ -490,8 +495,9 @@ named down to the control model and edition. Descriptions are written in nclex's
 copied from a source. A code entry names its source as `source`, one of those
 identifiers. A data file gives a limit of M codes per block (D-1.5) only with
 its source, as `max_m_codes_source` after `max_m_codes`, and so a default
-feed mode per revolution and incremental addresses (D-1.7), as
-`default_feed_mode_source` and `incremental_addresses_source`. A code with no
+feed mode per revolution, incremental addresses (D-1.7) and word roles
+without an address (M-1.2), as `default_feed_mode_source`,
+`incremental_addresses_source` and `words_source`. A code with no
 `source` comes from nctab's profiles (revision 1)
 and has no document behind it yet: a debt. A test counts the codes without a
 source and fails if the count grows above the number recorded in the test,

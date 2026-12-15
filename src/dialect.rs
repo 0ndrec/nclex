@@ -235,21 +235,28 @@ impl Dialect {
     }
 
     /// Fanuc turning controls in the G code system A; axes `X Y Z B C`, and
-    /// `U`, `W`, `V` for incremental moves of `X`, `Z`, `Y` (D-1.7).
+    /// `U`, `W`, `V`, `H` for incremental moves of `X`, `Z`, `Y`, `C` (D-1.7);
+    /// no offset words, as the `T` word gives the offset number.
     ///
     /// ```
-    /// use nclex::dialect::Dialect;
+    /// use nclex::dialect::{Dialect, WordRole};
     ///
     /// let lathe = Dialect::fanuc_turn();
     /// assert_eq!(lathe.axes().collect::<String>(), "XYZBC");
     /// // U and W are the incremental X and Z of a lathe, not axes.
     /// assert_eq!(lathe.incremental_axis('U'), Some('X'));
+    /// assert_eq!(lathe.incremental_axis('H'), Some('C'));
     /// assert!(!lathe.is_axis('U') && !lathe.is_axis('A'));
+    /// assert_eq!(lathe.address(WordRole::RadiusOffset), None);
     /// ```
     #[must_use]
     pub fn fanuc_turn() -> Self {
         let axes = AsciiSet::letters(b"XYZBC");
-        Self::iso(Cow::Borrowed("fanuc-turn"), axes, builtin::FANUC_TURN)
+        let mut lathe = Self::iso(Cow::Borrowed("fanuc-turn"), axes, builtin::FANUC_TURN);
+        // The `T` word gives the offset number (D-5.1).
+        lathe.addresses.radius_offset = 0;
+        lathe.addresses.length_offset = 0;
+        lathe
     }
 
     /// Haas mills; axes `X Y Z A B C`.
@@ -491,7 +498,7 @@ impl Dialect {
     /// use nclex::dialect::Dialect;
     ///
     /// let pairs: Vec<_> = Dialect::fanuc_turn().incremental_addresses().collect();
-    /// assert_eq!(pairs, [('X', 'U'), ('Y', 'V'), ('Z', 'W')]);
+    /// assert_eq!(pairs, [('X', 'U'), ('Y', 'V'), ('Z', 'W'), ('C', 'H')]);
     /// assert_eq!(Dialect::fanuc_mill().incremental_addresses().count(), 0);
     /// ```
     pub fn incremental_addresses(&self) -> impl Iterator<Item = (char, char)> + '_ {
@@ -1094,20 +1101,24 @@ impl Dialect {
         Ok(self)
     }
 
-    /// The address of the words that play `role`, in upper case.
+    /// The address of the words that play `role`, in upper case, or `None`
+    /// when the control has no such word (M-1.2), as a Fanuc lathe has no
+    /// offset words: its `T` word gives the offset number too.
     ///
     /// ```
     /// use nclex::dialect::{Dialect, WordRole};
     ///
-    /// assert_eq!(Dialect::fanuc_mill().address(WordRole::RadiusOffset), 'D');
+    /// assert_eq!(Dialect::fanuc_mill().address(WordRole::RadiusOffset), Some('D'));
+    /// assert_eq!(Dialect::fanuc_turn().address(WordRole::LengthOffset), None);
     /// ```
     #[must_use]
-    pub fn address(&self, role: WordRole) -> char {
-        char::from(*self.addresses.get(role))
+    pub fn address(&self, role: WordRole) -> Option<char> {
+        let letter = *self.addresses.get(role);
+        (letter != 0).then_some(char::from(letter))
     }
 
-    /// Sets the address of the words that play `role`; it is stored in upper
-    /// case.
+    /// Sets the address of the words that play `role`, stored in upper case,
+    /// or with `None` leaves the role without an address (M-1.2).
     ///
     /// # Errors
     ///
@@ -1120,14 +1131,26 @@ impl Dialect {
     /// use nclex::dialect::{Dialect, DialectErrorKind, WordRole};
     ///
     /// let shop = Dialect::new("shop")?.with_address(WordRole::Tool, 'q')?;
-    /// assert_eq!(shop.address(WordRole::Tool), 'Q');
+    /// assert_eq!(shop.address(WordRole::Tool), Some('Q'));
+    /// let lathe = shop.with_address(WordRole::LengthOffset, None)?;
+    /// assert_eq!(lathe.address(WordRole::LengthOffset), None);
     /// let error = Dialect::new("shop")?.with_address(WordRole::Feed, '#').unwrap_err();
     /// assert_eq!(error.kind(), DialectErrorKind::InvalidAddress('#'));
     /// # Ok::<(), nclex::dialect::DialectError>(())
     /// ```
-    pub fn with_address(mut self, role: WordRole, address: char) -> Result<Self, DialectError> {
-        let letter = letter(address)?;
-        self.check_role(letter, Role::Word(role))?;
+    pub fn with_address(
+        mut self,
+        role: WordRole,
+        address: impl Into<Option<char>>,
+    ) -> Result<Self, DialectError> {
+        let letter = match address.into() {
+            Some(address) => {
+                let letter = letter(address)?;
+                self.check_role(letter, Role::Word(role))?;
+                letter
+            }
+            None => 0,
+        };
         *self.addresses.get_mut(role) = letter;
         Ok(self)
     }
@@ -1143,8 +1166,8 @@ impl Dialect {
             || (role != Role::Axis && self.axes.contains(letter))
             || (role != Role::Incremental && incremental)
             || WordRole::ALL
-                .into_iter()
-                .any(|other| role != Role::Word(other) && *self.addresses.get(other) == letter);
+                .iter()
+                .any(|&other| role != Role::Word(other) && *self.addresses.get(other) == letter);
         if taken {
             return Err(DialectError::new(DialectErrorKind::ConflictingRole(
                 char::from(letter),
@@ -1456,7 +1479,8 @@ impl Default for Dialect {
 /// use nclex::dialect::{Dialect, WordRole};
 ///
 /// let fanuc = Dialect::fanuc_mill();
-/// assert_eq!(WordRole::ALL.map(|role| fanuc.address(role)), ['T', 'D', 'H', 'F', 'S']);
+/// let addresses: String = WordRole::ALL.iter().filter_map(|&role| fanuc.address(role)).collect();
+/// assert_eq!(addresses, "TDHFS");
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -1474,8 +1498,9 @@ pub enum WordRole {
 }
 
 impl WordRole {
-    /// Every role, in the order of the declaration.
-    pub const ALL: [Self; 5] = [
+    /// Every role, in the order of the declaration; a later version may add
+    /// roles.
+    pub const ALL: &'static [Self] = &[
         Self::Tool,
         Self::RadiusOffset,
         Self::LengthOffset,
@@ -1484,7 +1509,7 @@ impl WordRole {
     ];
 }
 
-/// The address of each [`WordRole`], in upper case.
+/// The address of each [`WordRole`], in upper case, or 0 for none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct WordAddresses {
     tool: u8,

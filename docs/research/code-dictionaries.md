@@ -29,7 +29,7 @@ correct programs.
 | — | ISO 6983-1:2009, second edition (confirmed 2025); its normative Annex E gives the G and M codes | not used | paid; its free previews hold only the front matter |
 | `haas-mill-ngc` | Haas Automation, Mill Operator's Manual for the Next Generation Control, chapter 18 (M-codes), and the page of each code in Haas's G-code, M-code and setting reference; online edition, read 2026-12-15 | the `M` codes of `haas-mill` (revision 5), its `M` codes per block, and its `G4`, `G10`, `G52`, `G65`, `G92` | public, [haascnc.com](https://www.haascnc.com/service/online-operator-s-manuals/mill-operator-s-manual/mill---m-codes.html) |
 | `fanuc-0i-f-handbook` | FANUC Series 0i-MODEL F, Operation and Maintenance Handbook, B-64607EN/01: chapter 3 (G code lists, table 3.1 for machining centres, table 3.2 for lathes) and chapter 4 (program formats) | `G4`, `G10`, `G52`, `G65` of `fanuc-mill`, and the G codes of `fanuc-turn` (revision 5) | not public; FANUC supplies it with the control |
-| `fanuc-0i-f-descriptions` | FANUC Series 0i-MODEL F, Descriptions, B-64602EN/01: chapter 4 (feed functions), chapter 5 (program input) | `G92` of `fanuc-mill`, and the G code system A of `fanuc-turn` (revision 5) | not public; FANUC supplies it with the control |
+| `fanuc-0i-f-descriptions` | FANUC Series 0i-MODEL F, Descriptions, B-64602EN/01: chapter 4 (feed functions), chapter 5 (program input), chapter 8 (tool functions) | `G92` of `fanuc-mill`, and the G code system A of `fanuc-turn` (revision 5) | not public; FANUC supplies it with the control |
 | manufacturers' manuals | Siemens SINUMERIK ISO dialects programming manual; Fanuc operator's manuals for milling and turning | the vendor dialects, each named down to the control and edition | Siemens public; Fanuc not public |
 
 Rules for using them:
@@ -47,10 +47,9 @@ Rules for using them:
 ## Known questions
 
 - **Fanuc lathes.** Revision 5 of `fanuc-turn` follows the G code system A
-  (section `fanuc-turn` below). Open: `H`, the incremental address of `C`,
-  is still the length offset address, as a dialect must name one; a diameter
-  `X` is read as written, as the documents read give no rule for `I` and `K`
-  on a diameter axis.
+  (section `fanuc-turn` below). Open: a diameter `X` is read as written, as
+  the documents read give no rule for `I`, `K` and `R` on a diameter axis;
+  FANUC's operator's manual for the Series 0i-F may give it.
 - **Haas lathes.** On 2026-12-12 neither the lathe operator's manual nor the
   code reference on haascnc.com could be read: automated reading was refused
   (HTTP 403) and the pages showed no content in a browser. No Haas lathe fact
@@ -248,9 +247,13 @@ are told by the address (descriptions, section 5.10 and table 5.10 (a)), and
 
 **Addresses.** `U`, `W`, `V` and `H` are the incremental addresses of `X`,
 `Z`, `Y` and `C`, and `A` and `B` have none (table 5.10 (a)); in system A
-`U`, `V` and `W` cannot be axis names (descriptions, section 1.7.1). Revision 5 gives `U`,
-`W` and `V` to `X`, `Z` and `Y` and takes them out of the axes; `H` stays
-the length offset address of revision 4.
+`U`, `V` and `W` cannot be axis names (descriptions, section 1.7.1).
+Revision 5 gives `U`, `W`, `V` and `H` to `X`, `Z`, `Y` and `C`, and takes
+`U` and `W` out of the axes. On a lathe the lowest one to three digits of the
+`T` word are the offset number (descriptions, section 8.1), and the table of
+addresses gives the offset numbers `D` and `H` to the machining centre only
+(table 5.7 (a)): revision 5 has no radius-offset and no length-offset word,
+where revision 4 had nctab's `D` and `H`.
 
 **Cycles and positions.** Each line of a `G90`, `G92` or `G94` cycle,
 including the lines that only give a new end point, leaves the positions

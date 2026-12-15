@@ -773,7 +773,7 @@ fn number(value: Value<'_>, previous: Option<Decimal>) -> Option<Decimal> {
     }
 }
 
-/// The word addresses of a dialect, as bytes.
+/// The word addresses of a dialect, as bytes; 0 for a role without one.
 struct Words<'p> {
     dialect: &'p Dialect,
     /// The dialect's axes, bit `n` for the letter `A + n`.
@@ -839,6 +839,8 @@ impl<'p> Words<'p> {
 
     fn of(dialect: &'p Dialect) -> Self {
         let byte = |c: char| u8::try_from(c).unwrap_or(0);
+        // A role without an address has 0, which no word has.
+        let role = |role| dialect.address(role).map_or(0, byte);
         let axes = dialect
             .axes()
             .filter_map(slot)
@@ -870,11 +872,11 @@ impl<'p> Words<'p> {
             incremental,
             effect_rows,
             block: byte(dialect.block_address()),
-            tool: byte(dialect.address(WordRole::Tool)),
-            radius_offset: byte(dialect.address(WordRole::RadiusOffset)),
-            length_offset: byte(dialect.address(WordRole::LengthOffset)),
-            feed: byte(dialect.address(WordRole::Feed)),
-            speed: byte(dialect.address(WordRole::Speed)),
+            tool: role(WordRole::Tool),
+            radius_offset: role(WordRole::RadiusOffset),
+            length_offset: role(WordRole::LengthOffset),
+            feed: role(WordRole::Feed),
+            speed: role(WordRole::Speed),
         }
     }
 }

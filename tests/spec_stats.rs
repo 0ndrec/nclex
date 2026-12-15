@@ -209,9 +209,9 @@ fn reference<'p>(lines: impl Iterator<Item = Line<'p>>) -> Reference {
             let Value::Number(value) = value else {
                 for (at, left) in [
                     address == 'G' || address == 'M',
-                    address == dialect.address(WordRole::Tool),
-                    address == dialect.address(WordRole::Feed),
-                    address == dialect.address(WordRole::Speed),
+                    Some(address) == dialect.address(WordRole::Tool),
+                    Some(address) == dialect.address(WordRole::Feed),
+                    Some(address) == dialect.address(WordRole::Speed),
                 ]
                 .into_iter()
                 .enumerate()
@@ -236,7 +236,7 @@ fn reference<'p>(lines: impl Iterator<Item = Line<'p>>) -> Reference {
                     None => r.codes.push((address, code, 1)),
                 }
             }
-            if address == dialect.address(WordRole::Tool) {
+            if Some(address) == dialect.address(WordRole::Tool) {
                 match value.to_i64() {
                     Some(tool) if !r.tools.contains(&tool) => r.tools.push(tool),
                     Some(_) => {}
@@ -247,7 +247,7 @@ fn reference<'p>(lines: impl Iterator<Item = Line<'p>>) -> Reference {
                 (WordRole::Feed, &mut r.feeds),
                 (WordRole::Speed, &mut r.speeds),
             ] {
-                if address == dialect.address(role) {
+                if Some(address) == dialect.address(role) {
                     *range = Some(match *range {
                         None => (value, value),
                         Some((low, high)) => (

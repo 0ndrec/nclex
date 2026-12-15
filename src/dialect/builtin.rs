@@ -103,7 +103,7 @@ pub(super) const FANUC_TURN: Builtin = Builtin {
     units: Units::Millimetre,
     plane: Plane::ZX,
     feed_mode: FeedMode::PerRevolution,
-    incremental: &[(b'X', b'U'), (b'Y', b'V'), (b'Z', b'W')],
+    incremental: &[(b'X', b'U'), (b'Y', b'V'), (b'Z', b'W'), (b'C', b'H')],
     codes: &[
         row(b'G', 0, 0, &[E::Motion(Motion::Rapid)], None),
         row(b'G', 1, 0, &[E::Motion(Motion::Linear)], None),

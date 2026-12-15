@@ -269,9 +269,15 @@ fn built_in_dialects_have_the_specified_word_addresses() {
     for dialect in built_in() {
         let addresses: String = WordRole::ALL
             .iter()
-            .map(|&role| dialect.address(role))
+            .map(|&role| dialect.address(role).unwrap_or('-'))
             .collect();
-        assert_eq!(addresses, "TDHFS", "{}", dialect.name());
+        // A Fanuc lathe's `T` word gives the offset number (D-5.1).
+        let expected = if dialect.name() == "fanuc-turn" {
+            "T--FS"
+        } else {
+            "TDHFS"
+        };
+        assert_eq!(addresses, expected, "{}", dialect.name());
         assert!(!dialect.absolute_arc_centres());
     }
 }
@@ -284,9 +290,9 @@ fn word_addresses_are_letters_kept_in_upper_case() {
         .unwrap()
         .with_address(WordRole::Speed, 'P')
         .unwrap();
-    assert_eq!(dialect.address(WordRole::Tool), 'Q');
-    assert_eq!(dialect.address(WordRole::Speed), 'P');
-    assert_eq!(dialect.address(WordRole::Feed), 'F');
+    assert_eq!(dialect.address(WordRole::Tool), Some('Q'));
+    assert_eq!(dialect.address(WordRole::Speed), Some('P'));
+    assert_eq!(dialect.address(WordRole::Feed), Some('F'));
     for bad in ['1', '#', 'é'] {
         let error = Dialect::new("shop")
             .unwrap()
@@ -294,6 +300,22 @@ fn word_addresses_are_letters_kept_in_upper_case() {
             .unwrap_err();
         assert_eq!(error.kind(), DialectErrorKind::InvalidAddress(bad));
     }
+}
+
+#[test]
+fn a_word_role_may_have_no_address() {
+    let lathe = Dialect::new("lathe")
+        .unwrap()
+        .with_address(WordRole::LengthOffset, None)
+        .unwrap();
+    assert_eq!(lathe.address(WordRole::LengthOffset), None);
+    assert_eq!(lathe.address(WordRole::RadiusOffset), Some('D'));
+    // The letter it had is free for another role (D-2.1).
+    let lathe = lathe.with_address(WordRole::RadiusOffset, 'h').unwrap();
+    assert_eq!(lathe.address(WordRole::RadiusOffset), Some('H'));
+    // And an address can be given back.
+    let back = lathe.with_address(WordRole::LengthOffset, 'q').unwrap();
+    assert_eq!(back.address(WordRole::LengthOffset), Some('Q'));
 }
 
 #[test]
