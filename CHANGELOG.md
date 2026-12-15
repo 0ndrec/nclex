@@ -8,6 +8,20 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-16
+
+The release candidate (milestone 7): the API as 1.0 will freeze it, and what
+real programs showed missing. Dialects now say what the machine decides:
+axis words that are not a move (a dwell, offsets, a macro call, a coordinate
+system setting), incremental addresses and feed per revolution for Fanuc
+lathes in the G code system A, word roles a control does not have, the tool
+offset digits of the `T` word, and what the `S` word is (`G96`, `G97`,
+`G50 S`). Built-in data comes from more primary documents: Haas's mill
+manual, and FANUC's handbook and descriptions for the Series 0i-F. The
+feature `sim` is named `state`, dialect files of 0.3 are no longer read, and
+the enums that may grow are `#[non_exhaustive]`, checked by
+`cargo semver-checks` in CI.
+
 ### Added
 
 - Three effects for codes whose axis words are not a move, in dialect values
@@ -160,6 +174,17 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   ```
 
   nctab's profiles are read with `dialect::nctab::Profile`, as before.
+
+### Performance
+
+- The state walk, the path lengths and the queries take about as long as in
+  0.6.0, although every line now also follows the speed mode and the axes
+  other than `X`, `Y` and `Z`. A path length looks only at the axes its line
+  wrote: scanning every axis of the dialect made it a third slower. On the
+  100 000-block CAM program, walking every line's state takes about 21 ms
+  (0.6.0: 20 ms), the path lengths of all its moves about 31 ms (31 ms);
+  100 000 arcs about 80 ms (78 ms) (`cargo bench`, x86-64 desktop, Windows,
+  Rust 1.100).
 
 ## [0.6.0] - 2026-12-14
 
@@ -755,7 +780,8 @@ The first release: the lexer (milestone 1). Minimum supported Rust version: 1.85
   allocation; line splitting alone about 970 MiB/s (`cargo bench`, x86-64
   desktop, Windows, Rust 1.100).
 
-[Unreleased]: https://github.com/0ndrec/nclex/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/0ndrec/nclex/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/0ndrec/nclex/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/0ndrec/nclex/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/0ndrec/nclex/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/0ndrec/nclex/compare/v0.3.1...v0.4.0
