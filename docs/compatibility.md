@@ -69,6 +69,7 @@ the nclex behaviour.
 | C-20 | Radius tolerance of `I J K` arcs | 0.001 whatever the units (`--arc-tolerance`) | The dialect's for the line's units: 0.003 mm and 0.0003 in built in | deliberate | [N-1.4, N-6.7](spec/lint.md) | The test gives both units nctab's 0.001 |
 | C-21 | Message of `arc-radius-mismatch` | The difference to 4 decimals | The difference to one decimal more than the tolerance (4 to 12), then the tolerance: `…differ by 0.0031, more than the tolerance 0.003` | deliberate | [N-5.1, N-6.7](spec/lint.md) | The test compares the message without the tolerance; with nctab's 0.001 both have 4 decimals |
 | C-22 | Axis words that are not a move | Every code's axis words move the axes, but a reference return's | A code's effect of the axis-words group decides: `no-move`, `call` or `set-position`, which nctab has not | deliberate | [M-2.6, M-2.7](spec/state.md), [D-1.4](spec/dialect.md) | nctab's profiles under the adapter have none of the three |
+| C-23 | Incremental addresses and the feed mode at the start | `U` and `W` are axes of their own, which the distance mode moves; feed per minute at the start | A dialect's incremental addresses move their axis by their value in either distance mode; the dialect's default feed mode, per revolution in `fanuc-turn` | deliberate | [D-1.7](spec/dialect.md), [M-2.2, M-2.6](spec/state.md) | nctab's profiles under the adapter have no incremental address and start in feed per minute (D-6.2) |
 
 ## Differences of form
 

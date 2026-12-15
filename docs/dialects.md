@@ -25,11 +25,10 @@ profiles, `generic-iso`'s from public documents, and is kept under revisions
 | `siemens-iso` | Siemens in ISO mode (`;` comments only) | XY |
 | `generic-iso` | a generic ISO 6983 control, after NIST RS274NGC and GOST 20999-83 | XY |
 
-`fanuc-turn` reads `G90` and `G91` as absolute and incremental mode, as
-nctab's profile does. On a lathe where `G90` is a turning cycle and `U` and
-`W` are incremental moves of `X` and `Z`, its positions are wrong after such
-lines; nclex cannot yet describe those addresses
-([roadmap](roadmap.md#future-possibilities--after-10)).
+`fanuc-turn` follows FANUC's G code system A: `G90`, `G92` and `G94` are
+turning cycles, `U`, `W` and `V` move `X`, `Z` and `Y` by amounts, and
+programs start in feed per revolution. It reads `X` as written, whether the
+machine programs it as a diameter or a radius.
 
 All five start in millimetres. When your control is close to one of them,
 start from it: a file based on it says only what differs (section 2). When it
@@ -222,6 +221,8 @@ it under a name of your own, as above.
 | `complete_codes` | `[]`, `["G"]`, `["M"]` or `["G", "M"]` | The addresses whose tables list every code the control knows | [D-1.3](spec/dialect.md) |
 | `max_m_codes` | an integer from 0 to 255; may be left out | The most `M` words a block may have; 0 or none for no limit | [D-1.5](spec/dialect.md) |
 | `implied_point` | a list of letters other than `G` and `M`; may be left out | The addresses on which a number without a decimal point is read in the control's least input increment | [D-1.6](spec/dialect.md) |
+| `incremental_addresses` | a table from axes to letters, such as `{ X = "U", Z = "W" }`; may be left out | The address whose words move each axis by their value in either distance mode | [D-1.7](spec/dialect.md) |
+| `default_feed_mode` | `"per-minute"` or `"per-revolution"`; may be left out, for per minute | The feed mode of the lines before the first feed mode code | M-2.2 |
 | `[words]` | `tool`, `radius_offset`, `length_offset`, `feed`, `speed`: one letter each | The addresses of the tool, offset, feed and speed words | M-1.2 |
 | `[codes.G]`, `[codes.M]` | code entries | The codes the control knows (section 6) | D-1.3 |
 
@@ -322,7 +323,10 @@ unknown after the block, as the macro may move the tool; the next move from
 an unknown position is not measured. Give `set-position` to a code that gives
 the current position new coordinates without moving, such as `G92 X0 Y0`.
 A line with any of the three is not a motion line, so lint and the path
-lengths leave it out.
+lengths leave it out. A canned cycle may have one of them too: every line of
+the cycle then reads its axis words so, as a lathe's turning cycle `G90`,
+which is `cycle` and `no-move` in `fanuc-turn`, ends each pass where it
+started. Give `call` to a cycle that ends where its documents do not say.
 
 **Complete tables.** `complete_codes` names the addresses whose table lists
 every code the control knows. For those addresses lint warns `unknown-code`
@@ -344,6 +348,16 @@ your control's manual says it does this, and lint warns `number-without-point`
 on each such number other than zero ([N-7.5](spec/lint.md)). Left out, no
 address is judged. No built-in dialect lists any, as no source gives their
 controls' addresses.
+
+**Incremental addresses.** A lathe in FANUC's G code system A has no `G90`
+and `G91`: it writes `X` and `Z` for coordinates and `U` and `W` for moves
+of `X` and `Z` by an amount. Give such a control
+`incremental_addresses = { X = "U", Z = "W" }`: `U-2.` then moves `X` by −2
+whatever the distance mode, and `G28 U0` returns `X` to the reference position
+([D-1.7](spec/dialect.md)). An incremental address cannot also be an axis.
+`fanuc-turn` has `U`, `W` and `V` for `X`, `Z` and `Y`, and starts in feed
+per revolution (`default_feed_mode = "per-revolution"`), as FANUC's lathes
+do.
 
 ## 7. Check the dialect on a program
 
@@ -426,8 +440,9 @@ assert_eq!(dialect.name(), "router");
 1. Start from the closest built-in dialect, or from a complete file if none is
    close.
 2. Set the axes, the comment forms and the word addresses your control uses.
-3. Set `default_units` and `default_plane` to what the control assumes before
-   a program sets them.
+3. Set `default_units`, `default_plane` and `default_feed_mode` to what the
+   control assumes before a program sets them, and `incremental_addresses`
+   if it moves axes by amounts through addresses of their own.
 4. Add, replace or remove codes from the control's manual. Give each code
    that changes the state its effects, and `tool-change` and `program-end` to
    the codes that change tools and end programs.
