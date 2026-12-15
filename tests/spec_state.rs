@@ -2,9 +2,9 @@
 //! and 3).
 #![cfg(feature = "sim")]
 
-use nclex::dialect::Dialect;
+use nclex::dialect::{Code, Dialect};
 use nclex::modal::{
-    Compensation, Distance, FeedMode, LengthCompensation, Motion, Plane, Spindle, Units,
+    Compensation, Distance, Effect, FeedMode, LengthCompensation, Motion, Plane, Spindle, Units,
 };
 use nclex::number::Decimal;
 use nclex::program::Program;
@@ -312,6 +312,112 @@ fn m_2_7_motion_lines() {
     let states = walk("X1\nG0 X1\nG17\nY2\nM3\nG80 X5");
     let moves: Vec<_> = states.iter().map(State::moves).collect();
     assert_eq!(moves, [false, true, false, true, false, false]);
+}
+
+/// `fanuc-mill` with `G4` `no-move`, `G65` `call` and `G92` `set-position`
+/// (D-1.4), whatever its built-in data gives these codes.
+fn axis_words_dialect() -> Dialect {
+    [
+        ("4", Effect::NoMove),
+        ("65", Effect::Call),
+        ("92", Effect::SetPosition),
+    ]
+    .into_iter()
+    .fold(Dialect::fanuc_mill(), |dialect, (code, effect)| {
+        let entry = Code::new().with_effect(effect).unwrap();
+        dialect.with_code('G', d(code), entry).unwrap()
+    })
+}
+
+/// The state of every line of `source` in [`axis_words_dialect`].
+fn walk_axis_words(source: &str) -> Vec<State> {
+    let program = Program::new(source, axis_words_dialect()).unwrap();
+    states(&program).map(|(_, state)| state).collect()
+}
+
+fn last_axis_words(source: &str) -> State {
+    walk_axis_words(source).pop().unwrap()
+}
+
+#[test]
+fn m_2_6_no_move_moves_no_axis() {
+    let state = last_axis_words("G1 X5 Y5 F100\nG4 X2.");
+    assert_eq!(
+        (state.position('X'), state.position('Y')),
+        (Some(d("5")), Some(d("5")))
+    );
+    assert_eq!(state.start('X'), Some(d("5")));
+    assert_eq!(state.motion(), Some(Motion::Linear));
+    // Whatever the distance mode and the values.
+    let state = last_axis_words("G0 X5\nG91 G4 X2. Z#1");
+    assert_eq!(
+        (state.position('X'), state.position('Z')),
+        (Some(d("5")), None)
+    );
+    assert_eq!(state.distance(), Distance::Incremental);
+}
+
+#[test]
+fn m_2_6_a_call_leaves_every_axis_unknown() {
+    let state = last_axis_words("G0 X5 Y5 Z5 A0\nG65 P9810 X1. Y2.");
+    for axis in "XYZABC".chars() {
+        assert_eq!(state.position(axis), None, "{axis}");
+    }
+    assert_eq!(
+        (state.start('X'), state.start('A')),
+        (Some(d("5")), Some(d("0")))
+    );
+    // Without axis words too.
+    assert_eq!(last_axis_words("G0 X5\nG65 P9810").position('X'), None);
+    // A later line moves from there.
+    let state = last_axis_words("G0 X5 Y5\nG65 P9810\nG0 X1");
+    assert_eq!(
+        (state.position('X'), state.position('Y')),
+        (Some(d("1")), None)
+    );
+    // Modes stay as they were.
+    let state = last_axis_words("G91 G1 X5 F100\nG65 P9810");
+    assert_eq!(
+        (state.motion(), state.distance()),
+        (Some(Motion::Linear), Distance::Incremental)
+    );
+}
+
+#[test]
+fn m_2_6_set_position_whatever_the_distance_mode() {
+    let state = last_axis_words("G0 X5 Y5\nG91 G92 X0 Y1.5");
+    assert_eq!(
+        (state.position('X'), state.position('Y')),
+        (Some(d("0")), Some(d("1.5")))
+    );
+    assert_eq!(state.start('X'), Some(d("5")));
+    // From an unknown position, and the next move from there.
+    assert_eq!(last_axis_words("G92 X0").position('X'), Some(d("0")));
+    let state = last_axis_words("G0 X5\nG92 X0\nG91 G1 X10 F100");
+    assert_eq!(state.position('X'), Some(d("10")));
+    // A value that is not a number.
+    assert_eq!(last_axis_words("G0 X5\nG92 X#1").position('X'), None);
+}
+
+#[test]
+fn m_2_5_the_last_code_of_the_axis_words_group_decides() {
+    assert_eq!(
+        last_axis_words("G0 X5\nG28 G4 X0").position('X'),
+        Some(d("5"))
+    );
+    assert_eq!(last_axis_words("G0 X5\nG4 G28 X0").position('X'), None);
+    assert_eq!(
+        last_axis_words("G0 X5\nG4 G92 X0").position('X'),
+        Some(d("0"))
+    );
+    assert_eq!(last_axis_words("G0 X5\nG92 G65 X0").position('X'), None);
+}
+
+#[test]
+fn m_2_7_lines_whose_axis_words_are_not_a_move() {
+    let states = walk_axis_words("G1 X1 F100\nG4 X2.\nG65 P1 X1\nG92 X0\nX3\nG28 X0");
+    let moves: Vec<_> = states.iter().map(State::moves).collect();
+    assert_eq!(moves, [true, false, false, false, true, true]);
 }
 
 #[test]

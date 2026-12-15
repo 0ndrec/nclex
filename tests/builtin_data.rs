@@ -19,7 +19,7 @@ use serde::Deserialize;
 
 /// The codes without a source (D-5.2), from nctab's profiles: a debt that only
 /// goes down. Lower it when research gives a code its source; never raise it.
-const UNSOURCED: usize = 282;
+const UNSOURCED: usize = 272;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -147,6 +147,9 @@ fn effect(name: &str, code: Decimal) -> Effect {
         "feed-per-minute" => Effect::FeedMode(FeedMode::PerMinute),
         "feed-per-revolution" => Effect::FeedMode(FeedMode::PerRevolution),
         "reference-return" => Effect::ReferenceReturn,
+        "no-move" => Effect::NoMove,
+        "call" => Effect::Call,
+        "set-position" => Effect::SetPosition,
         "spindle-cw" => Effect::Spindle(Spindle::Clockwise),
         "spindle-ccw" => Effect::Spindle(Spindle::CounterClockwise),
         "spindle-stop" => Effect::Spindle(Spindle::Stopped),
@@ -470,13 +473,72 @@ fn codes_of(file: &DataFile) -> BTreeMap<(char, Decimal), (Vec<String>, Option<S
         .collect()
 }
 
+const FANUC: &str = "fanuc-0i-f-handbook";
+const FANUC_DESCRIPTIONS: &str = "fanuc-0i-f-descriptions";
+
+/// The `G` codes whose axis words are not a move in revision 5 (D-5.1), with
+/// their effects and source: from FANUC's handbook and descriptions in
+/// `fanuc-mill`, from Haas's code pages in `haas-mill`, none in the other
+/// dialects.
+fn axis_words_codes(name: &str) -> BTreeMap<(char, Decimal), (Vec<String>, Option<String>)> {
+    let no_move = "no-move";
+    let codes: &[(i64, &str, &str)] = match name {
+        "fanuc-mill" => &[
+            (4, no_move, FANUC),
+            (10, no_move, FANUC),
+            (52, no_move, FANUC),
+            (65, "call", FANUC),
+            (92, "set-position", FANUC_DESCRIPTIONS),
+        ],
+        "haas-mill" => &[
+            (4, no_move, HAAS),
+            (10, no_move, HAAS),
+            (52, no_move, HAAS),
+            (65, "call", HAAS),
+            (92, "set-position", HAAS),
+        ],
+        _ => &[],
+    };
+    codes
+        .iter()
+        .map(|&(code, effect, source)| {
+            (
+                ('G', Decimal::new(code, 0).unwrap()),
+                (vec![effect.to_owned()], Some(source.to_owned())),
+            )
+        })
+        .collect()
+}
+
+/// The codes of `actual` (of [`codes_of`]), which have no source, with their
+/// effects, once the codes of [`axis_words_codes`] are checked and taken out
+/// of both.
+fn without_axis_words_codes(
+    name: &str,
+    mut actual: BTreeMap<(char, Decimal), (Vec<String>, Option<String>)>,
+    expected: &mut BTreeMap<(char, Decimal), Vec<String>>,
+) -> BTreeMap<(char, Decimal), Vec<String>> {
+    for (code, sourced) in axis_words_codes(name) {
+        assert_eq!(actual.remove(&code), Some(sourced), "{name}: {code:?}");
+        assert!(expected.remove(&code).is_some(), "{name}: {code:?}");
+    }
+    actual
+        .into_iter()
+        .map(|(code, (effects, source))| {
+            assert_eq!(source, None, "{name}: {code:?}");
+            (code, effects)
+        })
+        .collect()
+}
+
 /// Revision 1 keeps the behaviour of 0.3 and adds the dictionary of nctab's
 /// profile of the same name: its codes and those of M-1.1, the effects of
 /// M-1.1, both tables complete, no source throughout. Revision 2 gives
 /// effects to the codes 0.3 read by number: `program-end` to `M2` and `M30`,
 /// `tool-change` to `M6` but in `fanuc-turn`, and length compensation to
 /// `G43`, `G44` and `G49` where the dialect knows them (D-5.1). Revision 5
-/// changes only the radius tolerance. `generic-iso` and the `M` codes of
+/// changes the radius tolerance, and gives the codes of [`axis_words_codes`]
+/// their effects from their sources. `generic-iso` and the `M` codes of
 /// `haas-mill` follow their sources from revision 5 instead (the next tests).
 #[test]
 fn revision_5_is_the_nctab_dictionary_with_the_effects_of_m_1_1_default_modes_and_tolerances() {
@@ -487,14 +549,11 @@ fn revision_5_is_the_nctab_dictionary_with_the_effects_of_m_1_1_default_modes_an
         let file = data_file(name);
         assert_eq!(file.revision, 5, "{name}");
         assert_tolerances_and_default_modes(name, &file);
-        let actual: BTreeMap<(char, Decimal), Vec<String>> = codes_of(&file)
-            .into_iter()
-            .map(|(code, (effects, _))| (code, effects))
-            .collect();
-        assert_eq!(actual, nctab_dictionary(name), "{name}");
+        let mut expected = nctab_dictionary(name);
+        let actual = without_axis_words_codes(name, codes_of(&file), &mut expected);
+        assert_eq!(actual, expected, "{name}");
         assert_eq!(file.complete_codes, ["G", "M"], "{name}");
         for (key, entry) in file.codes.g.iter().chain(&file.codes.m) {
-            assert_eq!(entry.source, None, "{name}: {key}");
             assert_eq!(entry.description, None, "{name}: {key}");
         }
     }
@@ -543,7 +602,8 @@ fn haas_mill_revision_5_m_codes() -> BTreeMap<(char, Decimal), Sourced> {
 }
 
 /// Revision 5 of `haas-mill` takes its `M` codes and its limit of one `M`
-/// code per block from Haas's mill operator's manual, and keeps the `G` codes
+/// code per block from Haas's mill operator's manual, the `G` codes of
+/// [`axis_words_codes`] from Haas's code pages, and keeps the other `G` codes
 /// of revision 4 (D-5.1).
 #[test]
 fn haas_mill_revision_5_takes_its_m_codes_from_the_manual() {
@@ -555,19 +615,12 @@ fn haas_mill_revision_5_takes_its_m_codes_from_the_manual() {
         (file.max_m_codes, file.max_m_codes_source.as_deref()),
         (1, Some(HAAS))
     );
-    let actual = codes_of(&file);
-    let g: BTreeMap<(char, Decimal), Vec<String>> = actual
-        .iter()
-        .filter(|((address, _), _)| *address == 'G')
-        .map(|(code, (effects, source))| {
-            assert_eq!(*source, None, "{code:?}");
-            (*code, effects.clone())
-        })
-        .collect();
     let mut nctab = nctab_dictionary("haas-mill");
     nctab.retain(|(address, _), _| *address == 'G');
-    assert_eq!(g, nctab);
-    let m: BTreeMap<(char, Decimal), Sourced> = actual
+    let mut g = codes_of(&file);
+    g.retain(|(address, _), _| *address == 'G');
+    assert_eq!(without_axis_words_codes("haas-mill", g, &mut nctab), nctab);
+    let m: BTreeMap<(char, Decimal), Sourced> = codes_of(&file)
         .into_iter()
         .filter(|((address, _), _)| *address == 'M')
         .map(|(code, (effects, source))| (code, (effects.into_iter().collect(), source)))
@@ -720,6 +773,9 @@ fn effect_expression(effect: Effect) -> String {
         Effect::Units(units) => format!("E::Units(Units::{units:?})"),
         Effect::FeedMode(mode) => format!("E::FeedMode(FeedMode::{mode:?})"),
         Effect::ReferenceReturn => "E::ReferenceReturn".to_owned(),
+        Effect::NoMove => "E::NoMove".to_owned(),
+        Effect::Call => "E::Call".to_owned(),
+        Effect::SetPosition => "E::SetPosition".to_owned(),
         Effect::Spindle(spindle) => format!("E::Spindle(Spindle::{spindle:?})"),
         Effect::Coolant(on) => format!("E::Coolant({on})"),
         Effect::LengthCompensation(mode) => {

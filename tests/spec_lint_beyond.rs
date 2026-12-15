@@ -79,6 +79,10 @@ fn n7_1_two_codes_of_one_group() {
         conflicts("G81 G83 Z-1 R1"),
         ["G81 and G83 are both in modal group motion"]
     );
+    assert_eq!(
+        conflicts("G4 G65 P1"),
+        ["G4 and G65 are both in modal group axis words"]
+    );
     // The words' own texts.
     assert_eq!(
         conflicts("g00 G01.0 X1"),
@@ -113,7 +117,7 @@ fn n7_1_no_conflict() {
         "G1 G1.0 X1",
         "G28 G30 Z0",
         // Codes without effects, unknown codes, and words without a number.
-        "G4 G65 P1",
+        "G54 G64 X1",
         "G1 G77 X1",
         "G1 G#1 X1",
         "G1 G1.5 X1",
@@ -221,6 +225,42 @@ fn n7_2_a_motion_and_a_reference_return() {
         axis_conflicts("G2 G28 X0 I1"),
         ["G2 and G28 both take the axis words"]
     );
+}
+
+#[test]
+fn n7_2_a_motion_and_another_code_of_the_axis_words_group() {
+    // `G4` `no-move`, `G65` `call`, `G92` `set-position` (D-1.4).
+    let dialect = [
+        ("4", Effect::NoMove),
+        ("65", Effect::Call),
+        ("92", Effect::SetPosition),
+    ]
+    .into_iter()
+    .fold(Dialect::fanuc_mill(), |dialect, (code, effect)| {
+        let entry = Code::new().with_effect(effect).unwrap();
+        dialect
+            .with_code('G', code.parse().unwrap(), entry)
+            .unwrap()
+    });
+    let found = |source: &str| -> Vec<String> {
+        run_in(
+            AxisWordsConflict::default(),
+            dialect.clone(),
+            &format!("{source}\n"),
+        )
+        .into_iter()
+        .map(|(.., message)| message)
+        .collect()
+    };
+    assert_eq!(found("G1 G4 X2."), ["G1 and G4 both take the axis words"]);
+    assert_eq!(
+        found("G65 G2 X1 R1 P1"),
+        ["G65 and G2 both take the axis words"]
+    );
+    assert_eq!(found("G1 G92 X0"), ["G1 and G92 both take the axis words"]);
+    // Beside a rapid, or without an axis word, no conflict.
+    assert_eq!(found("G0 G92 X0"), Vec::<String>::new());
+    assert_eq!(found("G1 G65 P1"), Vec::<String>::new());
 }
 
 #[test]

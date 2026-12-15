@@ -30,7 +30,7 @@ use core::ops::Range;
 
 use alloc::vec::Vec;
 
-use crate::dialect::{Dialect, Effects, WordRole};
+use crate::dialect::{AXIS_WORDS, Dialect, Effects, WordRole, group};
 use crate::lex::{LineKind, Value};
 use crate::modal::{
     Compensation, Distance, Effect, FeedMode, LengthCompensation, Motion, Plane, Spindle, Units,
@@ -443,7 +443,7 @@ impl State {
         if matches!(kind, LineKind::Blank | LineKind::Comment | LineKind::Header) {
             return kind;
         }
-        let mut reference_return = false;
+        let mut axis_words = None;
         let mut has_axis_word = false;
         let mut pass = tokens.clone();
         while let Some((address, value)) = pass.next_word_value() {
@@ -455,7 +455,9 @@ impl State {
             } else if address == b'G' || address == b'M' {
                 if let Some(code) = code(value) {
                     for effect in words.effects(address, code) {
-                        reference_return |= effect == Effect::ReferenceReturn;
+                        if group(effect) == AXIS_WORDS {
+                            axis_words = Some(effect);
+                        }
                         self.take(effect);
                     }
                 }
@@ -473,10 +475,15 @@ impl State {
                 self.speed = number(value, self.speed);
             }
         }
-        if has_axis_word {
-            self.move_axes(tokens, words, reference_return);
+        match axis_words {
+            Some(Effect::NoMove) => {}
+            Some(Effect::Call) => self.forget_axes(words),
+            _ if has_axis_word => self.move_axes(tokens, words, axis_words),
+            _ => {}
         }
-        self.moves = kind == LineKind::Motion && self.motion.is_some();
+        self.moves = kind == LineKind::Motion
+            && self.motion.is_some()
+            && matches!(axis_words, None | Some(Effect::ReferenceReturn));
         kind
     }
 
@@ -493,14 +500,34 @@ impl State {
             Effect::FeedMode(mode) => self.feed_mode = mode,
             Effect::Spindle(spindle) => self.spindle = spindle,
             Effect::Coolant(on) => self.coolant = on,
-            // The reference return moves the axes (M-2.6); lint reads the
-            // others (D-1.4). None changes a mode.
-            Effect::ReferenceReturn | Effect::ToolChange | Effect::ProgramEnd => {}
+            // The effects of the axis-words group decide what the axis words
+            // do (M-2.6); lint reads the others (D-1.4). None changes a mode.
+            Effect::ReferenceReturn
+            | Effect::NoMove
+            | Effect::Call
+            | Effect::SetPosition
+            | Effect::ToolChange
+            | Effect::ProgramEnd => {}
         }
     }
 
-    /// Moves the axes of the line's axis words, in order (M-2.6).
-    fn move_axes(&mut self, mut tokens: LineTokens<'_>, words: &Words<'_>, reference_return: bool) {
+    /// Makes every axis of the dialect unknown, after a call (M-2.6).
+    fn forget_axes(&mut self, words: &Words<'_>) {
+        for slot in 0..AXES {
+            if words.axes & bit(slot) != 0 {
+                self.axes.set(slot, None);
+            }
+        }
+    }
+
+    /// Moves the axes of the line's axis words, in order, by the line's effect
+    /// of the axis-words group, if any (M-2.6).
+    fn move_axes(
+        &mut self,
+        mut tokens: LineTokens<'_>,
+        words: &Words<'_>,
+        axis_words: Option<Effect>,
+    ) {
         while let Some((address, value)) = tokens.next_word_value() {
             let Some(slot) = u8::try_from(address)
                 .ok()
@@ -509,17 +536,17 @@ impl State {
             else {
                 continue;
             };
-            self.move_axis(slot, value, reference_return);
+            self.move_axis(slot, value, axis_words);
         }
     }
 
     /// Moves one axis by one word (M-2.6).
-    fn move_axis(&mut self, slot: usize, value: Value<'_>, reference_return: bool) {
+    fn move_axis(&mut self, slot: usize, value: Value<'_>, axis_words: Option<Effect>) {
         let end = match value {
-            _ if reference_return => None,
-            Value::Number(value) => match self.distance {
-                Distance::Absolute => Some(value),
-                Distance::Incremental => self
+            _ if axis_words == Some(Effect::ReferenceReturn) => None,
+            Value::Number(value) => match (axis_words, self.distance) {
+                (Some(Effect::SetPosition), _) | (_, Distance::Absolute) => Some(value),
+                (_, Distance::Incremental) => self
                     .axes
                     .end(slot)
                     .and_then(|previous| previous.checked_add(value)),
@@ -1333,7 +1360,7 @@ mod tests {
         if matches!(kind, LineKind::Blank | LineKind::Comment | LineKind::Header) {
             return;
         }
-        let mut reference_return = false;
+        let mut axis_words = None;
         let mut has_axis_word = false;
         for token in line.tokens() {
             let TokenKind::Word { address, value } = token.kind() else {
@@ -1347,7 +1374,15 @@ mod tests {
             } else if address == b'G' || address == b'M' {
                 if let Some(code) = code(value) {
                     for effect in words.dialect.effects(char::from(address), code) {
-                        reference_return |= effect == Effect::ReferenceReturn;
+                        if matches!(
+                            effect,
+                            Effect::ReferenceReturn
+                                | Effect::NoMove
+                                | Effect::Call
+                                | Effect::SetPosition
+                        ) {
+                            axis_words = Some(effect);
+                        }
                         state.take(effect);
                     }
                 }
@@ -1365,17 +1400,23 @@ mod tests {
                 state.speed = number(value, state.speed);
             }
         }
-        if has_axis_word {
-            move_axes_reference(state, line, words.dialect, reference_return);
+        if axis_words == Some(Effect::Call) {
+            for axis in words.dialect.axes() {
+                state.axes.set(slot(axis).unwrap(), None);
+            }
+        } else if has_axis_word && axis_words != Some(Effect::NoMove) {
+            move_axes_reference(state, line, words.dialect, axis_words);
         }
-        state.moves = kind == LineKind::Motion && state.motion.is_some();
+        state.moves = kind == LineKind::Motion
+            && state.motion.is_some()
+            && (axis_words.is_none() || axis_words == Some(Effect::ReferenceReturn));
     }
 
     fn move_axes_reference(
         state: &mut State,
         line: Line<'_>,
         dialect: &Dialect,
-        reference_return: bool,
+        axis_words: Option<Effect>,
     ) {
         for token in line.tokens() {
             let TokenKind::Word { address, value } = token.kind() else {
@@ -1388,7 +1429,8 @@ mod tests {
                 continue;
             };
             let end = match value {
-                _ if reference_return => None,
+                _ if axis_words == Some(Effect::ReferenceReturn) => None,
+                Value::Number(value) if axis_words == Some(Effect::SetPosition) => Some(value),
                 Value::Number(value) => match state.distance {
                     Distance::Absolute => Some(value),
                     Distance::Incremental => state
@@ -1412,6 +1454,11 @@ mod tests {
             "G17",
             "G18",
             "G28",
+            "G4",
+            "G10",
+            "G52",
+            "G65",
+            "G92",
             "G80",
             "G81",
             "G90",

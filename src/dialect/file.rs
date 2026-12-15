@@ -40,7 +40,7 @@ const WORD_KEYS: [&str; 5] = ["tool", "radius_offset", "length_offset", "feed", 
 
 /// The effects of D-1.4 with their names, in the order of D-1.4; `cycle`
 /// stands for the cycle of whatever code has it.
-const EFFECTS: [(&str, Effect); 29] = [
+const EFFECTS: [(&str, Effect); 32] = [
     ("rapid", Effect::Motion(Motion::Rapid)),
     ("linear", Effect::Motion(Motion::Linear)),
     ("arc-cw", Effect::Motion(Motion::ArcClockwise)),
@@ -75,6 +75,9 @@ const EFFECTS: [(&str, Effect); 29] = [
         Effect::FeedMode(FeedMode::PerRevolution),
     ),
     ("reference-return", Effect::ReferenceReturn),
+    ("no-move", Effect::NoMove),
+    ("call", Effect::Call),
+    ("set-position", Effect::SetPosition),
     ("spindle-cw", Effect::Spindle(Spindle::Clockwise)),
     ("spindle-ccw", Effect::Spindle(Spindle::CounterClockwise)),
     ("spindle-stop", Effect::Spindle(Spindle::Stopped)),

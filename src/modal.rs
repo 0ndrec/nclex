@@ -48,6 +48,16 @@ pub enum Effect {
     /// Returns to a reference position, or moves in machine coordinates: the
     /// axes of the block end at positions the program does not state.
     ReferenceReturn,
+    /// The axis words of the block are arguments or settings, such as the
+    /// time of a dwell or the values of offsets: no axis moves.
+    NoMove,
+    /// Calls a macro or subprogram that nclex does not follow: the axis words
+    /// of the block are its arguments, and every axis position is unknown
+    /// after the block.
+    Call,
+    /// The axis words of the block give the current position new
+    /// coordinates, whatever the distance mode, without a move.
+    SetPosition,
     /// Starts or stops the spindle.
     Spindle(Spindle),
     /// Turns coolant on (`true`) or off.

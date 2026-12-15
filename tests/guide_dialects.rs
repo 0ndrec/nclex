@@ -85,6 +85,6 @@ fn effects(text: &str) -> BTreeSet<String> {
 #[test]
 fn the_guide_lists_the_effects_of_d_1_4() {
     let listed = effects(GUIDE);
-    assert_eq!(listed.len(), 29);
+    assert_eq!(listed.len(), 32);
     assert_eq!(listed, effects(SPEC));
 }

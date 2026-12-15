@@ -19,16 +19,20 @@ pub(crate) const GROUP_NAMES: [&str; GROUPS] = [
     "length compensation",
     "units",
     "feed mode",
-    "reference return",
+    "axis words",
     "spindle",
     "coolant",
     "tool change",
     "program end",
 ];
 
+/// The group of the effects that say what the axis words of a block are when
+/// they are not a move to the point they name (D-1.4).
+pub(crate) const AXIS_WORDS: usize = 7;
+
 /// The group of an effect, as an index in the order of D-1.4: motion, plane,
-/// distance, compensation, length compensation, units, feed mode, reference
-/// return, spindle, coolant, tool change, program end.
+/// distance, compensation, length compensation, units, feed mode, axis words,
+/// spindle, coolant, tool change, program end.
 pub(crate) const fn group(effect: Effect) -> usize {
     match effect {
         Effect::Motion(_) | Effect::CancelCycle => 0,
@@ -38,7 +42,7 @@ pub(crate) const fn group(effect: Effect) -> usize {
         Effect::LengthCompensation(_) => 4,
         Effect::Units(_) => 5,
         Effect::FeedMode(_) => 6,
-        Effect::ReferenceReturn => 7,
+        Effect::ReferenceReturn | Effect::NoMove | Effect::Call | Effect::SetPosition => AXIS_WORDS,
         Effect::Spindle(_) => 8,
         Effect::Coolant(_) => 9,
         Effect::ToolChange => 10,
@@ -134,7 +138,7 @@ impl Effects {
     /// ```
     /// use nclex::dialect::Dialect;
     ///
-    /// assert!(Dialect::fanuc_mill().effects('G', 4).is_empty());
+    /// assert!(Dialect::fanuc_mill().effects('G', 54).is_empty());
     /// ```
     #[must_use]
     pub fn is_empty(&self) -> bool {

@@ -105,7 +105,9 @@ fn specified_effects() -> Vec<(char, u16, Effect)> {
 /// also stops the spindle. The `M` codes of `haas-mill` follow Haas's manual
 /// from its revision 5: `M2` only ends the program, `M6` and `M16` also stop
 /// the spindle and switch the coolant off, `M30` also switches the coolant
-/// off, `M89` stops the spindle and `M199` ends the program.
+/// off, `M89` stops the spindle and `M199` ends the program. From revision
+/// 5, `G4`, `G10` and `G52` of `fanuc-mill` and `haas-mill` are `no-move`,
+/// their `G65` is `call` and their `G92` is `set-position`.
 fn built_in_effects(dialect: &Dialect) -> Vec<(char, u16, Effect)> {
     let sourced = dialect.name() == "generic-iso";
     let haas = dialect.name() == "haas-mill";
@@ -139,9 +141,21 @@ fn built_in_effects(dialect: &Dialect) -> Vec<(char, u16, Effect)> {
             ('M', 89, Effect::Spindle(Spindle::Stopped)),
             ('M', 199, Effect::ProgramEnd),
         ]);
-        // A stable sort: each code keeps its effects in their order.
-        effects.sort_by_key(|&(address, code, _)| (address, code));
     }
+    let no_move = Effect::NoMove;
+    let axis_words: &[(u16, Effect)] = match dialect.name() {
+        "fanuc-mill" | "haas-mill" => &[
+            (4, no_move),
+            (10, no_move),
+            (52, no_move),
+            (65, Effect::Call),
+            (92, Effect::SetPosition),
+        ],
+        _ => &[],
+    };
+    effects.extend(axis_words.iter().map(|&(code, effect)| ('G', code, effect)));
+    // A stable sort: each code keeps its effects in their order.
+    effects.sort_by_key(|&(address, code, _)| (address, code));
     effects
 }
 

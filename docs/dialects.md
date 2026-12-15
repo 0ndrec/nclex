@@ -297,7 +297,7 @@ The effects ([D-1.4](spec/dialect.md)):
 | length compensation | `length-comp-off`, `length-comp-positive`, `length-comp-negative` |
 | units | `inch`, `mm` |
 | feed mode | `feed-per-minute`, `feed-per-revolution` |
-| reference return | `reference-return` |
+| axis words | `reference-return`, `no-move`, `call`, `set-position` |
 | spindle | `spindle-cw`, `spindle-ccw`, `spindle-stop` |
 | coolant | `coolant-on`, `coolant-off` |
 | tool change | `tool-change` |
@@ -311,6 +311,18 @@ info `tool-not-changed` ([N-4.7](spec/lint.md)), and a program with no
 `program-end` code gets `missing-program-end` (N-4.8). A dialect with no code
 of `tool-change`, such as `fanuc-turn`, which selects tools by the `T` word
 alone, gets no `tool-not-changed`.
+
+**Axis words that are not a move.** A code of the axis-words group decides
+what the axis words of its block are ([M-2.6](spec/state.md)). Give
+`no-move` to a code whose axis words are arguments or settings, such as a
+dwell `G4 X2.` or offset data `G10 L2 P1 X100.`: no axis moves. Give `call`
+to a macro or subprogram call whose arguments may include axis letters, such
+as `G65 P9810 X10. Y20.`: no axis moves for them, and every position is
+unknown after the block, as the macro may move the tool; the next move from
+an unknown position is not measured. Give `set-position` to a code that gives
+the current position new coordinates without moving, such as `G92 X0 Y0`.
+A line with any of the three is not a motion line, so lint and the path
+lengths leave it out.
 
 **Complete tables.** `complete_codes` names the addresses whose table lists
 every code the control knows. For those addresses lint warns `unknown-code`
