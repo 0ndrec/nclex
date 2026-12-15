@@ -2,7 +2,8 @@
 
 use nclex::dialect::{Code, Dialect, DialectErrorKind, WordRole};
 use nclex::modal::{
-    Compensation, Distance, Effect, FeedMode, LengthCompensation, Motion, Plane, Spindle, Units,
+    Compensation, Distance, Effect, FeedMode, LengthCompensation, Motion, Plane, SpeedMode,
+    Spindle, Units,
 };
 
 /// The code `code` as a decimal.
@@ -156,6 +157,18 @@ fn built_in_effects(dialect: &Dialect) -> Vec<(char, u16, Effect)> {
             ('M', 199, Effect::ProgramEnd),
         ]);
     }
+    // The speed group comes before the axis-words group (D-1.4).
+    let (surface, rpm) = (
+        Effect::SpeedMode(SpeedMode::Surface),
+        Effect::SpeedMode(SpeedMode::Rpm),
+    );
+    let speed: &[(u16, Effect)] = match dialect.name() {
+        "fanuc-mill" => &[(92, Effect::SpeedLimit), (96, surface), (97, rpm)],
+        "fanuc-turn" => &[(50, Effect::SpeedLimit), (96, surface), (97, rpm)],
+        "generic-iso" => &[(96, surface), (97, rpm)],
+        _ => &[],
+    };
+    effects.extend(speed.iter().map(|&(code, effect)| ('G', code, effect)));
     let no_move = Effect::NoMove;
     let axis_words: &[(u16, Effect)] = match dialect.name() {
         "fanuc-mill" | "haas-mill" => &[

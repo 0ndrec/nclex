@@ -510,7 +510,7 @@ fn without_arc_tolerance(dialect: Dialect) -> Dialect {
 #[cfg(feature = "state")]
 #[test]
 fn paths_agree_with_the_reference() {
-    use nclex::path::{Measure, path_lengths, segments};
+    use nclex::path::{Measure, Reason, path_lengths, segments};
     use nclex::program::Program;
     use serde_json::json;
 
@@ -519,7 +519,7 @@ fn paths_agree_with_the_reference() {
         "/tests/differential/paths.jsonl"
     );
     let reference = std::fs::read_to_string(path).unwrap();
-    let (mut programs, mut arcs) = (0, 0);
+    let (mut programs, mut arcs, mut other_axes) = (0, 0, 0);
     for record in reference
         .lines()
         .map(|line| serde_json::from_str::<Json>(line).unwrap())
@@ -534,9 +534,16 @@ fn paths_agree_with_the_reference() {
         assert_eq!(measured.len(), expected.len(), "motion lines of {text:?}");
         // A line with a number over 18 digits is not measured: as an axis value
         // the position is unknown (C-9), on an arc it is out of range (C-14).
-        // The totals of such a program cannot agree.
-        let mut out_of_range = false;
+        // The totals of such a program cannot agree. Nor can those of a
+        // program that moves an axis other than X, Y and Z, which nctab
+        // measures by X, Y and Z alone (C-25).
+        let mut totals_differ = false;
         for ((line, measure), reference) in measured.iter().zip(expected) {
+            if *measure == Measure::Unmeasured(Reason::Axis) {
+                totals_differ = true;
+                other_axes += 1;
+                continue;
+            }
             let ours = match measure {
                 Measure::Rapid(length) => json!([line.index(), "rapid", length.to_string()]),
                 Measure::Linear(length) => json!([line.index(), "linear", length.to_string()]),
@@ -554,7 +561,7 @@ fn paths_agree_with_the_reference() {
                 )
             });
             if matches!(measure, Measure::Unmeasured(_)) && too_long {
-                out_of_range = true;
+                totals_differ = true;
                 continue;
             }
             let mut reference = reference.clone();
@@ -570,7 +577,7 @@ fn paths_agree_with_the_reference() {
         }
         let totals = &record["totals"];
         let path = path_lengths(&program, digits);
-        if !out_of_range {
+        if !totals_differ {
             assert_eq!(
                 json!([
                     normal(&json!(path.rapid().to_string())),
@@ -593,6 +600,7 @@ fn paths_agree_with_the_reference() {
     }
     assert!(programs > 1000, "{programs} programs");
     assert!(arcs > 1500, "{arcs} arcs measured");
+    assert!(other_axes > 0, "{other_axes} lines move another axis");
 }
 
 /// A measure as the reference writes it, with the length as a canonical number.

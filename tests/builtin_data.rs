@@ -12,7 +12,8 @@ use std::path::PathBuf;
 
 use nclex::dialect::{Dialect, WordRole};
 use nclex::modal::{
-    Compensation, Distance, Effect, FeedMode, LengthCompensation, Motion, Plane, Spindle, Units,
+    Compensation, Distance, Effect, FeedMode, LengthCompensation, Motion, Plane, SpeedMode,
+    Spindle, Units,
 };
 use nclex::number::Decimal;
 use serde::Deserialize;
@@ -173,6 +174,9 @@ fn effect(name: &str, code: Decimal) -> Effect {
         "mm" => Effect::Units(Units::Millimetre),
         "feed-per-minute" => Effect::FeedMode(FeedMode::PerMinute),
         "feed-per-revolution" => Effect::FeedMode(FeedMode::PerRevolution),
+        "speed-rpm" => Effect::SpeedMode(SpeedMode::Rpm),
+        "speed-surface" => Effect::SpeedMode(SpeedMode::Surface),
+        "speed-limit" => Effect::SpeedLimit,
         "reference-return" => Effect::ReferenceReturn,
         "no-move" => Effect::NoMove,
         "call" => Effect::Call,
@@ -547,51 +551,63 @@ fn codes_of(file: &DataFile) -> BTreeMap<(char, Decimal), (Vec<String>, Option<S
 const FANUC: &str = "fanuc-0i-f-handbook";
 const FANUC_DESCRIPTIONS: &str = "fanuc-0i-f-descriptions";
 
-/// The `G` codes whose axis words are not a move in revision 5 (D-5.1), with
-/// their effects and source: from FANUC's handbook and descriptions in
-/// `fanuc-mill`, from Haas's code pages in `haas-mill`, none in the other
-/// dialects.
-fn axis_words_codes(name: &str) -> BTreeMap<(char, Decimal), (Vec<String>, Option<String>)> {
-    let no_move = "no-move";
-    let codes: &[(i64, &str, &str)] = match name {
+/// The `G` codes whose effects come from their sources in revision 5 (D-5.1),
+/// with their effects and source: those whose axis words are not a move, from
+/// FANUC's handbook and descriptions in `fanuc-mill` and from Haas's code
+/// pages in `haas-mill`, and the codes of the speed group in `fanuc-mill`;
+/// none in the other dialects.
+fn sourced_codes(name: &str) -> BTreeMap<(char, Decimal), (Vec<String>, Option<String>)> {
+    let no_move: &[&str] = &["no-move"];
+    let codes: &[(i64, &[&str], &str)] = match name {
         "fanuc-mill" => &[
             (4, no_move, FANUC),
             (10, no_move, FANUC),
             (52, no_move, FANUC),
-            (65, "call", FANUC),
-            (92, "set-position", FANUC_DESCRIPTIONS),
+            (65, &["call"], FANUC),
+            (92, &["speed-limit", "set-position"], FANUC_DESCRIPTIONS),
+            (96, &["speed-surface"], FANUC),
+            (97, &["speed-rpm"], FANUC),
         ],
         "haas-mill" => &[
             (4, no_move, HAAS),
             (10, no_move, HAAS),
             (52, no_move, HAAS),
-            (65, "call", HAAS),
-            (92, "set-position", HAAS),
+            (65, &["call"], HAAS),
+            (92, &["set-position"], HAAS),
         ],
         _ => &[],
     };
     codes
         .iter()
-        .map(|&(code, effect, source)| {
+        .map(|&(code, effects, source)| {
             (
                 ('G', Decimal::new(code, 0).unwrap()),
-                (vec![effect.to_owned()], Some(source.to_owned())),
+                (
+                    effects.iter().map(|&e| e.to_owned()).collect(),
+                    Some(source.to_owned()),
+                ),
             )
         })
         .collect()
 }
 
 /// The codes of `actual` (of [`codes_of`]), which have no source, with their
-/// effects, once the codes of [`axis_words_codes`] are checked and taken out
-/// of both.
-fn without_axis_words_codes(
+/// effects, once the codes of [`sourced_codes`] are checked and taken out
+/// of both. nctab's dictionary of `fanuc-mill` has no `G96` and `G97`.
+fn without_sourced_codes(
     name: &str,
     mut actual: BTreeMap<(char, Decimal), (Vec<String>, Option<String>)>,
     expected: &mut BTreeMap<(char, Decimal), Vec<String>>,
 ) -> BTreeMap<(char, Decimal), Vec<String>> {
-    for (code, sourced) in axis_words_codes(name) {
+    let new = [96, 97].map(|code| ('G', Decimal::new(code, 0).unwrap()));
+    for (code, sourced) in sourced_codes(name) {
         assert_eq!(actual.remove(&code), Some(sourced), "{name}: {code:?}");
-        assert!(expected.remove(&code).is_some(), "{name}: {code:?}");
+        let in_nctab = !(name == "fanuc-mill" && new.contains(&code));
+        assert_eq!(
+            expected.remove(&code).is_some(),
+            in_nctab,
+            "{name}: {code:?}"
+        );
     }
     actual
         .into_iter()
@@ -608,7 +624,7 @@ fn without_axis_words_codes(
 /// effects to the codes 0.3 read by number: `program-end` to `M2` and `M30`,
 /// `tool-change` to `M6` but in `fanuc-turn`, and length compensation to
 /// `G43`, `G44` and `G49` where the dialect knows them (D-5.1). Revision 5
-/// changes the radius tolerance, and gives the codes of [`axis_words_codes`]
+/// changes the radius tolerance, and gives the codes of [`sourced_codes`]
 /// their effects from their sources. `generic-iso`, the `M` codes of
 /// `haas-mill` and the `G` codes of `fanuc-turn` follow their sources from
 /// revision 5 instead (the next tests).
@@ -622,7 +638,7 @@ fn revision_5_is_the_nctab_dictionary_with_the_effects_of_m_1_1_default_modes_an
         assert_eq!(file.revision, 5, "{name}");
         assert_tolerances_and_default_modes(name, &file);
         let mut expected = nctab_dictionary(name);
-        let actual = without_axis_words_codes(name, codes_of(&file), &mut expected);
+        let actual = without_sourced_codes(name, codes_of(&file), &mut expected);
         assert_eq!(actual, expected, "{name}");
         assert_eq!(file.complete_codes, ["G", "M"], "{name}");
         for (key, entry) in file.codes.g.iter().chain(&file.codes.m) {
@@ -654,7 +670,7 @@ fn fanuc_turn_revision_5_g_codes() -> BTreeMap<(char, Decimal), (Vec<String>, Op
         (40, &["comp-off"], h),
         (41, &["comp-left"], h),
         (42, &["comp-right"], h),
-        (50, &["set-position"], d),
+        (50, &["speed-limit", "set-position"], d),
         (52, &["no-move"], h),
         (53, &["reference-return"], h),
         (65, &["call"], h),
@@ -663,8 +679,8 @@ fn fanuc_turn_revision_5_g_codes() -> BTreeMap<(char, Decimal), (Vec<String>, Op
         (90, &["cycle", "no-move"], d),
         (92, &["cycle", "no-move"], d),
         (94, &["cycle", "no-move"], d),
-        (96, &[], h),
-        (97, &[], h),
+        (96, &["speed-surface"], h),
+        (97, &["speed-rpm"], h),
         (98, &["feed-per-minute"], h),
         (99, &["feed-per-revolution"], h),
     ];
@@ -792,7 +808,7 @@ fn haas_mill_revision_5_m_codes() -> BTreeMap<(char, Decimal), Sourced> {
 
 /// Revision 5 of `haas-mill` takes its `M` codes and its limit of one `M`
 /// code per block from Haas's mill operator's manual, the `G` codes of
-/// [`axis_words_codes`] from Haas's code pages, and keeps the other `G` codes
+/// [`sourced_codes`] from Haas's code pages, and keeps the other `G` codes
 /// of revision 4 (D-5.1).
 #[test]
 fn haas_mill_revision_5_takes_its_m_codes_from_the_manual() {
@@ -808,7 +824,7 @@ fn haas_mill_revision_5_takes_its_m_codes_from_the_manual() {
     nctab.retain(|(address, _), _| *address == 'G');
     let mut g = codes_of(&file);
     g.retain(|(address, _), _| *address == 'G');
-    assert_eq!(without_axis_words_codes("haas-mill", g, &mut nctab), nctab);
+    assert_eq!(without_sourced_codes("haas-mill", g, &mut nctab), nctab);
     let m: BTreeMap<(char, Decimal), Sourced> = codes_of(&file)
         .into_iter()
         .filter(|((address, _), _)| *address == 'M')
@@ -866,8 +882,8 @@ fn generic_iso_revision_5() -> BTreeMap<(char, Decimal), Sourced> {
         ('G', "91", &["incremental"], NIST),
         ('G', "94", &["feed-per-minute"], NIST),
         ('G', "95", &["feed-per-revolution"], GOST),
-        ('G', "96", none, GOST),
-        ('G', "97", none, GOST),
+        ('G', "96", &["speed-surface"], GOST),
+        ('G', "97", &["speed-rpm"], GOST),
         ('G', "98", none, NIST),
         ('G', "99", none, NIST),
         ('M', "0", none, NIST),
@@ -917,7 +933,8 @@ fn generic_iso_revision_5() -> BTreeMap<(char, Decimal), Sourced> {
 }
 
 /// Revision 5 of `generic-iso` takes every code from its sources (D-5.1);
-/// revision 6 changes only the radius tolerance.
+/// revision 6 changes the radius tolerance and gives `G96` and `G97` the
+/// effects of the speed group.
 #[test]
 fn generic_iso_revision_6_takes_every_code_from_its_sources() {
     let file = data_file("generic-iso");
@@ -961,6 +978,8 @@ fn effect_expression(effect: Effect) -> String {
         Effect::Compensation(c) => format!("E::Compensation(Compensation::{c:?})"),
         Effect::Units(units) => format!("E::Units(Units::{units:?})"),
         Effect::FeedMode(mode) => format!("E::FeedMode(FeedMode::{mode:?})"),
+        Effect::SpeedMode(mode) => format!("E::SpeedMode(SpeedMode::{mode:?})"),
+        Effect::SpeedLimit => "E::SpeedLimit".to_owned(),
         Effect::ReferenceReturn => "E::ReferenceReturn".to_owned(),
         Effect::NoMove => "E::NoMove".to_owned(),
         Effect::Call => "E::Call".to_owned(),
@@ -986,8 +1005,8 @@ fn generated_tables() -> String {
         "",
         "use super::{Builtin, row};",
         "use crate::modal::{",
-        "    Compensation, Distance, Effect as E, FeedMode, LengthCompensation, Motion, Plane, Spindle,",
-        "    Units,",
+        "    Compensation, Distance, Effect as E, FeedMode, LengthCompensation, Motion, Plane, SpeedMode,",
+        "    Spindle, Units,",
         "};",
         "",
     ]
