@@ -5,6 +5,7 @@
 
 use nclex::dialect::{Dialect, WordRole};
 use nclex::lex::{LineKind, TokenKind, Value};
+use nclex::modal::Effect;
 use nclex::number::Decimal;
 use nclex::program::{Line, Program};
 use nclex::stats::{Statistics, statistics};
@@ -202,6 +203,19 @@ fn reference<'p>(lines: impl Iterator<Item = Line<'p>>) -> Reference {
             .position(|&e| e == line.terminator())
             .unwrap();
         r.ends[end] += 1;
+        // A speed word on a line with a speed-limit code is a limit, not a
+        // speed (T-2.3).
+        let limit = line.tokens().any(|token| match token.kind() {
+            TokenKind::Word {
+                address: address @ ('G' | 'M'),
+                value: Value::Number(value),
+            } => value
+                .to_i64()
+                .and_then(|code| u16::try_from(code).ok())
+                .is_some_and(|code| dialect.effects(address, code).contains(Effect::SpeedLimit)),
+            _ => false,
+        });
+        let speed = dialect.address(WordRole::Speed).filter(|_| !limit);
         for token in line.tokens() {
             let TokenKind::Word { address, value } = token.kind() else {
                 continue;
@@ -211,7 +225,7 @@ fn reference<'p>(lines: impl Iterator<Item = Line<'p>>) -> Reference {
                     address == 'G' || address == 'M',
                     Some(address) == dialect.address(WordRole::Tool),
                     Some(address) == dialect.address(WordRole::Feed),
-                    Some(address) == dialect.address(WordRole::Speed),
+                    Some(address) == speed,
                 ]
                 .into_iter()
                 .enumerate()
@@ -243,11 +257,11 @@ fn reference<'p>(lines: impl Iterator<Item = Line<'p>>) -> Reference {
                     None => r.left_out[1] += 1,
                 }
             }
-            for (role, range) in [
-                (WordRole::Feed, &mut r.feeds),
-                (WordRole::Speed, &mut r.speeds),
+            for (letter, range) in [
+                (dialect.address(WordRole::Feed), &mut r.feeds),
+                (speed, &mut r.speeds),
             ] {
-                if Some(address) == dialect.address(role) {
+                if Some(address) == letter {
                     *range = Some(match *range {
                         None => (value, value),
                         Some((low, high)) => (
