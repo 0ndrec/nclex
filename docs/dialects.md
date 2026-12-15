@@ -149,8 +149,8 @@ axes = ["X", "Y", "Z"]
 arc_centres = "incremental"
 arc_tolerance_mm = "0.002"
 arc_tolerance_inch = "0.0002"
-radius_tolerance_mm = "0.001"
-radius_tolerance_inch = "0.0001"
+radius_tolerance_mm = "0.003"
+radius_tolerance_inch = "0.0003"
 default_units = "mm"
 default_plane = "xy"
 complete_codes = []   # the tables list only the codes with effects
@@ -226,9 +226,10 @@ it under a name of your own, as above.
 | `[codes.G]`, `[codes.M]` | code entries | The codes the control knows (section 6) | D-1.3 |
 
 Tolerances are strings (`"0.002"`, not `0.002`) so that they are read exactly
-as written. The built-in dialects have 0.002 and 0.001 in millimetres, and
-0.0002 and 0.0001 in inches, as inch programs are written with one decimal
-more.
+as written. The built-in dialects have 0.002 and 0.003 in millimetres, and
+0.0002 and 0.0003 in inches, as inch programs are written with one decimal
+more: they cover end points and centres rounded to 3 decimals in millimetres
+and to 4 in inches.
 
 Letters and characters must not clash ([D-2.1](spec/dialect.md)). The axes,
 the block address, the five word addresses and the letters whose meaning is

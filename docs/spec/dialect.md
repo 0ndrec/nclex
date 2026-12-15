@@ -155,8 +155,8 @@ axes = ["X", "Z", "C"]
 arc_centres = "incremental"      # or "absolute"
 arc_tolerance_mm = "0.002"
 arc_tolerance_inch = "0.0002"
-radius_tolerance_mm = "0.001"
-radius_tolerance_inch = "0.0001"
+radius_tolerance_mm = "0.003"
+radius_tolerance_inch = "0.0003"
 default_units = "mm"             # or "inch"
 default_plane = "zx"             # or "xy", "yz"
 complete_codes = []              # ["G", "M"] when the tables list every code
@@ -199,7 +199,7 @@ only what differs:
 format = 2
 name = "shop-vmc"
 base = "fanuc-mill"
-base_revision = 4
+base_revision = 5
 axes = ["X", "Y", "Z", "A"]      # replaces the base's list
 default_units = "inch"
 
@@ -379,6 +379,12 @@ that coolant. Against revision 4:
   `M163`, `M180`, `M181` and `M300`;
 - a block has at most one `M` word (D-1.5), as the manual says.
 
+The revisions of 0.7, revision 5 of `fanuc-mill`, `fanuc-turn`, `haas-mill`
+and `siemens-iso` and revision 6 of `generic-iso`, give `I J K` arcs the
+radius tolerance 0.003 in millimetres and 0.0003 in inches (N-1.4), where
+revision 4 had 0.001 and 0.0001, less than rounding to 3 or 4 decimals can
+make the start and end radii differ.
+
 The codes, their sources, where the sources differ and what was left out and
 why are in `docs/research/code-dictionaries.md`. `Dialect::new` and
 `Dialect::default` take the codes and the limit of `generic-iso`, so they
@@ -451,7 +457,7 @@ refused, as nctab refuses it.
   `decimal_sep`, `digits` are read and not used.
 - The tolerances, which nctab profiles do not have, are those of the built-in
   dialects: arc tolerance 0.002 mm and 0.0002 in (M-1.5), radius tolerance
-  0.001 mm and 0.0001 in (N-1.4).
+  0.003 mm and 0.0003 in (N-1.4).
 - The M codes per block, which nctab profiles do not have, have no limit
   (D-1.5), and they name no address for an implied point (D-1.6).
 

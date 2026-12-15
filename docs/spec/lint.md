@@ -33,12 +33,19 @@ word alone selects a tool and its offset (`T0101`).
 unit system, a decimal of at least 0 in those units: how much the radius of an
 `I J K` arc at its end point may differ from its radius at its start point in
 a line in those units (N-5.1, step 8), as a control accepts centres that CAM
-output rounded. The built-in dialects have `r_t = 0.001` in millimetres,
-nctab's default, and `r_t = 0.0001` in inches. Programs in inches are written
-with one decimal more than in millimetres, 4 against 3, so each built-in
-tolerance in inches is the one in millimetres with one decimal more, as for
-the arc tolerance (M-1.5), which sits next to it: both describe what the
-control accepts.
+output rounded. The built-in dialects have `r_t = 0.003` in millimetres and
+`r_t = 0.0003` in inches, which cover end points and centres rounded to 3
+decimals in millimetres and to 4 in inches. Each written value is within half
+a step of the last decimal of the true one. With centres as offsets from the
+start point (M-1.3), the start radius is the length of the offsets, so it
+moves by at most `√2/2` steps, and the end radius depends on the end point,
+the start point and the offsets, so by at most `3√2/2`; with absolute centres
+each radius depends on two points, `√2` each. Either way the difference moves
+by at most `2√2`, under 2.83 steps. Programs in inches
+are written with one decimal more than in millimetres, 4 against 3, so each
+built-in tolerance in inches is the one in millimetres with one decimal more,
+as for the arc tolerance (M-1.5), which sits next to it: both describe what
+the control accepts.
 
 **N-1.5 Codes by their effects.** Rules know a code by its effects (D-1.4),
 never by its number. The *codes of* an effect are the codes of the dialect
@@ -260,8 +267,10 @@ applies:
    distance from the start to the centre and `r₁` from the end, if
    `|r₀ − r₁| > r_t`, the radius tolerance for the line's units (N-1.4),
    compared exactly, an error `arc-radius-mismatch`:
-   `start and end radii differ by 0.0123`, the exact difference rounded to 4
-   decimals, ties to even.
+   `start and end radii differ by 0.0123, more than the tolerance 0.003`:
+   the exact difference rounded, ties to even, to one decimal more than
+   `r_t` is written with, at least 4 and at most 12, then `r_t` as the dialect
+   holds it.
 
 ## 6. Differences from nctab
 
@@ -291,9 +300,11 @@ ones); nclex escapes only control characters.
 
 **N-6.7 Radius tolerance.** In nctab the radius tolerance is an option of the
 check (`--arc-tolerance`, default 0.001), one value whatever the units; in
-nclex it is the dialect's for each unit system (N-1.4): the same default in
-millimetres, one decimal more in inches. The differential test gives inches
-nctab's 0.001.
+nclex it is the dialect's for each unit system (N-1.4): 0.003 in millimetres
+and 0.0003 in inches built in. nctab's message rounds the difference to 4
+decimals and names no tolerance; nclex's (N-5.1, step 8) has as many decimals
+as the tolerance needs and names it. The differential test gives both units
+nctab's 0.001, and compares the message up to the tolerance it names.
 
 **N-6.9 Codes with effects.** As D-7.2: a code with an effect is known, so
 nclex gives no `unknown-code` for it where nctab's dictionary leaves it out.
