@@ -24,11 +24,13 @@ fn stride(n: usize) -> NonZeroUsize {
 }
 
 /// Lines of words that change the state: motion, distance mode, reference
-/// return, axes, tools, feeds, comments, blank lines.
+/// return, axes, tools, feeds, speeds and their mode and limit, comments,
+/// blank lines.
 fn programs() -> impl Strategy<Value = String> {
     let word = prop::sample::select(vec![
         "G0", "G1", "G2", "G90", "G91", "G28", "G80", "G81", "G18", "X1", "X1.0", "X-2.5", "Y0.5",
-        "Z#1", "T3", "T#2", "F100", "F100.0", "M3", "M5", "M8", "N10", "(c)", "%",
+        "Z#1", "T3", "T#2", "F100", "F100.0", "M3", "M5", "M8", "G96", "G97", "G92", "S500",
+        "S500.0", "N10", "(c)", "%",
     ]);
     let line = prop::collection::vec(word, 0..4).prop_map(|words| words.join(" "));
     prop::collection::vec(line, 1..60).prop_map(|lines| lines.join("\n"))
@@ -162,6 +164,28 @@ fn m_3_3_an_edit_whose_effect_ends_gives_the_states_of_a_fresh_walk() {
             exact(expected.get(line)),
             "line {line}"
         );
+    }
+}
+
+#[test]
+fn m_3_3_an_edit_of_the_speed_mode_or_limit_reaches_every_later_line() {
+    // Lines that differ only in the speed mode, or only in the speed limit,
+    // are other states.
+    for (text, edit) in [("G96\n", "G97\n"), ("G92 S3000\n", "G92 S2000\n")] {
+        let text = format!("{text}{}", "G1 X1\n".repeat(20));
+        let mut program = Program::new(text.as_str(), Dialect::fanuc_mill()).unwrap();
+        let mut index = StateIndex::with_stride(stride(2));
+        index.state_at(&program, 20);
+        let change = program.replace_lines(0..1, edit).unwrap();
+        index.update(&change);
+        let expected = walked(&program);
+        for line in [20, 1, 10] {
+            assert_eq!(
+                exact(index.state_at(&program, line).as_ref()),
+                exact(expected.get(line)),
+                "{edit:?}, line {line}"
+            );
+        }
     }
 }
 
