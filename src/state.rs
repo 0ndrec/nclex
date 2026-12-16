@@ -696,11 +696,13 @@ impl PartialEq for State {
             && self.length_compensation == other.length_compensation
             && self.units == other.units
             && self.feed_mode == other.feed_mode
+            && self.speed_mode == other.speed_mode
             && self.tool == other.tool
             && self.radius_offset == other.radius_offset
             && self.length_offset == other.length_offset
             && self.feed == other.feed
             && self.speed == other.speed
+            && self.speed_limit == other.speed_limit
             && self.spindle == other.spindle
             && self.coolant == other.coolant
             && self.moves == other.moves
@@ -721,6 +723,7 @@ impl State {
         self == other
             && parts(self.feed) == parts(other.feed)
             && parts(self.speed) == parts(other.speed)
+            && parts(self.speed_limit) == parts(other.speed_limit)
             && (0..AXES).all(|slot| {
                 parts(self.axes.start(slot)) == parts(other.axes.start(slot))
                     && parts(self.axes.end(slot)) == parts(other.axes.end(slot))
