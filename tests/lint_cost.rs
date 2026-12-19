@@ -2,7 +2,8 @@
 //! process on generated programs. Each built-in rule alone may add at most its
 //! budget, as a share of the walk, so that one rule's hidden work per line
 //! shows up here even when the total stays under its bound; one program has no
-//! delimiter, program end or tool, so that no rule is done early.
+//! delimiter, program end or tool, so that no rule is done early, and one has a
+//! dialect with clamp codes, so that `clamped-axis-moves` judges its lines.
 //!
 //! The tests look for work out of proportion, not for the last per cent: the
 //! budgets are two to three times what the rules take, and a measure over its
@@ -19,13 +20,15 @@ use std::hint::black_box;
 use std::io::Write as _;
 use std::time::Instant;
 
-use nclex::dialect::Dialect;
+use nclex::dialect::{Code, Dialect};
 use nclex::lint::{
-    ArcProblems, AxisWordsConflict, CompWithoutOffset, CuttingWithoutSpindle, CycleWithoutCancel,
-    DuplicateAddress, FeedMissing, ImpliedPoint, IncrementalNotRestored, LengthCompWithoutOffset,
-    Lint, MissingDelimiter, MissingProgramEnd, ModalGroupConflict, ParseIssues, Rule,
-    SpeedWithoutSpindle, TooManyMCodes, ToolNotChanged, UnknownCode, ZeroRadiusArc,
+    ArcProblems, AxisWordsConflict, ClampedAxisMoves, CompWithoutOffset, CuttingWithoutSpindle,
+    CycleWithoutCancel, DuplicateAddress, FeedMissing, ImpliedPoint, IncrementalNotRestored,
+    LengthCompWithoutOffset, Lint, MissingDelimiter, MissingProgramEnd, ModalGroupConflict,
+    ParseIssues, Rule, SpeedWithoutSpindle, TooManyMCodes, ToolNotChanged, UnknownCode,
+    ZeroRadiusArc,
 };
+use nclex::modal::Effect;
 use nclex::program::Program;
 use nclex::state::states;
 
@@ -145,6 +148,44 @@ fn dense() -> String {
     text
 }
 
+/// A milling program whose `B` axis is clamped (`M10`) on almost every line,
+/// written on each line at its position as some post-processors write it;
+/// every fiftieth line unclamps it, turns it and clamps it again.
+fn clamped() -> String {
+    let mut text = String::from("%\nO3000\nT1 M6\nS6000 M3\nG0 X0 Y0 B0 M10\n");
+    let mut sequence = Sequence(5);
+    let mut b = 0;
+    for n in 0..LINES {
+        if n % 50 == 49 {
+            b = (b + 15) % 360;
+            writeln!(text, "M11\nG0 B{b}.\nM10").unwrap();
+            continue;
+        }
+        text.push_str("G1");
+        put(&mut text, 'X', sequence.coordinate());
+        put(&mut text, 'Y', sequence.coordinate());
+        writeln!(text, " B{b}. F800").unwrap();
+    }
+    text.push_str("M30\n%\n");
+    text
+}
+
+/// `fanuc-mill` with `M10` and `M11` clamping and unclamping `B`.
+fn clamping() -> Dialect {
+    let clamp = |on| {
+        Code::new()
+            .with_effect(Effect::AxisClamp(on))
+            .unwrap()
+            .with_clamp_axes(['B'])
+            .unwrap()
+    };
+    Dialect::fanuc_mill()
+        .with_code('M', "10".parse().unwrap(), clamp(true))
+        .unwrap()
+        .with_code('M', "11".parse().unwrap(), clamp(false))
+        .unwrap()
+}
+
 /// The best time of `RUNS` runs of `f`, in seconds.
 fn best(mut f: impl FnMut() -> usize) -> f64 {
     (0..RUNS)
@@ -189,6 +230,7 @@ fn programs() -> Vec<(&'static str, Program)> {
             "dense",
             Program::new(dense(), Dialect::fanuc_mill()).unwrap(),
         ),
+        ("clamped", Program::new(clamped(), clamping()).unwrap()),
     ]
 }
 
@@ -231,6 +273,7 @@ fn budgets() -> Vec<Budget> {
         ZeroRadiusArc: 0.3,
         TooManyMCodes: 0.3,
         ImpliedPoint: 0.3,
+        ClampedAxisMoves: 0.3,
     ]
 }
 

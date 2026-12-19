@@ -55,6 +55,9 @@ word of a block is (M-2.5): the spindle speed in revolutions per minute
 (`speed-rpm`, `G97`), the surface speed that the control keeps by changing
 the spindle speed (`speed-surface`, `G96`), or, in its block only, the
 highest spindle speed allowed (`speed-limit`, `G50 S` on a Fanuc lathe).
+From 0.7.1 the axis clamp group, which nctab does not have, tells that a
+code clamps or unclamps its clamp axes ([D-1.3, D-1.4](dialect.md)), as a
+brake holds a tilting table; no built-in dialect has it.
 
 **M-1.2 Word addresses.** A dialect names the address of the tool number (`T`),
 radius offset (`D`), length offset (`H`), feed (`F`) and spindle speed (`S`).
@@ -91,13 +94,15 @@ surface speed); tool, radius offset and length offset (integers, each unknown
 until set); feed, spindle speed and spindle speed limit (decimals, unknown
 until set); the spindle (clockwise, counter-clockwise, stopped); coolant (on or
 off); and, for each axis of the dialect, the position at the start and at the
-end of the line (a decimal, or unknown).
+end of the line (a decimal, or unknown) and its clamp (clamped, unclamped, or
+unknown).
 
 **M-2.2 Initial state.** Before the first line: no motion mode, the dialect's
 default plane, default units and default feed mode ([D-1.1](dialect.md)),
 absolute, cutter and length compensation off, speed in revolutions per
 minute, tool and offsets unknown, feed, speed and speed limit unknown,
-spindle stopped, coolant off, every position unknown. A control starts in
+spindle stopped, coolant off, every position and every clamp unknown: nclex
+cannot know whether a brake was engaged before the program. A control starts in
 revolutions per minute: FANUC's lathes and machining centres start in `G97`
 (handbook of the Series 0i-F, tables 3.1 and 3.2), and GOST 20999-83 has a
 lathe start in `G97`. No
@@ -173,6 +178,14 @@ its state has a motion mode, and it has no effect `no-move`, `call` or
 
 **M-2.8 Exactness.** Positions, feed and speed are exact decimals (G3); the sum
 in incremental mode is exact.
+
+**M-2.9 Clamps.** A code with the effect `axis-clamp` makes each of its clamp
+axes ([D-1.3](dialect.md)) clamped, and one with `axis-unclamp` unclamped, in
+the order of the line's words (M-2.5), so that of two such codes for one axis
+the later decides. A line with the effect `call` then makes the clamp of every
+axis unknown, as what it calls may clamp or unclamp. Nothing else changes a
+clamp: a reference return, a tool change and the end of the program leave it
+as it is.
 
 ## 3. Walking a program
 

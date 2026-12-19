@@ -78,6 +78,10 @@ pub struct State {
     coolant: bool,
     moves: bool,
     axes: Axes,
+    /// Bit `i`: the clamp of slot `i` is known (M-2.9).
+    clamp_known: u32,
+    /// Bit `i`: slot `i` is clamped, when its clamp is known.
+    clamped: u32,
 }
 
 impl State {
@@ -127,6 +131,8 @@ impl State {
             coolant: false,
             moves: false,
             axes: Axes::UNKNOWN,
+            clamp_known: 0,
+            clamped: 0,
         }
     }
 
@@ -472,6 +478,64 @@ impl State {
         self.axes.start(slot(axis)?)
     }
 
+    /// Whether `axis` (either case) is clamped (`true`) or unclamped, if known
+    /// (M-2.9): unknown at the start of a program, as nclex cannot know
+    /// whether a brake was engaged before it, and after a call.
+    ///
+    /// ```
+    /// use nclex::dialect::{Code, Dialect};
+    /// use nclex::modal::Effect;
+    /// use nclex::program::Program;
+    /// use nclex::state::states;
+    ///
+    /// let m10 = Code::new().with_effect(Effect::AxisClamp(true))?.with_clamp_axes(['B'])?;
+    /// let shop = Dialect::fanuc_mill().with_code('M', "10".parse()?, m10)?;
+    /// let program = Program::new("G0 B0\nM10\n", shop)?;
+    /// let clamps: Vec<_> = states(&program).map(|(_, state)| state.clamped('B')).collect();
+    /// assert_eq!(clamps, [None, Some(true)]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn clamped(&self, axis: char) -> Option<bool> {
+        let bit = bit(slot(axis)?);
+        (self.clamp_known & bit != 0).then_some(self.clamped & bit != 0)
+    }
+
+    /// The clamped axes, bit `i` for the slot `i` (M-2.9), for lint.
+    #[cfg(feature = "lint")]
+    pub(crate) const fn clamped_slots(&self) -> u32 {
+        self.clamped & self.clamp_known
+    }
+
+    /// The axes of `slots` that the line moves: known at only one end, or at
+    /// both ends with different values (M-4.2). Only the axes the line set
+    /// can have moved.
+    #[cfg(feature = "lint")]
+    pub(crate) fn moved_of(&self, slots: u32) -> u32 {
+        let mut left = slots & self.axes.moved;
+        let mut moved = 0;
+        while left != 0 {
+            let slot = left.trailing_zeros() as usize;
+            left &= left - 1;
+            match (self.axes.start(slot), self.axes.end(slot)) {
+                (None, None) => {}
+                (Some(start), Some(end)) if start == end => {}
+                _ => moved |= bit(slot),
+            }
+        }
+        moved
+    }
+
+    /// Clamps (`on`) or unclamps the axes of `slots` (M-2.9).
+    const fn clamp(&mut self, slots: u32, on: bool) {
+        self.clamp_known |= slots;
+        if on {
+            self.clamped |= slots;
+        } else {
+            self.clamped &= !slots;
+        }
+    }
+
     /// Whether the line moves an axis other than `X`, `Y` and `Z`: one known
     /// at only one end, or at both ends with different values (M-4.2). Only
     /// the axes the line set can have moved.
@@ -538,6 +602,9 @@ impl State {
                             axis_words = Some(effect);
                         }
                         limit |= effect == Effect::SpeedLimit;
+                        if let Effect::AxisClamp(on) = effect {
+                            self.clamp(words.dialect.clamp_slots(address, code), on);
+                        }
                         self.take(effect);
                     }
                 }
@@ -574,7 +641,12 @@ impl State {
         }
         match axis_words {
             Some(Effect::NoMove) => {}
-            Some(Effect::Call) => self.forget_axes(words),
+            Some(Effect::Call) => {
+                self.forget_axes(words);
+                // What the line calls may clamp or unclamp (M-2.9).
+                self.clamp_known = 0;
+                self.clamped = 0;
+            }
             _ if has_axis_word => self.move_axes(tokens, words, axis_words),
             _ => {}
         }
@@ -601,12 +673,14 @@ impl State {
             // The effects of the axis-words group decide what the axis words
             // do (M-2.6); lint reads the others (D-1.4). None changes a mode.
             // The speed word of a line with `speed-limit` is applied after
-            // its other words (M-2.5).
+            // its other words (M-2.5). A clamp code is applied with its clamp
+            // axes, which the effect does not hold (M-2.9).
             Effect::SpeedLimit
             | Effect::ReferenceReturn
             | Effect::NoMove
             | Effect::Call
             | Effect::SetPosition
+            | Effect::AxisClamp(_)
             | Effect::ToolChange
             | Effect::ProgramEnd => {}
         }
@@ -710,6 +784,8 @@ impl PartialEq for State {
             coolant,
             moves,
             axes,
+            clamp_known,
+            clamped,
         } = self;
         *motion == other.motion
             && *plane == other.plane
@@ -728,6 +804,8 @@ impl PartialEq for State {
             && *spindle == other.spindle
             && *coolant == other.coolant
             && *moves == other.moves
+            && *clamp_known == other.clamp_known
+            && *clamped == other.clamped
             && (0..AXES).all(|slot| {
                 axes.start(slot) == other.axes.start(slot) && axes.end(slot) == other.axes.end(slot)
             })
@@ -761,6 +839,8 @@ impl State {
             spindle: _,
             coolant: _,
             moves: _,
+            clamp_known: _,
+            clamped: _,
         } = self;
         let parts = |value: Option<Decimal>| value.map(|v| (v.mantissa(), v.scale()));
         self == other
@@ -776,6 +856,19 @@ impl State {
 
 impl fmt::Debug for State {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        /// The known clamps, as `B: true`.
+        struct Clamps(u32, u32);
+        impl fmt::Debug for Clamps {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                let mut map = f.debug_map();
+                for (slot, letter) in (0..AXES).zip(b'A'..=b'Z') {
+                    if self.0 & bit(slot) != 0 {
+                        map.entry(&char::from(letter), &(self.1 & bit(slot) != 0));
+                    }
+                }
+                map.finish()
+            }
+        }
         /// The known positions, as `X: start → end`.
         struct Positions<'a>(&'a Axes);
         impl fmt::Debug for Positions<'_> {
@@ -811,6 +904,8 @@ impl fmt::Debug for State {
             coolant,
             moves,
             axes,
+            clamp_known,
+            clamped,
         } = self;
         f.debug_struct("State")
             .field("motion", motion)
@@ -831,6 +926,7 @@ impl fmt::Debug for State {
             .field("coolant", coolant)
             .field("moves", moves)
             .field("positions", &Positions(axes))
+            .field("clamps", &Clamps(*clamp_known, *clamped))
             .finish()
     }
 }
@@ -1580,15 +1676,16 @@ impl Default for StateIndex {
 
 #[cfg(test)]
 mod tests {
-    use super::{State, StateIndex, Words, code, integer, number, slot};
-    use crate::dialect::{Dialect, WordRole};
+    use super::{State, StateIndex, Words, bit, code, integer, number, slot};
+    use crate::dialect::{Code, Dialect, WordRole};
     use crate::lex::{LineKind, TokenKind, Value};
     use crate::modal::{Distance, Effect, Motion};
+    use crate::number::Decimal;
     use crate::program::{Line, Program};
     use proptest::prelude::*;
 
-    /// The rules of M-2.3 to M-2.7 over decoded tokens: the walk before it
-    /// read packed tokens.
+    /// The rules of M-2.3 to M-2.7 and M-2.9 over decoded tokens: the walk
+    /// before it read packed tokens.
     pub(super) fn apply_reference(state: &mut State, line: Line<'_>, words: &Words<'_>) {
         state.axes.moved = 0;
         state.moves = false;
@@ -1624,6 +1721,9 @@ mod tests {
                             axis_words = Some(effect);
                         }
                         limit |= effect == Effect::SpeedLimit;
+                        if let Effect::AxisClamp(on) = effect {
+                            clamp_reference(state, words.dialect, address, code, on);
+                        }
                         state.take(effect);
                     }
                 }
@@ -1675,12 +1775,29 @@ mod tests {
             for axis in words.dialect.axes() {
                 state.axes.set(slot(axis).unwrap(), None);
             }
+            state.clamp_known = 0;
+            state.clamped = 0;
         } else if has_axis_word && axis_words != Some(Effect::NoMove) {
             move_axes_reference(state, line, words.dialect, axis_words);
         }
         state.moves = kind == LineKind::Motion
             && state.motion.is_some()
             && (axis_words.is_none() || axis_words == Some(Effect::ReferenceReturn));
+    }
+
+    /// Clamps (`on`) or unclamps the clamp axes of the code (M-2.9).
+    fn clamp_reference(state: &mut State, dialect: &Dialect, address: u8, code: u16, on: bool) {
+        let value = Decimal::from_valid_parts(i64::from(code), 0);
+        let entry = dialect.code(char::from(address), value).unwrap();
+        for axis in entry.clamp_axes() {
+            let bit = bit(slot(axis).unwrap());
+            state.clamp_known |= bit;
+            if on {
+                state.clamped |= bit;
+            } else {
+                state.clamped &= !bit;
+            }
+        }
     }
 
     fn move_axes_reference(
@@ -1772,6 +1889,11 @@ mod tests {
             "Y0.25",
             "Z#1",
             "A90",
+            "B5",
+            "B0",
+            "M10",
+            "M11",
+            "M12",
             "U1",
             "W2",
             "V-3",
@@ -1809,7 +1931,30 @@ mod tests {
                 .with_axes("XYZUV".chars())
                 .unwrap(),
             Dialect::fanuc_turn().with_tool_offset_digits(2).unwrap(),
+            clamping(),
         ])
+    }
+
+    /// `fanuc-mill` whose `M10` clamps `A` and `B`, `M11` unclamps `B` and
+    /// `M12` unclamps `A` and stops the spindle.
+    fn clamping() -> Dialect {
+        let clamp = |on, axes: &str| {
+            Code::new()
+                .with_effect(Effect::AxisClamp(on))
+                .unwrap()
+                .with_clamp_axes(axes.chars())
+                .unwrap()
+        };
+        let m12 = clamp(false, "A")
+            .with_effect(Effect::Spindle(crate::modal::Spindle::Stopped))
+            .unwrap();
+        Dialect::fanuc_mill()
+            .with_code('M', Decimal::from_valid_parts(10, 0), clamp(true, "BA"))
+            .unwrap()
+            .with_code('M', Decimal::from_valid_parts(11, 0), clamp(false, "B"))
+            .unwrap()
+            .with_code('M', Decimal::from_valid_parts(12, 0), m12)
+            .unwrap()
     }
 
     proptest! {

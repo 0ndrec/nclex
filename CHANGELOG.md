@@ -8,6 +8,26 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 
 ## [Unreleased]
 
+### Added
+
+- The axis clamp group (D-1.4): `axis-clamp` and `axis-unclamp`
+  (`Effect::AxisClamp(bool)`), for the codes that engage and release the
+  brake of a tilting table or a rotary axis, such as `M10` and `M11` on many
+  machines. A code with one names the axes it acts on, `clamp_axes` in
+  dialect files and `Code::with_clamp_axes` in values (D-1.3, D-3.1); they
+  are axes of the dialect (D-2.4), so `Dialect::with_axes` refuses to leave
+  out one. New `DialectErrorKind`s: `ClampWithoutAxes`,
+  `ClampAxesWithoutClamp`, `ClampAxisNotAxis`. No built-in dialect has the
+  group, so no revision changes (D-5.1).
+- `State::clamped`: each axis is clamped, unclamped or unknown (M-2.9),
+  unknown at the start of a program and after a call.
+- Lint `clamped-axis-moves`, a warning (N-7.6): a motion line moves an axis
+  that is clamped before it and after it, as `B moves while clamped; M11
+  unclamps it`. A line that writes an axis at its position moves nothing,
+  and a line that clamps or unclamps and moves is not judged. Only under a
+  dialect with a code of `axis-clamp`, so lint under the built-in dialects
+  reports nothing new.
+
 ## [0.7.0] - 2026-12-16
 
 The release candidate (milestone 7): the API as 1.0 will freeze it, and what

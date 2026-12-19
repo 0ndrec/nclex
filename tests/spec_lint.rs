@@ -8,11 +8,11 @@ use std::rc::Rc;
 
 use nclex::dialect::Dialect;
 use nclex::lint::{
-    ArcProblems, AxisWordsConflict, Category, CompWithoutOffset, Context, CuttingWithoutSpindle,
-    CycleWithoutCancel, Diagnostic, DuplicateAddress, FeedMissing, ImpliedPoint,
-    IncrementalNotRestored, LengthCompWithoutOffset, Lint, MissingDelimiter, MissingProgramEnd,
-    ModalGroupConflict, ParseIssues, Rule, Severity, SpeedWithoutSpindle, TooManyMCodes,
-    ToolNotChanged, UnknownCode, ZeroRadiusArc, lint,
+    ArcProblems, AxisWordsConflict, Category, ClampedAxisMoves, CompWithoutOffset, Context,
+    CuttingWithoutSpindle, CycleWithoutCancel, Diagnostic, DuplicateAddress, FeedMissing,
+    ImpliedPoint, IncrementalNotRestored, LengthCompWithoutOffset, Lint, MissingDelimiter,
+    MissingProgramEnd, ModalGroupConflict, ParseIssues, Rule, Severity, SpeedWithoutSpindle,
+    TooManyMCodes, ToolNotChanged, UnknownCode, ZeroRadiusArc, lint,
 };
 use nclex::program::{Line, Program};
 use nclex::state::State;
@@ -330,6 +330,7 @@ fn n2_4_the_built_in_codes() {
             "arc-zero-radius",
             "too-many-m-codes",
             "number-without-point",
+            "clamped-axis-moves",
         ]
     );
     assert_eq!(Lint::empty().codes().count(), 0);
@@ -604,6 +605,7 @@ fn built_in_rules() -> Vec<Box<dyn Rule>> {
         Box::new(ZeroRadiusArc::default()),
         Box::new(TooManyMCodes::default()),
         Box::new(ImpliedPoint::default()),
+        Box::new(ClampedAxisMoves::default()),
     ]
 }
 
@@ -649,6 +651,7 @@ const CATEGORIES: [(Category, &[&str]); 3] = [
             "arc-r-too-small",
             "arc-radius-mismatch",
             "arc-zero-radius",
+            "clamped-axis-moves",
         ],
     ),
 ];

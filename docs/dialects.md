@@ -291,8 +291,9 @@ TOML a key with a point must be quoted. An unquoted `54.1` is a table `54`
 holding `1`, and nclex refuses it with a message that shows the quoted key.
 
 Each entry has `effects`, a list that may be empty, and an optional
-`description` of 1 to 80 characters. `{}` is a code the control knows that
-changes no state. Only whole codes from 0 to 65535 may have effects: `G43.4`
+`description` of 1 to 80 characters; a code that clamps or unclamps axes also
+has `clamp_axes` (below). `{}` is a code the control knows that changes no
+state. Only whole codes from 0 to 65535 may have effects: `G43.4`
 can be known, with a description, but has none.
 
 The effects ([D-1.4](spec/dialect.md)):
@@ -312,6 +313,7 @@ The effects ([D-1.4](spec/dialect.md)):
 | coolant | `coolant-on`, `coolant-off` |
 | tool change | `tool-change` |
 | program end | `program-end` |
+| axis clamp | `axis-clamp`, `axis-unclamp` (from 0.7.1) |
 
 A code has at most one effect of each group. `M30` may stop the spindle, turn
 the coolant off and end the program. No code may both start and stop the
@@ -360,6 +362,59 @@ spindle speed instead ([M-2.5](spec/state.md)). Give such codes
 mode and the speed limit apart from the speed, `speed-without-spindle` says
 nothing on `G50 S3000`, and the motion statistics count the lines in each
 speed mode, so a range of `S` values that mixes the two shows.
+
+**Axis clamps.** Many machines hold a tilting table or a rotary axis with a
+brake that the program engages and releases with `M` codes the machine's
+builder chooses, such as `M10` and `M11`. Give such codes `axis-clamp` and
+`axis-unclamp` with the axes they act on in `clamp_axes`
+([D-1.3, D-1.4](spec/dialect.md)):
+
+```toml
+format = 2
+name = "shop-5axis"
+base = "fanuc-mill"
+base_revision = 5
+
+[add.M]
+"10" = { effects = ["axis-clamp"], clamp_axes = ["B"], description = "B-axis clamp" }
+"11" = { effects = ["axis-unclamp"], clamp_axes = ["B"], description = "B-axis unclamp" }
+```
+
+The state then keeps each axis clamped, unclamped or unknown
+([M-2.9](spec/state.md)): unknown at the start, as nclex cannot know whether
+the brake was engaged before the program, and after a macro call. Lint warns
+`clamped-axis-moves` when a motion line moves an axis that is clamped
+([N-7.6](spec/lint.md)): `B moves while clamped; M11 unclamps it`. A move is a
+change of position, so a post-processor that writes `B45.` on every line
+moves nothing while `B` stays at 45; a line that clamps or unclamps and moves
+is not judged, as the machine's builder decides whether its `M` code runs
+before or after the move. Give the effects only when your program releases
+the brake itself: on a control that releases it for a move by itself, keep
+the codes known without effects (`"10" = { description = "B-axis clamp" }`).
+No built-in dialect clamps.
+
+```rust
+# #[cfg(feature = "lint")] {
+use nclex::dialect::{Code, Dialect};
+use nclex::lint::lint;
+use nclex::modal::Effect;
+use nclex::program::Program;
+
+let clamp = |on| Code::new().with_effect(Effect::AxisClamp(on))?.with_clamp_axes(['B']);
+let shop = Dialect::fanuc_mill()
+    .with_code('M', "10".parse()?, clamp(true)?)?
+    .with_code('M', "11".parse()?, clamp(false)?)?;
+let program = Program::new("%\nO1\nG0 B0\nM10\nG0 B45.\nM30\n%\n", shop)?;
+let moves: Vec<_> = lint(&program)
+    .diagnostics()
+    .iter()
+    .filter(|d| d.code() == "clamped-axis-moves")
+    .map(|d| d.message().to_owned())
+    .collect();
+assert_eq!(moves, ["B moves while clamped; M11 unclamps it"]);
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
 
 **Axes other than `X`, `Y` and `Z`.** A line in which a rotary axis or an
 axis beside `X`, `Y` or `Z` moves is not measured, with the reason *axis*
@@ -523,8 +578,10 @@ assert_eq!(dialect.name(), "router");
    control assumes before a program sets them, and `incremental_addresses`
    if it moves axes by amounts through addresses of their own.
 4. Add, replace or remove codes from the control's manual. Give each code
-   that changes the state its effects, and `tool-change` and `program-end` to
-   the codes that change tools and end programs.
+   that changes the state its effects, `tool-change` and `program-end` to
+   the codes that change tools and end programs, and `axis-clamp` and
+   `axis-unclamp` with their `clamp_axes` to the codes of brakes the program
+   engages and releases itself.
 5. Decide which tables are complete.
 6. Run a few known programs through the state walk and lint (section 7).
 7. Keep the file under version control. When nclex refuses its
