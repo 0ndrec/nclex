@@ -126,7 +126,7 @@ time a move takes, is not a rule of nclex (see the non-goals in
 |---|---|
 | syntax | `unclosed-comment`, `word-no-value`, `bad-macro`, `unexpected-char`, `number-out-of-range` (N-3.1), `number-without-point` (N-7.5) |
 | structure | `duplicate-address` (N-3.2), `unknown-code` (N-3.3), `length-comp-without-offset` (N-4.2), `missing-program-end` (N-4.8), `missing-delimiter` (N-4.9), `modal-group-conflict` (N-7.1), `axis-words-conflict` (N-7.2), `too-many-m-codes` (N-7.4) |
-| modal | `comp-without-offset` (N-4.1), `cutting-without-spindle` (N-4.3), `speed-without-spindle` (N-4.4), `incremental-not-restored` (N-4.5), `feed-missing` (N-4.6), `tool-not-changed` (N-4.7), `cycle-without-cancel` (N-4.10), the five codes of `ArcProblems` (N-5.1) and `arc-zero-radius` (N-7.3) |
+| modal | `comp-without-offset` (N-4.1), `cutting-without-spindle` (N-4.3), `speed-without-spindle` (N-4.4), `incremental-not-restored` (N-4.5), `feed-missing` (N-4.6), `tool-not-changed` (N-4.7), `cycle-without-cancel` (N-4.10), the five codes of `ArcProblems` (N-5.1), `arc-zero-radius` (N-7.3) and `clamped-axis-moves` (N-7.6) |
 
 The sections of this specification follow where the rules come from (nctab's
 rules in sections 3 to 5, nclex's own in section 7); they do not give the
@@ -398,3 +398,27 @@ millimetres or inches; it is a warning, as a program may mean that. Zero is
 zero in any unit and is not judged, nor are expressions and numbers out of
 range, block-number words and words in comments. One diagnostic per word, in
 the order of the words. A dialect that names no address judges no word.
+
+**N-7.6 `ClampedAxisMoves`.** Only when the dialect has a code of
+`axis-clamp` (0.7.1). Motion lines (M-2.7) are judged, as path lengths
+measure them (M-4.1): the axis words of a line with `no-move`, `call` or
+`set-position` move no axis along a path. Each axis that is clamped in the
+state of the line before it and in the line's own state (M-2.9), and that the
+line moves, gets a warning `clamped-axis-moves`: `B moves while clamped; M11
+unclamps it` (the axis and the first code of the dialect with `axis-unclamp`
+for that axis, as N-4.3 writes codes; when there is none, the message ends
+`while clamped (no code unclamps it)`). The line moves an axis when its position is
+known at the start and the end of the line and they differ, or known at one
+of them only, as for the axis reason of path lengths (M-4.2): a post-processor
+that writes `B45.` on every line moves nothing while `B` stays at 45. One
+diagnostic per axis, in the order of the dialect's axes.
+
+A line that unclamps an axis and moves it is not reported, nor one that
+clamps it and moves it: the control may run the line's `M` code before or
+after its move, as its builder decides. A clamp is unknown at the start of a
+program (M-2.2), so only a move after a clamp in the same program is
+reported. The dialect has clamp effects only on a control on which the
+program releases the brake itself (D-1.4), but what the control does with a
+move of a clamped axis is its builder's: it may refuse the block, drive
+against the brake, or release the brake by itself after all. nclex cannot
+tell which, hence a warning, as for `number-without-point` (N-7.5).

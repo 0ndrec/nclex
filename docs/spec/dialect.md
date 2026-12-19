@@ -60,7 +60,10 @@ are one code; `G54.1` is another). Each code has:
 - a list of **effects**, possibly empty, from D-1.4; only an integer code from
   0 to 65535 may have effects;
 - a **description**, optional: one line of text for people, 1 to 80
-  characters, without control characters.
+  characters, without control characters;
+- **clamp axes**, exactly when the code has an effect of the axis clamp
+  group (D-1.4): the axes of the dialect it clamps or unclamps, at least
+  one, each once.
 
 A code in the table is *known*; with no effects it changes no state. The table
 serves the modal state (effects, M-1.1) and lint (`unknown-code`, N-3.3) alike,
@@ -90,6 +93,7 @@ and a group:
 | coolant | `coolant-on`, `coolant-off` |
 | tool change | `tool-change` |
 | program end | `program-end` |
+| axis clamp | `axis-clamp`, `axis-unclamp` |
 
 The effects of the axis-words group say what the axis words of a block are
 when they are not a move to the point they name (M-2.6): `reference-return`,
@@ -108,6 +112,14 @@ or feet per minute, that the control keeps by changing the spindle speed
 (`G97` and `G96`); `speed-limit`, in its block only, makes it the highest
 spindle speed the control allows (`G50 S` on a Fanuc lathe, `G92 S` on a
 machining centre).
+
+The effects of the axis clamp group, from 0.7.1, say that the code clamps
+its clamp axes (D-1.3), as a brake holds a tilting table or a rotary axis
+(`axis-clamp`), or releases them (`axis-unclamp`) (M-2.9); lint reports a move
+of a clamped axis (N-7.6). A dialect gives them to the codes of a control on
+which the program clamps and unclamps an axis itself. On a control that
+releases the brake for a move of the axis by itself, the codes are known
+without effects, so that no move is reported.
 
 A code has at most one effect of each group (`M30` may stop the spindle and the
 coolant and end the program; no code may both start and stop the spindle). Its
@@ -176,6 +188,12 @@ break one returns an error and leaves the dialect unchanged, and so does
 loading a file (D-3, D-4). A change that moves a letter from one role to
 another is made in two steps, through a letter that has none.
 
+**D-2.4 Clamp axes.** The clamp axes of a code (D-1.3) are axes of the
+dialect, and a code has them exactly when it has an effect of the axis clamp
+group. An axis that a code clamps or unclamps stays an axis: as D-2.3 says
+for every rule of this section, a builder that would remove it
+(`with_axes`) is refused, and so is a code whose clamp axes are not axes.
+
 ## 3. Files
 
 With the `serde` feature a dialect is read from and written to any serde
@@ -220,6 +238,17 @@ speed = "S"
 ```
 
 `codes.G` and `codes.M` must both be present; either may be empty (`{}`).
+
+An entry whose effects include one of the axis clamp group has the key
+`clamp_axes`, the list of its clamp axes (D-1.3), and no other entry has it.
+It comes after `effects`, here in a file based on a built-in dialect
+(D-3.2):
+
+```toml
+[add.M]
+"10" = { effects = ["axis-clamp"], clamp_axes = ["B"], description = "B-axis clamp" }
+"11" = { effects = ["axis-unclamp"], clamp_axes = ["B"], description = "B-axis unclamp" }
+```
 
 `max_m_codes` (D-1.5), `implied_point` (D-1.6), `default_feed_mode`,
 `incremental_addresses` (D-1.7) and `tool_offset_digits` (D-1.8) are the keys
@@ -294,7 +323,9 @@ dialect has a limit, `implied_point` only when it names an address,
 `default_feed_mode` only when it is per revolution, and
 `incremental_addresses` only when the dialect has an incremental address, its
 axes in the order of `axes`, and `tool_offset_digits` only when the dialect
-has them, so that a dialect without them is written as 0.4 wrote it. Equal dialects give the same text, and a
+has them, so that a dialect without them is written as 0.4 wrote it;
+`clamp_axes` is written in the entries that have it, its axes in the order
+of `axes`. Equal dialects give the same text, and a
 written dialect reads back as an equal dialect, unless its name is one a file
 cannot take (D-4, case 12): a built-in dialect, or a dialect read from nctab's
 profiles under a built-in name.
@@ -338,7 +369,10 @@ the key or code concerned and, where there is one, the fix:
    `replace`); `replace` or `remove` of a code the base does not know; one code
    in two of `add`, `replace`, `remove`.
 8. **Effects**: an unknown name, two effects of one group, a repeated effect,
-   or any effect on a code with a fraction or above 65535.
+   or any effect on a code with a fraction or above 65535. **Clamp axes**:
+   an effect of the axis clamp group without `clamp_axes`, `clamp_axes`
+   without one, or `clamp_axes` that is empty, repeats an axis or names a
+   character that is not an axis of the dialect (D-2.4).
 9. **Description** empty, longer than 80 characters, or with a control
    character.
 10. **Complete tables** naming an address other than `G` and `M`, or one twice;
@@ -505,6 +539,12 @@ tables, and the program formats of the handbook's chapter 4). `fanuc-mill`
 revision 4 did not know `G96` and `G97`; the others knew them without
 effect. `haas-mill` and `siemens-iso` keep theirs as they were until a source
 describes them.
+
+No built-in dialect has an effect of the axis clamp group (0.7.1). Haas's
+`M10` to `M13` engage and release the brakes of the fourth and fifth axes
+(the operator's manual of the mill), and `haas-mill` knows them without
+effects until a source says whether the control refuses a move of an axis
+whose brake is engaged or releases the brake for it.
 
 The codes, their sources, where the sources differ and what was left out and
 why are in `docs/research/code-dictionaries.md`. `Dialect::new` and
