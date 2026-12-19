@@ -243,6 +243,21 @@ The API as 1.0 will freeze it, and what real programs showed missing:
 - [x] README, specifications and examples describe 0.7 and nothing else
 - [x] 0.7.0 published on crates.io by the release workflow
 
+## 0.7.1 — Axis clamps
+
+A patch release before 1.0: it adds to the API and breaks nothing, so the
+four weeks without a breaking change still count from 0.7.0.
+
+- [x] The axis clamp group, `axis-clamp` and `axis-unclamp`, with the axes
+      each code acts on (`clamp_axes`), for the brakes a program engages and
+      releases itself ([D-1.3, D-1.4, D-2.4](spec/dialect.md))
+- [x] The clamp of each axis in the state, unknown at the start and after a
+      call (`State::clamped`, [M-2.9](spec/state.md))
+- [x] `clamped-axis-moves` ([N-7.6](spec/lint.md)), a warning for a motion
+      line that moves a clamped axis, under a dialect with clamp codes only;
+      no built-in dialect has them
+- [ ] 0.7.1 published on crates.io by the release workflow
+
 ## 1.0 — API freeze
 
 - [ ] No breaking change for at least four weeks after 0.7.0
