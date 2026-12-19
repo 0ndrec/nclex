@@ -8,6 +8,15 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-19
+
+Axis clamps: the codes that engage and release the brake of a tilting table
+or a rotary axis, the clamp of each axis in the state, and a lint warning for
+a move of a clamped axis. Nothing changes under the built-in dialects: none
+has the new effects, so no revision changes and lint reports nothing new
+until a dialect gives them. No breaking changes (`cargo semver-checks`
+against 0.7.0).
+
 ### Added
 
 - The axis clamp group (D-1.4): `axis-clamp` and `axis-unclamp`
@@ -800,7 +809,8 @@ The first release: the lexer (milestone 1). Minimum supported Rust version: 1.85
   allocation; line splitting alone about 970 MiB/s (`cargo bench`, x86-64
   desktop, Windows, Rust 1.100).
 
-[Unreleased]: https://github.com/0ndrec/nclex/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/0ndrec/nclex/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/0ndrec/nclex/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/0ndrec/nclex/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/0ndrec/nclex/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/0ndrec/nclex/compare/v0.4.0...v0.5.0
