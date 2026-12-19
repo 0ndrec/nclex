@@ -689,26 +689,47 @@ impl State {
 impl PartialEq for State {
     /// States are equal when every value and every axis position is.
     fn eq(&self, other: &Self) -> bool {
-        self.motion == other.motion
-            && self.plane == other.plane
-            && self.distance == other.distance
-            && self.compensation == other.compensation
-            && self.length_compensation == other.length_compensation
-            && self.units == other.units
-            && self.feed_mode == other.feed_mode
-            && self.speed_mode == other.speed_mode
-            && self.tool == other.tool
-            && self.radius_offset == other.radius_offset
-            && self.length_offset == other.length_offset
-            && self.feed == other.feed
-            && self.speed == other.speed
-            && self.speed_limit == other.speed_limit
-            && self.spindle == other.spindle
-            && self.coolant == other.coolant
-            && self.moves == other.moves
+        // Every field by name, so that a new field does not compile until it
+        // is compared here.
+        let Self {
+            motion,
+            plane,
+            distance,
+            compensation,
+            length_compensation,
+            units,
+            feed_mode,
+            speed_mode,
+            tool,
+            radius_offset,
+            length_offset,
+            feed,
+            speed,
+            speed_limit,
+            spindle,
+            coolant,
+            moves,
+            axes,
+        } = self;
+        *motion == other.motion
+            && *plane == other.plane
+            && *distance == other.distance
+            && *compensation == other.compensation
+            && *length_compensation == other.length_compensation
+            && *units == other.units
+            && *feed_mode == other.feed_mode
+            && *speed_mode == other.speed_mode
+            && *tool == other.tool
+            && *radius_offset == other.radius_offset
+            && *length_offset == other.length_offset
+            && *feed == other.feed
+            && *speed == other.speed
+            && *speed_limit == other.speed_limit
+            && *spindle == other.spindle
+            && *coolant == other.coolant
+            && *moves == other.moves
             && (0..AXES).all(|slot| {
-                self.axes.start(slot) == other.axes.start(slot)
-                    && self.axes.end(slot) == other.axes.end(slot)
+                axes.start(slot) == other.axes.start(slot) && axes.end(slot) == other.axes.end(slot)
             })
     }
 }
@@ -719,14 +740,36 @@ impl State {
     /// Whether `other` is this state exactly: equal, and with every decimal at
     /// the same scale (M-3.3).
     fn is_identical(&self, other: &Self) -> bool {
+        // Every field by name: the decimals are compared by scale too, and a
+        // new field does not compile until it is placed here.
+        let Self {
+            feed,
+            speed,
+            speed_limit,
+            axes,
+            motion: _,
+            plane: _,
+            distance: _,
+            compensation: _,
+            length_compensation: _,
+            units: _,
+            feed_mode: _,
+            speed_mode: _,
+            tool: _,
+            radius_offset: _,
+            length_offset: _,
+            spindle: _,
+            coolant: _,
+            moves: _,
+        } = self;
         let parts = |value: Option<Decimal>| value.map(|v| (v.mantissa(), v.scale()));
         self == other
-            && parts(self.feed) == parts(other.feed)
-            && parts(self.speed) == parts(other.speed)
-            && parts(self.speed_limit) == parts(other.speed_limit)
+            && parts(*feed) == parts(other.feed)
+            && parts(*speed) == parts(other.speed)
+            && parts(*speed_limit) == parts(other.speed_limit)
             && (0..AXES).all(|slot| {
-                parts(self.axes.start(slot)) == parts(other.axes.start(slot))
-                    && parts(self.axes.end(slot)) == parts(other.axes.end(slot))
+                parts(axes.start(slot)) == parts(other.axes.start(slot))
+                    && parts(axes.end(slot)) == parts(other.axes.end(slot))
             })
     }
 }
@@ -747,25 +790,47 @@ impl fmt::Debug for State {
                 map.finish()
             }
         }
+        // Every field by name, so that a new field does not compile until it
+        // is printed: tests compare states by their printed form.
+        let Self {
+            motion,
+            plane,
+            distance,
+            compensation,
+            length_compensation,
+            units,
+            feed_mode,
+            speed_mode,
+            tool,
+            radius_offset,
+            length_offset,
+            feed,
+            speed,
+            speed_limit,
+            spindle,
+            coolant,
+            moves,
+            axes,
+        } = self;
         f.debug_struct("State")
-            .field("motion", &self.motion)
-            .field("plane", &self.plane)
-            .field("distance", &self.distance)
-            .field("compensation", &self.compensation)
-            .field("length_compensation", &self.length_compensation)
-            .field("units", &self.units)
-            .field("feed_mode", &self.feed_mode)
-            .field("speed_mode", &self.speed_mode)
-            .field("tool", &self.tool)
-            .field("radius_offset", &self.radius_offset)
-            .field("length_offset", &self.length_offset)
-            .field("feed", &self.feed)
-            .field("speed", &self.speed)
-            .field("speed_limit", &self.speed_limit)
-            .field("spindle", &self.spindle)
-            .field("coolant", &self.coolant)
-            .field("moves", &self.moves)
-            .field("positions", &Positions(&self.axes))
+            .field("motion", motion)
+            .field("plane", plane)
+            .field("distance", distance)
+            .field("compensation", compensation)
+            .field("length_compensation", length_compensation)
+            .field("units", units)
+            .field("feed_mode", feed_mode)
+            .field("speed_mode", speed_mode)
+            .field("tool", tool)
+            .field("radius_offset", radius_offset)
+            .field("length_offset", length_offset)
+            .field("feed", feed)
+            .field("speed", speed)
+            .field("speed_limit", speed_limit)
+            .field("spindle", spindle)
+            .field("coolant", coolant)
+            .field("moves", moves)
+            .field("positions", &Positions(axes))
             .finish()
     }
 }
