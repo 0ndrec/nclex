@@ -657,7 +657,10 @@ impl Dialect {
     /// an ASCII letter; [`RepeatedItem`](DialectErrorKind::RepeatedItem) if
     /// one is given twice, in either case;
     /// [`ConflictingRole`](DialectErrorKind::ConflictingRole) if its letter has
-    /// another role (D-2.1).
+    /// another role (D-2.1); [`NotAnAxis`](DialectErrorKind::NotAnAxis) if it
+    /// leaves out an axis with an incremental address, and
+    /// [`ClampAxisNotAxis`](DialectErrorKind::ClampAxisNotAxis) one that a code
+    /// clamps (D-2.4).
     ///
     /// ```
     /// use nclex::dialect::{Dialect, DialectErrorKind};
@@ -691,6 +694,18 @@ impl Dialect {
             return Err(DialectError::new(DialectErrorKind::NotAnAxis(char::from(
                 axis,
             ))));
+        }
+        // An axis a code clamps stays an axis (D-2.4).
+        if let Some(kind) = self.codes.iter().find_map(|row| {
+            row.entry
+                .clamp_axis_set()
+                .chars()
+                .find(|&axis| !set.contains(ascii(axis)))
+                .map(|axis| {
+                    DialectErrorKind::ClampAxisNotAxis(char::from(row.address), row.code, axis)
+                })
+        }) {
+            return Err(DialectError::new(kind));
         }
         self.axes = set;
         Ok(self)
@@ -833,6 +848,17 @@ impl Dialect {
         })
     }
 
+    /// The clamp axes of the G or M code `address``code`, bit `n` for the
+    /// letter `A + n`; none for a code without them (M-2.9).
+    #[cfg(feature = "state")]
+    pub(crate) fn clamp_slots(&self, address: u8, code: u16) -> u32 {
+        let code = Decimal::from_valid_parts(i64::from(code), 0);
+        self.find(address, code)
+            .ok()
+            .and_then(|i| self.codes.get(i))
+            .map_or(0, |row| row.entry.clamp_axis_set().letter_slots())
+    }
+
     /// The effects of the code in row `row` of the tables.
     #[cfg(feature = "state")]
     pub(crate) fn effects_at(&self, row: usize) -> Effects {
@@ -882,7 +908,12 @@ impl Dialect {
     /// address is `G` or `M`, in either case;
     /// [`InvalidCode`](DialectErrorKind::InvalidCode) for a negative code;
     /// [`EffectOnCode`](DialectErrorKind::EffectOnCode) for effects on a code
-    /// with a fraction or above 65535.
+    /// with a fraction or above 65535;
+    /// [`ClampWithoutAxes`](DialectErrorKind::ClampWithoutAxes),
+    /// [`ClampAxesWithoutClamp`](DialectErrorKind::ClampAxesWithoutClamp) or
+    /// [`ClampAxisNotAxis`](DialectErrorKind::ClampAxisNotAxis) unless the
+    /// entry has clamp axes exactly when it has an effect of the axis clamp
+    /// group, and they are axes of the dialect (D-2.4).
     pub fn with_code(
         mut self,
         address: char,
@@ -904,6 +935,30 @@ impl Dialect {
             return Err(DialectError::new(DialectErrorKind::EffectOnCode(
                 char::from(letter),
                 code,
+            )));
+        }
+        // Clamp axes exactly with a clamp effect, and only axes (D-2.4).
+        let address = char::from(letter);
+        let clamp_axes = entry.clamp_axis_set();
+        match (entry.clamps(), clamp_axes == AsciiSet::EMPTY) {
+            (true, true) => {
+                return Err(DialectError::new(DialectErrorKind::ClampWithoutAxes(
+                    address, code,
+                )));
+            }
+            (false, false) => {
+                return Err(DialectError::new(DialectErrorKind::ClampAxesWithoutClamp(
+                    address, code,
+                )));
+            }
+            _ => {}
+        }
+        if let Some(axis) = clamp_axes
+            .chars()
+            .find(|&axis| !self.axes.contains(ascii(axis)))
+        {
+            return Err(DialectError::new(DialectErrorKind::ClampAxisNotAxis(
+                address, code, axis,
             )));
         }
         match self.find(letter, code) {
@@ -1692,6 +1747,12 @@ fn letter(address: char) -> Result<u8, DialectError> {
     }
 }
 
+/// The byte of a character of an [`AsciiSet`]; 0, in no set of letters, for
+/// any other.
+fn ascii(c: char) -> u8 {
+    u8::try_from(c).unwrap_or_default()
+}
+
 /// The conventional order of axis addresses (ISO 841), and the axes of
 /// [`Dialect::generic_iso`].
 const AXIS_ORDER: &[u8; 9] = b"XYZABCUVW";
@@ -1709,7 +1770,7 @@ fn validate_mark(c: char) -> Result<u8, DialectError> {
 }
 
 /// A set of ASCII bytes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 struct AsciiSet(u128);
 
 impl AsciiSet {
@@ -1731,6 +1792,12 @@ impl AsciiSet {
             bytes = rest;
         }
         set
+    }
+
+    /// The letters `A` to `Z` of the set, bit `n` for the letter `A + n`.
+    #[cfg(feature = "state")]
+    fn letter_slots(self) -> u32 {
+        u32::try_from((self.0 >> b'A') & ((1 << 26) - 1)).unwrap_or_default()
     }
 
     /// The bytes of the set in ascending order, as characters; each step
@@ -1841,6 +1908,14 @@ pub enum DialectErrorKind {
     NotAnAxis(char),
     /// Tool offset digits are 1, 2 or 3 (D-1.8).
     InvalidToolOffsetDigits(u8),
+    /// The code has an effect of the axis clamp group and no clamp axes
+    /// (D-2.4).
+    ClampWithoutAxes(char, Decimal),
+    /// The code has clamp axes and no effect of the axis clamp group (D-2.4).
+    ClampAxesWithoutClamp(char, Decimal),
+    /// The code clamps or unclamps a letter that is not an axis of the
+    /// dialect, or the axes leave out one that it clamps (D-2.4).
+    ClampAxisNotAxis(char, Decimal, char),
 }
 
 impl fmt::Display for DialectError {
@@ -1900,6 +1975,16 @@ impl fmt::Display for DialectError {
             DialectErrorKind::InvalidToolOffsetDigits(digits) => write!(
                 f,
                 "{digits} cannot be the tool offset digits; they are 1, 2 or 3"
+            ),
+            DialectErrorKind::ClampWithoutAxes(a, c) => {
+                write!(f, "{a}{c} clamps or unclamps, so it needs clamp axes")
+            }
+            DialectErrorKind::ClampAxesWithoutClamp(a, c) => {
+                write!(f, "{a}{c} has clamp axes but does not clamp or unclamp")
+            }
+            DialectErrorKind::ClampAxisNotAxis(a, c, axis) => write!(
+                f,
+                "{a}{c} clamps or unclamps {axis:?}, which is not an axis of the dialect"
             ),
         }
     }

@@ -45,7 +45,7 @@ const WORD_KEYS: [(&str, WordRole); 5] = [
 
 /// The effects of D-1.4 with their names, in the order of D-1.4; `cycle`
 /// stands for the cycle of whatever code has it.
-const EFFECTS: [(&str, Effect); 35] = [
+const EFFECTS: [(&str, Effect); 37] = [
     ("rapid", Effect::Motion(Motion::Rapid)),
     ("linear", Effect::Motion(Motion::Linear)),
     ("arc-cw", Effect::Motion(Motion::ArcClockwise)),
@@ -93,6 +93,8 @@ const EFFECTS: [(&str, Effect); 35] = [
     ("coolant-off", Effect::Coolant(false)),
     ("tool-change", Effect::ToolChange),
     ("program-end", Effect::ProgramEnd),
+    ("axis-clamp", Effect::AxisClamp(true)),
+    ("axis-unclamp", Effect::AxisClamp(false)),
 ];
 
 /// The name of an effect in files (D-1.4).
@@ -258,6 +260,7 @@ struct RemoveFile {
 #[derive(Deserialize)]
 struct EntryFile {
     effects: Option<Vec<String>>,
+    clamp_axes: Option<Vec<String>>,
     description: Option<String>,
     #[serde(flatten)]
     #[allow(clippy::zero_sized_map_values, reason = "only the keys are read")]
@@ -462,7 +465,8 @@ fn table(
                 )
             } else {
                 format!(
-                    "{path}: \"{key}\": unknown key `{inner}`; an entry has `effects` and `description`"
+                    "{path}: \"{key}\": unknown key `{inner}`; an entry has `effects`, \
+                     `clamp_axes` and `description`"
                 )
             });
         }
@@ -503,6 +507,34 @@ fn entry_code(path: &str, address: char, code: Decimal, entry: EntryFile) -> Res
                 }
                 _ => format!("{at}: {error}"),
             })?;
+    }
+    // Clamp axes exactly with an effect of the axis clamp group (D-2.4);
+    // whether they are axes is checked with the dialect's axes.
+    let clamps = result
+        .effects()
+        .iter()
+        .any(|effect| matches!(effect, Effect::AxisClamp(_)));
+    match (clamps, entry.clamp_axes) {
+        (true, None) => {
+            return Err(format!(
+                "{at}: an effect of the axis clamp group needs `clamp_axes`, the axes it \
+                 clamps or unclamps"
+            ));
+        }
+        (false, Some(_)) => {
+            return Err(format!(
+                "{at}: `clamp_axes` needs the effect \"axis-clamp\" or \"axis-unclamp\""
+            ));
+        }
+        (true, Some(axes)) => {
+            if axes.is_empty() {
+                return Err(format!("{at}: clamp_axes: give at least one axis"));
+            }
+            result = result
+                .with_clamp_axes(chars("clamp_axes", &axes)?)
+                .map_err(|error| format!("{at}: clamp_axes: {error}"))?;
+        }
+        (false, None) => {}
     }
     if let Some(description) = entry.description {
         result = result
@@ -1063,6 +1095,8 @@ impl Serialize for WrittenTable {
 struct WrittenEntry {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     effects: Vec<&'static str>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    clamp_axes: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     description: Option<String>,
 }
@@ -1085,6 +1119,7 @@ impl From<Dialect> for WrittenFile {
                     .map(|(_, code, entry)| {
                         let written = WrittenEntry {
                             effects: entry.effects().iter().map(effect_name).collect(),
+                            clamp_axes: entry.clamp_axes().map(String::from).collect(),
                             description: entry.description().map(ToOwned::to_owned),
                         };
                         (code.to_string(), written)

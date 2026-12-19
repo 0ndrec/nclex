@@ -3,11 +3,11 @@
 
 use alloc::borrow::Cow;
 
-use super::{DialectError, DialectErrorKind};
+use super::{AXIS_ORDER, AsciiSet, DialectError, DialectErrorKind};
 use crate::modal::Effect;
 
 /// The number of effect groups (D-1.4).
-pub(crate) const GROUPS: usize = 13;
+pub(crate) const GROUPS: usize = 14;
 
 /// The names of the effect groups, in the order of D-1.4.
 #[cfg(feature = "lint")]
@@ -25,6 +25,7 @@ pub(crate) const GROUP_NAMES: [&str; GROUPS] = [
     "coolant",
     "tool change",
     "program end",
+    "axis clamp",
 ];
 
 /// The group of the effects that say what the axis words of a block are when
@@ -33,7 +34,7 @@ pub(crate) const AXIS_WORDS: usize = 8;
 
 /// The group of an effect, as an index in the order of D-1.4: motion, plane,
 /// distance, compensation, length compensation, units, feed mode, speed, axis
-/// words, spindle, coolant, tool change, program end.
+/// words, spindle, coolant, tool change, program end, axis clamp.
 pub(crate) const fn group(effect: Effect) -> usize {
     match effect {
         Effect::Motion(_) | Effect::CancelCycle => 0,
@@ -49,6 +50,7 @@ pub(crate) const fn group(effect: Effect) -> usize {
         Effect::Coolant(_) => 10,
         Effect::ToolChange => 11,
         Effect::ProgramEnd => 12,
+        Effect::AxisClamp(_) => 13,
     }
 }
 
@@ -172,8 +174,9 @@ impl IntoIterator for Effects {
     }
 }
 
-/// A code a dialect knows (D-1.3): its effects, possibly none, and an
-/// optional description for people.
+/// A code a dialect knows (D-1.3): its effects, possibly none, an optional
+/// description for people, and the axes it clamps or unclamps when it has an
+/// effect of the axis clamp group.
 ///
 /// ```
 /// use nclex::dialect::{Code, Dialect};
@@ -191,6 +194,8 @@ impl IntoIterator for Effects {
 pub struct Code {
     effects: Effects,
     description: Option<Cow<'static, str>>,
+    /// The axes an `axis-clamp` or `axis-unclamp` code acts on (D-1.3).
+    clamp_axes: AsciiSet,
 }
 
 impl Code {
@@ -208,6 +213,7 @@ impl Code {
         Self {
             effects: Effects::NONE,
             description: None,
+            clamp_axes: AsciiSet::EMPTY,
         }
     }
 
@@ -219,6 +225,7 @@ impl Code {
                 Some(text) => Some(Cow::Borrowed(text)),
                 None => None,
             },
+            clamp_axes: AsciiSet::EMPTY,
         }
     }
 
@@ -271,6 +278,83 @@ impl Code {
         }
         self.description = Some(description);
         Ok(self)
+    }
+
+    /// Sets the axes the code clamps or unclamps (D-1.3), in either case, in
+    /// place of those given before; none takes them away. A dialect takes a
+    /// code with clamp axes exactly when it has an effect of the axis clamp
+    /// group, and its clamp axes are axes of the dialect (D-2.4).
+    ///
+    /// ```
+    /// use nclex::dialect::{Code, DialectErrorKind};
+    /// use nclex::modal::Effect;
+    ///
+    /// let m10 = Code::new().with_effect(Effect::AxisClamp(true))?.with_clamp_axes(['c', 'B'])?;
+    /// assert_eq!(m10.clamp_axes().collect::<String>(), "BC");
+    /// let error = Code::new().with_clamp_axes(['B', 'b']).unwrap_err();
+    /// assert_eq!(error.kind(), DialectErrorKind::RepeatedItem('B'));
+    /// # Ok::<(), nclex::dialect::DialectError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`InvalidAxis`](DialectErrorKind::InvalidAxis) unless every axis is an
+    /// ASCII letter; [`RepeatedItem`](DialectErrorKind::RepeatedItem) if one
+    /// is given twice, in either case.
+    pub fn with_clamp_axes(
+        mut self,
+        axes: impl IntoIterator<Item = char>,
+    ) -> Result<Self, DialectError> {
+        let mut set = AsciiSet::EMPTY;
+        for axis in axes {
+            let b = match u8::try_from(axis) {
+                Ok(b) if b.is_ascii_alphabetic() => b.to_ascii_uppercase(),
+                _ => return Err(DialectError::new(DialectErrorKind::InvalidAxis(axis))),
+            };
+            if set.contains(b) {
+                return Err(DialectError::new(DialectErrorKind::RepeatedItem(
+                    char::from(b),
+                )));
+            }
+            set = set.with(b);
+        }
+        self.clamp_axes = set;
+        Ok(self)
+    }
+
+    /// The axes the code clamps or unclamps (D-1.3), in the conventional order
+    /// `X Y Z A B C U V W` and then alphabetically, as
+    /// [`Dialect::axes`](super::Dialect::axes) gives axes; none for a code
+    /// without an effect of the axis clamp group.
+    ///
+    /// ```
+    /// use nclex::dialect::Code;
+    ///
+    /// let code = Code::new().with_clamp_axes("CBX".chars())?;
+    /// assert_eq!(code.clamp_axes().collect::<String>(), "XBC");
+    /// assert_eq!(Code::new().clamp_axes().count(), 0);
+    /// # Ok::<(), nclex::dialect::DialectError>(())
+    /// ```
+    pub fn clamp_axes(&self) -> impl Iterator<Item = char> + use<> {
+        let set = self.clamp_axes;
+        AXIS_ORDER
+            .iter()
+            .copied()
+            .chain((b'A'..=b'Z').filter(|b| !AXIS_ORDER.contains(b)))
+            .filter(move |&b| set.contains(b))
+            .map(char::from)
+    }
+
+    /// The clamp axes as a set, for the checks of the dialect.
+    pub(super) const fn clamp_axis_set(&self) -> AsciiSet {
+        self.clamp_axes
+    }
+
+    /// Whether the code has an effect of the axis clamp group.
+    pub(crate) fn clamps(&self) -> bool {
+        self.effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::AxisClamp(_)))
     }
 
     /// The effects, in the order of their groups.

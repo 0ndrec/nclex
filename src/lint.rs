@@ -743,6 +743,7 @@ impl Lint {
             .with_rule(ZeroRadiusArc::default())
             .with_rule(TooManyMCodes::default())
             .with_rule(ImpliedPoint::default())
+            .with_rule(ClampedAxisMoves::default())
     }
 
     /// No rule at all, to run only the rules given with
@@ -838,7 +839,7 @@ impl Lint {
     ///
     /// let codes: Vec<_> = Lint::new().codes().collect();
     /// assert_eq!(codes.first(), Some(&"unclosed-comment"));
-    /// assert_eq!(codes.last(), Some(&"number-without-point"));
+    /// assert_eq!(codes.last(), Some(&"clamped-axis-moves"));
     /// ```
     pub fn codes(&self) -> impl Iterator<Item = &'static str> + '_ {
         self.rules
@@ -1527,6 +1528,8 @@ impl EffectSet {
             Effect::SetPosition => 26,
             Effect::SpeedMode(_) => 27,
             Effect::SpeedLimit => 28,
+            Effect::AxisClamp(true) => 29,
+            Effect::AxisClamp(false) => 30,
         };
         1 << index
     }
@@ -2852,5 +2855,116 @@ impl Rule for ImpliedPoint {
                 ),
             );
         }
+    }
+}
+
+/// The first code that unclamps each letter, bit `i`'s letter `A + i` at `i`.
+fn first_unclamps(dialect: &Dialect) -> [Option<CodeName>; 26] {
+    let mut unclamps = [None; 26];
+    for (address, code, entry) in dialect.codes() {
+        let code = code.to_i64().and_then(|code| u16::try_from(code).ok());
+        let Some(code) = code else { continue };
+        if !entry.effects().contains(Effect::AxisClamp(false)) {
+            continue;
+        }
+        for axis in entry.clamp_axes() {
+            if let Some(first) = letter(axis).and_then(|i| unclamps.get_mut(i)) {
+                first.get_or_insert(CodeName(address, code));
+            }
+        }
+    }
+    unclamps
+}
+
+/// The letters in the order of [`Dialect::axes`](crate::dialect::Dialect::axes):
+/// `X Y Z A B C U V W`, then alphabetically.
+const AXIS_ORDER: &[u8; 26] = b"XYZABCUVWDEFGHIJKLMNOPQRST";
+
+/// A motion line that moves an axis clamped both in the state of the line
+/// before it and in its own (N-7.6, M-2.9): a warning `clamped-axis-moves` per
+/// axis, in the order of the dialect's axes, which names the first code that
+/// unclamps it. A line moves an axis when its position is known at the start
+/// and the end of the line and they differ, or known at one of them only.
+/// Only when a code of the dialect clamps (N-1.5); every clamp is unknown at
+/// the start of a program.
+///
+/// ```
+/// use nclex::dialect::{Code, Dialect};
+/// use nclex::lint::{ClampedAxisMoves, Lint};
+/// use nclex::modal::Effect;
+/// use nclex::program::Program;
+///
+/// let clamp = |on| Code::new().with_effect(Effect::AxisClamp(on))?.with_clamp_axes(['B']);
+/// let shop = Dialect::fanuc_mill()
+///     .with_code('M', "10".parse()?, clamp(true)?)?
+///     .with_code('M', "11".parse()?, clamp(false)?)?;
+/// let program = Program::new("G0 B0\nM10\nG0 B45.\nM11\nG0 B90.\n", shop)?;
+/// let summary = Lint::empty().with_rule(ClampedAxisMoves::default()).run(&program);
+/// assert_eq!(summary.diagnostics().len(), 1);
+/// assert_eq!(summary.diagnostics()[0].message(), "B moves while clamped; M11 unclamps it");
+/// assert_eq!(summary.warnings(), 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct ClampedAxisMoves {
+    /// The axes clamped in the state of the line before, bit `i` for the
+    /// letter `A + i`.
+    before: u32,
+    /// The first code that unclamps each letter, once the dialect is read.
+    unclamps: Option<[Option<CodeName>; 26]>,
+    /// No code of the dialect clamps (N-1.5).
+    off: bool,
+}
+
+impl Rule for ClampedAxisMoves {
+    fn codes(&self) -> &'static [&'static str] {
+        &["clamped-axis-moves"]
+    }
+
+    fn category(&self) -> Category {
+        Category::Modal
+    }
+
+    fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, state: &State) {
+        let dialect = cx.dialect();
+        let unclamps = if let Some(unclamps) = self.unclamps {
+            unclamps
+        } else {
+            self.off = first_code(dialect, Effect::AxisClamp(true)).is_none();
+            *self.unclamps.insert(first_unclamps(dialect))
+        };
+        if self.off {
+            return;
+        }
+        let now = state.clamped_slots();
+        let clamped = core::mem::replace(&mut self.before, now) & now;
+        if clamped == 0 || !state.moves() {
+            return;
+        }
+        let moved = state.moved_of(clamped);
+        for (index, axis) in AXIS_ORDER.iter().filter_map(|&axis| {
+            let index = letter(char::from(axis))?;
+            (moved & 1 << index != 0).then_some((index, char::from(axis)))
+        }) {
+            match unclamps.get(index).copied().flatten() {
+                Some(code) => cx.report(
+                    Some(line.index()),
+                    Severity::Warning,
+                    "clamped-axis-moves",
+                    format_args!("{axis} moves while clamped; {code} unclamps it"),
+                ),
+                None => cx.report(
+                    Some(line.index()),
+                    Severity::Warning,
+                    "clamped-axis-moves",
+                    format_args!("{axis} moves while clamped (no code unclamps it)"),
+                ),
+            }
+        }
+    }
+
+    fn done(&self) -> bool {
+        self.off
     }
 }

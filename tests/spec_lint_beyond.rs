@@ -184,7 +184,7 @@ fn n7_rules_run_by_default() {
         .collect();
     assert!(codes.contains(&"modal-group-conflict"), "{codes:?}");
     assert!(codes.contains(&"axis-words-conflict"), "{codes:?}");
-    assert_eq!(Lint::new().codes().last(), Some("number-without-point"));
+    assert_eq!(Lint::new().codes().last(), Some("clamped-axis-moves"));
 }
 
 // --------------------------------------------------------------------- N-7.2

@@ -75,6 +75,20 @@ pub enum Effect {
     /// Ends the program. It changes no state; lint reads it
     /// (`missing-program-end`).
     ProgramEnd,
+    /// Clamps (`true`) or unclamps the code's clamp axes, as a brake holds a
+    /// tilting table or a rotary axis (`M10`, `M11` on many machines); lint
+    /// reports a move of a clamped axis (`clamped-axis-moves`). From 0.7.1.
+    ///
+    /// ```
+    /// use nclex::dialect::{Code, Dialect};
+    /// use nclex::modal::Effect;
+    ///
+    /// let m10 = Code::new().with_effect(Effect::AxisClamp(true))?.with_clamp_axes(['B'])?;
+    /// let shop = Dialect::fanuc_mill().with_code('M', "10".parse()?, m10)?;
+    /// assert!(shop.effects('M', 10).contains(Effect::AxisClamp(true)));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    AxisClamp(bool),
 }
 
 /// A motion mode.
