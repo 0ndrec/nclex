@@ -256,7 +256,7 @@ four weeks without a breaking change still count from 0.7.0.
 - [x] `clamped-axis-moves` ([N-7.6](spec/lint.md)), a warning for a motion
       line that moves a clamped axis, under a dialect with clamp codes only;
       no built-in dialect has them
-- [ ] 0.7.1 published on crates.io by the release workflow
+- [x] 0.7.1 published on crates.io by the release workflow
 
 ## 1.0 — API freeze
 
