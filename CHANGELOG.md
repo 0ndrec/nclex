@@ -8,6 +8,13 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-24
+
+Tool loads: the lines where a tool goes into the spindle, or to the cutting
+position of a lathe's turret, each with its tool. Nothing else changes: no
+dialect revision, and the state, lint and `tool_changes` give what they gave.
+No breaking changes (`cargo semver-checks` against 0.7.1).
+
 ### Added
 
 - `query::tool_loads` (`ToolLoad`, `ToolLoads`): the lines where a tool is
@@ -819,7 +826,8 @@ The first release: the lexer (milestone 1). Minimum supported Rust version: 1.85
   allocation; line splitting alone about 970 MiB/s (`cargo bench`, x86-64
   desktop, Windows, Rust 1.100).
 
-[Unreleased]: https://github.com/0ndrec/nclex/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/0ndrec/nclex/compare/v0.7.2...HEAD
+[0.7.2]: https://github.com/0ndrec/nclex/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/0ndrec/nclex/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/0ndrec/nclex/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/0ndrec/nclex/compare/v0.5.0...v0.6.0
