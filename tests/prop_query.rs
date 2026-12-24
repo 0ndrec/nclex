@@ -1,7 +1,8 @@
 //! Text search finds what a plain left-to-right scan finds (S-2.1, S-2.2), for
 //! generated text: the fast byte search must not lose or invent an occurrence.
 //! A query over a range of lines finds what the whole query finds in it
-//! (S-1.1): skipping ahead never leaves the range.
+//! (S-1.1): skipping ahead never leaves the range. Tool loads are those that
+//! the state of each line gives (S-3.5).
 
 use std::ops::Range;
 
@@ -151,6 +152,124 @@ proptest! {
         for number in -1..1000 {
             let first = expected.iter().find(|&&(_, n)| n == number).map(|&(line, _)| line);
             prop_assert_eq!(index.get(number).map(|line| line.index()), first);
+        }
+    }
+}
+
+/// Tool loads against the state: the tool of a load is the state's tool after
+/// its line (S-3.5, M-2.5), read by a walk that knows nothing of the query.
+#[cfg(feature = "state")]
+mod loads {
+    use nclex::dialect::{Code, Dialect, WordRole};
+    use nclex::lex::{LineKind, TokenKind, Value};
+    use nclex::modal::Effect;
+    use nclex::program::Program;
+    use nclex::query::tool_loads;
+    use nclex::state::states;
+    use proptest::prelude::*;
+
+    /// Mills with `M6`, `M16` or `G106`, lathes with and without offset
+    /// digits, and dialects whose tool word is missing or another letter.
+    fn dialect(which: usize) -> Dialect {
+        let change = || Code::new().with_effect(Effect::ToolChange).unwrap();
+        let six = || "6".parse().unwrap();
+        match which {
+            0 => Dialect::fanuc_mill(),
+            1 => Dialect::haas_mill(),
+            2 => Dialect::fanuc_turn(),
+            3 => Dialect::fanuc_turn().with_tool_offset_digits(2).unwrap(),
+            4 => Dialect::new("shop")
+                .unwrap()
+                .with_code('M', six(), Code::new())
+                .and_then(|d| d.with_code('G', "106".parse().unwrap(), change()))
+                .unwrap(),
+            5 => Dialect::fanuc_mill()
+                .with_address(WordRole::Tool, None)
+                .unwrap(),
+            6 => Dialect::fanuc_turn()
+                .with_address(WordRole::Tool, None)
+                .unwrap(),
+            _ => Dialect::fanuc_mill()
+                .with_address(WordRole::Tool, 'Q')
+                .unwrap(),
+        }
+    }
+
+    /// Whether `value` is a code of `address` with the effect `tool-change`.
+    fn changes(dialect: &Dialect, address: char, value: Value<'_>) -> bool {
+        let Value::Number(number) = value else {
+            return false;
+        };
+        number
+            .to_i64()
+            .and_then(|code| u16::try_from(code).ok())
+            .is_some_and(|code| dialect.effects(address, code).contains(Effect::ToolChange))
+    }
+
+    /// The loads of S-3.5, line by line, from a walk of the states.
+    fn reference(program: &Program) -> Vec<(usize, Option<i64>)> {
+        let dialect = program.dialect();
+        let by_code = dialect
+            .codes()
+            .any(|(_, _, code)| code.effects().contains(Effect::ToolChange));
+        let tool = dialect.address(WordRole::Tool);
+        let mut walk = states(program);
+        let mut last = None;
+        let mut found = Vec::new();
+        while let Some(line) = walk.advance() {
+            let kind = line.facts().kind();
+            if matches!(kind, LineKind::Blank | LineKind::Comment | LineKind::Header) {
+                continue;
+            }
+            let mut words = line.tokens().filter_map(|token| match token.kind() {
+                TokenKind::Word { address, value } => Some((address.to_ascii_uppercase(), value)),
+                _ => None,
+            });
+            let loads = if by_code {
+                words.any(|(address, value)| {
+                    matches!(address, 'G' | 'M') && changes(dialect, address, value)
+                })
+            } else {
+                words.any(|(address, _)| Some(address) == tool)
+            };
+            let selected = walk.state().tool();
+            if loads && (selected.is_none() || selected != last) {
+                last = selected;
+                found.push((line.index(), selected));
+            }
+        }
+        found
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(1000))]
+
+        /// The loads of the whole program, and of a range of its lines,
+        /// which are those of a program of these lines alone (S-3.5).
+        #[test]
+        fn tool_loads_are_those_of_the_state(
+            text in "(T[0-9]{1,2}|T0[0-3]0[0-3]|T-1|T#1|T2\\.5|t1|q2|M6|M06|M6\\.0|m16|M16|M106|G106|G1|X2|\\(T3 M6\\)|%|/|O1|;T4 M6|[ \r\n]){0,40}",
+            which in 0_usize..8,
+            first in 0_usize..12,
+            len in 0_usize..12,
+        ) {
+            let program = Program::new(text.as_str(), dialect(which)).unwrap();
+            let found: Vec<_> = tool_loads(program.lines())
+                .map(|load| (load.line().index(), load.tool()))
+                .collect();
+            prop_assert_eq!(&found, &reference(&program));
+
+            let range = first..first + len;
+            let part: String = program.lines_in(range.clone()).map(|line| line.text()).collect();
+            let alone = Program::new(part, dialect(which)).unwrap();
+            let expected: Vec<_> = reference(&alone)
+                .into_iter()
+                .map(|(line, tool)| (line + first, tool))
+                .collect();
+            let found: Vec<_> = tool_loads(program.lines_in(range))
+                .map(|load| (load.line().index(), load.tool()))
+                .collect();
+            prop_assert_eq!(found, expected);
         }
     }
 }

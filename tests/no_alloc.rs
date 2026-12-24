@@ -183,6 +183,7 @@ fn reading_a_program_allocates_nothing() {
             .sum::<usize>();
     }
     found += nclex::query::tool_changes(program.lines(), 'T').count();
+    found += nclex::query::tool_loads(program.lines()).count();
     found += nclex::query::motion_mode_lines(program.lines()).count();
     found += nclex::query::block(program.lines(), 1000).map_or(0, |line| line.index());
     let searching = ALLOCATIONS.load(Ordering::Relaxed) - built;

@@ -1,8 +1,8 @@
 # Query specification
 
-Status: **normative from M2**; S-3.4 from M6. Queries find things in the lines
-of a [`Program`](program.md): text, words and G/M codes, tool changes,
-motion-mode lines, blocks by number and the starts of programs. They give the reference's answers (the search,
+Status: **normative from M2**; S-3.4 from M6, S-3.5 from 0.7.2. Queries find
+things in the lines of a [`Program`](program.md): text, words and G/M codes,
+tool changes, tool loads, motion-mode lines, blocks by number and the starts of programs. They give the reference's answers (the search,
 tool-stop, mode-stop and go-to-block functions of nctab 0.2.1), and the
 differential test compares them; the differences are marked **Deviation** and
 listed in [compatibility with nctab](../compatibility.md). A query reads lines in
@@ -82,10 +82,38 @@ Which words call a program is the caller's to say: nclex finds targets, and
 neither finds nor follows calls. The index borrows the program, so the program
 cannot change while the index exists.
 
+**S-3.5 Tool loads.** `tool_loads(lines)` yields the lines where a tool is
+loaded: put in the spindle, or turned to the cutting position on a turret.
+Each comes with its tool, the tool of the state after the line
+([M-2.5](state.md)): the value of the last tool word up to the line, the line
+included, when that is an integer number, without the dialect's tool offset
+digits ([D-1.8](dialect.md)); none otherwise, and before any tool word. As in
+the state, the words of blank, comment and header lines (L-6.3) count for
+nothing, those of a skipped block count, and only the lines that `lines`
+yields are read. A line *loads* a tool:
+
+1. when a code of the dialect has the effect `tool-change`
+   ([D-1.4](dialect.md)), as `M6` has in the built-in dialects but
+   `fanuc-turn`: if one of its `G` or `M` words has a code with that effect.
+   A tool word alone selects the next tool and loads nothing: in `T1 M6`,
+   `G0 X0 T2`, `M6` the tool 2 is loaded on the third line, where S-3.1 finds
+   its change on the second;
+2. otherwise: if it has a tool word, as on a lathe whose `T` word turns the
+   turret.
+
+A line whose tool equals the tool of the last load before it does not load,
+so `M6` again with the same tool is not a load, nor is `T0102` after `T0101`
+with two offset digits; a line whose tool is none always loads. A dialect
+without a tool address has no tool, and its lines load only by rule 1. A tool
+change that a call makes, such as a macro whose code the dialect does not give
+the effect `tool-change`, is not seen. nctab has no such function, so S-3.5
+has no reference.
+
 ## 4. Cost
 
 **S-4.1** Every query is one pass over its lines. A line that cannot match (its
 content lacks the literal's first letter in either case, or the address letter)
-is skipped without reading its tokens. Results are produced lazily, and nothing
-is allocated per line or per match; the program index keeps one entry per
-program start.
+is skipped without reading its tokens; so, for tool loads, is a line that lacks
+the tool address and the address of every `tool-change` code. Results are
+produced lazily, and nothing is allocated per line or per match; the program
+index keeps one entry per program start.
