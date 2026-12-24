@@ -1,5 +1,5 @@
-//! Finding text, words, codes, tool changes, motion modes, blocks and the
-//! starts of programs in the lines of a [`Program`](crate::program::Program).
+//! Finding text, words, codes, tool changes and loads, motion modes, blocks and
+//! the starts of programs in the lines of a [`Program`](crate::program::Program).
 //!
 //! Queries read lines lazily, in order, and allocate nothing per line or per
 //! match; the [`ProgramIndex`] keeps one entry per program start. The behaviour is defined by the [query specification].
@@ -13,7 +13,9 @@ use core::fmt;
 use core::iter::FusedIterator;
 use core::ops::Range;
 
-use crate::lex::{TokenKind, Value};
+use crate::dialect::WordRole;
+use crate::lex::{LineKind, TokenKind, Value};
+use crate::modal::Effect;
 use crate::number::Decimal;
 use crate::program::{Line, LineTokens, Lines};
 
@@ -788,6 +790,193 @@ impl<'p> Iterator for ToolChanges<'p> {
 }
 
 impl FusedIterator for ToolChanges<'_> {}
+
+/// A line where a tool is loaded, and the tool (S-3.5).
+/// Yielded by [`tool_loads`].
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::program::Program;
+/// use nclex::query::tool_loads;
+/// let program = Program::new("T1 M6\nG0 X1 T2\nM6", Dialect::fanuc_mill())?;
+/// let load = tool_loads(program.lines()).nth(1).unwrap();
+/// assert_eq!((load.line().index(), load.tool()), (2, Some(2)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[derive(Debug, Clone, Copy)]
+pub struct ToolLoad<'p> {
+    line: Line<'p>,
+    tool: Option<i64>,
+}
+
+impl<'p> ToolLoad<'p> {
+    /// The line.
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::query::tool_loads;
+    /// let program = Program::new("T5\nG0 X1\nM6", Dialect::fanuc_mill())?;
+    /// let load = tool_loads(program.lines()).next().unwrap();
+    /// assert_eq!(load.line().content(), "M6");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub const fn line(&self) -> Line<'p> {
+        self.line
+    }
+
+    /// The tool, as the state gives it after the line (M-2.5): the value of
+    /// the last tool word up to the line when it is an integer, without the
+    /// dialect's tool offset digits (D-1.8); `None` otherwise, and before
+    /// any tool word.
+    /// ```
+    /// use nclex::dialect::Dialect;
+    /// use nclex::program::Program;
+    /// use nclex::query::tool_loads;
+    /// let program = Program::new("M6\nT#1 M6\nT7 M6", Dialect::fanuc_mill())?;
+    /// let tools: Vec<_> = tool_loads(program.lines()).map(|l| l.tool()).collect();
+    /// assert_eq!(tools, [None, None, Some(7)]);
+    /// let lathe = Dialect::fanuc_turn().with_tool_offset_digits(2)?;
+    /// let program = Program::new("T0101\nT0102\nT0202", lathe)?;
+    /// let tools: Vec<_> = tool_loads(program.lines()).map(|l| l.tool()).collect();
+    /// assert_eq!(tools, [Some(1), Some(2)]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub const fn tool(&self) -> Option<i64> {
+        self.tool
+    }
+}
+
+/// The lines in `lines` where a tool is loaded, into the spindle or to the
+/// cutting position of a turret (S-3.5): a line with a code of the effect
+/// `tool-change` (`M6` in the built-in mill dialects), or, in a dialect
+/// without such a code, a line with a tool word. A line that loads the tool
+/// of the last load is not one.
+///
+/// Unlike [`tool_changes`], a tool word alone only selects the next tool:
+///
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::program::Program;
+/// use nclex::query::{tool_changes, tool_loads};
+/// let program = Program::new("T1 M6\nG0 X0 T2\nG1 X5\nM6\nM6", Dialect::fanuc_mill())?;
+/// let loads: Vec<_> = tool_loads(program.lines()).map(|l| l.line().index()).collect();
+/// assert_eq!(loads, [0, 3]);
+/// let changes: Vec<_> = tool_changes(program.lines(), 'T').map(|c| c.line().index()).collect();
+/// assert_eq!(changes, [0, 1]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[must_use]
+pub fn tool_loads(lines: Lines<'_>) -> ToolLoads<'_> {
+    let dialect = lines.dialect();
+    let (mut g, mut m) = (false, false);
+    for (address, _, code) in dialect.codes() {
+        if code.effects().contains(Effect::ToolChange) {
+            g |= address == 'G';
+            m |= address == 'M';
+        }
+    }
+    ToolLoads {
+        lines,
+        tool: dialect.address(WordRole::Tool).and_then(ascii),
+        g,
+        m,
+        divisor: dialect
+            .tool_offset_digits()
+            .map(|digits| 10_i64.pow(u32::from(digits))),
+        selected: None,
+        last: None,
+    }
+}
+
+/// An iterator over tool loads.
+/// Created by [`tool_loads`].
+/// ```
+/// use nclex::dialect::Dialect;
+/// use nclex::program::Program;
+/// use nclex::query::tool_loads;
+/// let program = Program::new("T1 M6\nT2 M6\nT3 M6", Dialect::fanuc_mill())?;
+/// assert_eq!(tool_loads(program.lines()).count(), 3);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[derive(Debug, Clone)]
+pub struct ToolLoads<'p> {
+    lines: Lines<'p>,
+    /// The tool address, if the dialect has one.
+    tool: Option<u8>,
+    /// Whether a `G` code, an `M` code, has the effect `tool-change`; when
+    /// neither does, the tool word loads (S-3.5).
+    g: bool,
+    m: bool,
+    /// 10 to the power of the dialect's tool offset digits, if it has them.
+    divisor: Option<i64>,
+    /// The tool of the last tool word read, as the state keeps it.
+    selected: Option<i64>,
+    /// The tool of the last load; `None` before the first one, so that it
+    /// is a load whatever its tool.
+    last: Option<i64>,
+}
+
+impl<'p> Iterator for ToolLoads<'p> {
+    type Item = ToolLoad<'p>;
+
+    fn next(&mut self) -> Option<ToolLoad<'p>> {
+        let by_code = self.g || self.m;
+        for line in self.lines.by_ref() {
+            // Only a line with the tool address or the address of a
+            // `tool-change` code is read (S-4.1).
+            let content = line.content().as_bytes();
+            let holds = |byte: u8| position(content, byte, false).is_some();
+            if !(self.tool.is_some_and(holds) || (self.g && holds(b'G')) || (self.m && holds(b'M')))
+            {
+                continue;
+            }
+            // The state reads no word of these lines (M-2.5).
+            if matches!(
+                line.kind(),
+                LineKind::Blank | LineKind::Comment | LineKind::Header
+            ) {
+                continue;
+            }
+            let (mut changes, mut has_tool) = (false, false);
+            let mut tokens = line.tokens();
+            // In the order of the state: codes before the tool word.
+            while let Some((address, value)) = tokens.next_word_value() {
+                let Some(address) = ascii(address) else {
+                    continue;
+                };
+                if (address == b'G' && self.g) || (address == b'M' && self.m) {
+                    changes |= integer(value)
+                        .and_then(|code| u16::try_from(code).ok())
+                        .is_some_and(|code| {
+                            line.dialect()
+                                .effects(char::from(address), code)
+                                .contains(Effect::ToolChange)
+                        });
+                } else if Some(address) == self.tool {
+                    has_tool = true;
+                    let tool = integer(value);
+                    self.selected = match self.divisor {
+                        Some(divisor) => tool.filter(|&tool| tool >= 0).map(|tool| tool / divisor),
+                        None => tool,
+                    };
+                }
+            }
+            let loads = if by_code { changes } else { has_tool };
+            if loads && (self.selected.is_none() || self.selected != self.last) {
+                self.last = self.selected;
+                return Some(ToolLoad {
+                    line,
+                    tool: self.selected,
+                });
+            }
+        }
+        None
+    }
+}
+
+impl FusedIterator for ToolLoads<'_> {}
 
 /// The lines in `lines` with a `G` word whose code has the effect `rapid`,
 /// `linear`, `arc-cw` or `arc-ccw` in the program's dialect (S-3.2): `G0`,

@@ -5,7 +5,9 @@ use std::ops::Range;
 use nclex::dialect::Dialect;
 use nclex::number::Decimal;
 use nclex::program::Program;
-use nclex::query::{Query, QueryErrorKind, block, motion_mode_lines, program_index, tool_changes};
+use nclex::query::{
+    Query, QueryErrorKind, block, motion_mode_lines, program_index, tool_changes, tool_loads,
+};
 
 fn program(source: &str) -> Program {
     Program::new(source, Dialect::fanuc_mill()).unwrap()
@@ -303,4 +305,139 @@ fn s3_4_a_program_without_starts() {
     let index = program_index(program.lines());
     assert!(index.starts().is_empty());
     assert!(index.get(0).is_none());
+}
+
+/// Line and tool of every tool load in `lines`.
+fn loads(lines: nclex::program::Lines<'_>) -> Vec<(usize, Option<i64>)> {
+    tool_loads(lines)
+        .map(|load| (load.line().index(), load.tool()))
+        .collect()
+}
+
+#[test]
+fn s3_5_a_tool_is_loaded_by_the_tool_change_code() {
+    // T2 is selected on line 2 and goes into the spindle on line 4.
+    let program = program("O1\nT1 M6\nG0 X0 T2\nG1 X10 F100\nM6\nG0 X5\nM30\n");
+    assert_eq!(loads(program.lines()), [(1, Some(1)), (4, Some(2))]);
+    let changes: Vec<_> = tool_changes(program.lines(), 'T')
+        .map(|c| c.line().index())
+        .collect();
+    assert_eq!(changes, [1, 2]);
+}
+
+#[test]
+fn s3_5_the_tool_is_the_last_tool_word_up_to_the_line() {
+    // On the line itself, before or after the code; the last of two words.
+    let program = program("M6 T3\nT4\nT5\nM06\nT6 T7 M6\nT8\n");
+    assert_eq!(
+        loads(program.lines()),
+        [(0, Some(3)), (3, Some(5)), (4, Some(7))]
+    );
+}
+
+#[test]
+fn s3_5_the_same_tool_again_is_not_a_load() {
+    let program = program("T1 M6\nM6\nT1 M6\nT1.0 M6\nT2 M6\nT1\nT2\nM6\n");
+    assert_eq!(loads(program.lines()), [(0, Some(1)), (4, Some(2))]);
+}
+
+#[test]
+fn s3_5_an_unknown_tool_always_loads() {
+    let program = program("M6\nT#1 M6\nM6\nT2.5 M6\nT[#1+1] M6\nT1 M6\nT1 M6\n");
+    assert_eq!(
+        loads(program.lines()),
+        [
+            (0, None),
+            (1, None),
+            (2, None),
+            (3, None),
+            (4, None),
+            (5, Some(1))
+        ]
+    );
+}
+
+#[test]
+fn s3_5_lines_read_as_the_state_reads_them() {
+    // A comment and a header line count for nothing, even with words before
+    // the delimiter; a skipped block counts.
+    let program = program("%\n(T5 M6)\nT1 M6 (T9)\n/T2 M6\nO2\nM6\nT3 M6%\nM6\n%\n");
+    assert_eq!(loads(program.lines()), [(2, Some(1)), (3, Some(2))]);
+}
+
+#[test]
+fn s3_5_only_the_lines_given_are_read() {
+    let program = program("T1\nG0 X1\nM6\nT2 M6\n");
+    assert_eq!(loads(program.lines_in(1..4)), [(2, None), (3, Some(2))]);
+    assert_eq!(loads(program.lines_in(0..3)), [(2, Some(1))]);
+    assert_eq!(loads(program.lines_in(9..20)), []);
+}
+
+#[test]
+fn s3_5_the_tool_change_codes_come_from_the_dialect() {
+    use nclex::dialect::Code;
+    use nclex::modal::Effect;
+
+    let change = || Code::new().with_effect(Effect::ToolChange).unwrap();
+    // M16 changes tools on Haas mills as M6 does.
+    let haas = Program::new("T1 M16\nT2\nM6\n", Dialect::haas_mill()).unwrap();
+    assert_eq!(loads(haas.lines()), [(0, Some(1)), (2, Some(2))]);
+    // A shop whose tool changes with M106, and with G code G106.
+    let shop = Dialect::fanuc_mill()
+        .with_code('M', number("6"), Code::new())
+        .and_then(|d| d.with_code('M', number("106"), change()))
+        .unwrap();
+    let program = Program::new("T1 M6\nT2 M106\nT3\n", shop).unwrap();
+    assert_eq!(loads(program.lines()), [(1, Some(2))]);
+    let shop = Dialect::new("shop")
+        .unwrap()
+        .with_code('M', number("6"), Code::new())
+        .and_then(|d| d.with_code('G', number("106"), change()))
+        .unwrap();
+    let program = Program::new("T1\ng106\nT2 M6\nG106.0 T3\n", shop).unwrap();
+    assert_eq!(loads(program.lines()), [(1, Some(1)), (3, Some(3))]);
+}
+
+#[test]
+fn s3_5_without_a_tool_change_code_the_tool_word_loads() {
+    // A lathe: the T word turns the turret; with two offset digits T0102
+    // keeps tool 1, T0200 changes to tool 2.
+    let lathe = Dialect::fanuc_turn().with_tool_offset_digits(2).unwrap();
+    let program = Program::new("T0101\nG0 X1\nT0102\nT0202\nT0200\nT-1\nT0303\n", lathe).unwrap();
+    assert_eq!(
+        loads(program.lines()),
+        [(0, Some(1)), (3, Some(2)), (5, None), (6, Some(3))]
+    );
+    // Without offset digits the whole value is the tool.
+    let program = Program::new("T0101\nT0102\nT0102\n", Dialect::fanuc_turn()).unwrap();
+    assert_eq!(loads(program.lines()), [(0, Some(101)), (1, Some(102))]);
+}
+
+#[test]
+fn s3_5_without_a_tool_address() {
+    use nclex::dialect::WordRole;
+
+    // Tool change lines still load, each with an unknown tool.
+    let shop = Dialect::fanuc_mill()
+        .with_address(WordRole::Tool, None)
+        .unwrap();
+    let program = Program::new("T1 M6\nT1 M6\nT2\n", shop).unwrap();
+    assert_eq!(loads(program.lines()), [(0, None), (1, None)]);
+    // With neither, nothing loads.
+    let lathe = Dialect::fanuc_turn()
+        .with_address(WordRole::Tool, None)
+        .unwrap();
+    let program = Program::new("T0101\nT0202\n", lathe).unwrap();
+    assert_eq!(loads(program.lines()), []);
+}
+
+#[test]
+fn s3_5_a_tool_address_of_the_dialect() {
+    use nclex::dialect::WordRole;
+
+    let shop = Dialect::fanuc_mill()
+        .with_address(WordRole::Tool, 'Q')
+        .unwrap();
+    let program = Program::new("T1 M6\nq2 M6\n", shop).unwrap();
+    assert_eq!(loads(program.lines()), [(0, None), (1, Some(2))]);
 }

@@ -8,6 +8,16 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 
 ## [Unreleased]
 
+### Added
+
+- `query::tool_loads` (`ToolLoad`, `ToolLoads`): the lines where a tool is
+  loaded, each with its tool as the state gives it (S-3.5). A line loads
+  with a code of `tool-change` (`M6`) where the dialect has one, and with a
+  tool word on a lathe whose dialect has none; a line that loads the tool
+  already loaded is not one. Unlike `tool_changes`, which is unchanged, a
+  tool word that only selects the next tool (`G0 X0 T2` before `M6`) loads
+  nothing.
+
 ## [0.7.1] - 2026-12-19
 
 Axis clamps: the codes that engage and release the brake of a tilting table

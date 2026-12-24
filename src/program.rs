@@ -891,6 +891,12 @@ impl DoubleEndedIterator for Lines<'_> {
 }
 
 impl<'p> Lines<'p> {
+    /// The dialect of the lines' program.
+    #[inline]
+    pub(crate) const fn dialect(&self) -> &'p Dialect {
+        self.program.dialect()
+    }
+
     /// The source text of the lines not yet yielded, terminators included, and
     /// where it starts in the source.
     #[inline]

@@ -2,7 +2,9 @@
 //! fresh build of its source gives (P-5.1–P-5.6); a refused edit changes
 //! nothing. Queries over the result never panic. Positions go to offsets and
 //! back, and the token at an offset contains it (P-6). A state index told of
-//! every edit gives the states of a fresh walk, scales included (M-3.3).
+//! every edit gives the states of a fresh walk, scales included (M-3.3). The
+//! tool loads of the result, read as a mill program and as a lathe program,
+//! are those that a walk of its states gives (S-3.5).
 //!
 //! Input: a dialect byte, a 2-byte source length and the source, then edits of
 //! five bytes each (start 2 bytes, length, text length, by lines or by bytes)
@@ -10,9 +12,11 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use nclex::dialect::Dialect;
+use nclex::dialect::{Dialect, WordRole};
+use nclex::lex::{LineKind, TokenKind, Value};
+use nclex::modal::Effect;
 use nclex::program::{ColumnUnit, Program};
-use nclex::query::{Query, motion_mode_lines, tool_changes};
+use nclex::query::{Query, motion_mode_lines, tool_changes, tool_loads};
 use nclex::state::{StateIndex, states};
 
 /// Splits `n` bytes off the front of `data`, or what is left.
@@ -34,6 +38,50 @@ fn assert_same(edited: &Program, fresh: &Program) {
         assert!(a.tokens().eq(b.tokens()));
         assert_eq!(a.facts(), b.facts());
     }
+}
+
+/// Asserts that the tool loads of `program` are those of S-3.5 read from a
+/// walk of its states: a line with a `tool-change` code, or a tool word when
+/// no code changes tools, whose state's tool is unknown or another than the
+/// last load's.
+fn assert_tool_loads(program: &Program) {
+    let dialect = program.dialect();
+    let by_code = dialect
+        .codes()
+        .any(|(_, _, code)| code.effects().contains(Effect::ToolChange));
+    let tool = dialect.address(WordRole::Tool);
+    let changes = |address: char, value: Value<'_>| match value {
+        Value::Number(number) => number
+            .to_i64()
+            .and_then(|code| u16::try_from(code).ok())
+            .is_some_and(|code| dialect.effects(address, code).contains(Effect::ToolChange)),
+        _ => false,
+    };
+    let mut expected = Vec::new();
+    let mut last = None;
+    for (line, state) in states(program) {
+        let kind = line.facts().kind();
+        if matches!(kind, LineKind::Blank | LineKind::Comment | LineKind::Header) {
+            continue;
+        }
+        let mut words = line.tokens().filter_map(|token| match token.kind() {
+            TokenKind::Word { address, value } => Some((address.to_ascii_uppercase(), value)),
+            _ => None,
+        });
+        let loads = if by_code {
+            words.any(|(address, value)| matches!(address, 'G' | 'M') && changes(address, value))
+        } else {
+            words.any(|(address, _)| Some(address) == tool)
+        };
+        if loads && (state.tool().is_none() || state.tool() != last) {
+            last = state.tool();
+            expected.push((line.index(), last));
+        }
+    }
+    let found: Vec<_> = tool_loads(program.lines())
+        .map(|load| (load.line().index(), load.tool()))
+        .collect();
+    assert_eq!(found, expected);
 }
 
 fuzz_target!(|data: &[u8]| {
@@ -83,8 +131,9 @@ fuzz_target!(|data: &[u8]| {
         let found = Query::text(text.as_str()).find(program.lines()).count();
         let found = found + Query::word('G').find(program.lines()).count();
         let found = found + tool_changes(program.lines(), 'T').count();
+        let found = found + tool_loads(program.lines()).count();
         let found = found + motion_mode_lines(program.lines()).count();
-        assert!(found <= 4 * program.source().len() + 4);
+        assert!(found <= 5 * program.source().len() + 5);
 
         // Positions and the token at an offset, at a few offsets.
         let len = program.source().len();
@@ -108,4 +157,8 @@ fuzz_target!(|data: &[u8]| {
             assert_eq!(format!("{state:?}"), format!("{fresh:?}"));
         }
     }
+
+    assert_tool_loads(&program);
+    let lathe = Dialect::fanuc_turn().with_tool_offset_digits(2).unwrap();
+    assert_tool_loads(&Program::new(program.source(), lathe).unwrap());
 });
