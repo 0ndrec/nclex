@@ -258,6 +258,18 @@ four weeks without a breaking change still count from 0.7.0.
       no built-in dialect has them
 - [ ] 0.7.1 published on crates.io by the release workflow
 
+## 0.7.2 — Tool loads
+
+A patch release before 1.0: it adds a query and breaks nothing, so the four
+weeks without a breaking change still count from 0.7.0.
+
+- [x] `tool_loads` ([S-3.5](spec/query.md)): the lines where a tool is loaded,
+      by a code of `tool-change` where the dialect has one and by the tool
+      word where it has none, each with the state's tool; a tool word that
+      only selects the next tool loads nothing. The first item of
+      [#82](https://github.com/0ndrec/nclex/issues/82)
+- [ ] 0.7.2 published on crates.io by the release workflow
+
 ## 1.0 — API freeze
 
 - [ ] No breaking change for at least four weeks after 0.7.0
