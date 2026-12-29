@@ -268,7 +268,7 @@ weeks without a breaking change still count from 0.7.0.
       word where it has none, each with the state's tool; a tool word that
       only selects the next tool loads nothing. The first item of
       [#82](https://github.com/0ndrec/nclex/issues/82)
-- [ ] 0.7.2 published on crates.io by the release workflow
+- [x] 0.7.2 published on crates.io by the release workflow
 
 ## 0.7.3 — Feeds, speeds and variable names
 

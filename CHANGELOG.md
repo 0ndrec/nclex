@@ -8,6 +8,15 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-29
+
+Macro programs: a feed or speed given by an expression is unknown and no
+longer the one before it, macro variables may have names, and Haas's `WH` is
+read as `WHILE`. Two results change: `State::feed`, `speed` and `speed_limit`
+are `None` after such a word, and lint no longer reports lines it misread. No
+dialect revision changes, so files based on a built-in dialect load as they
+are. No breaking changes (`cargo semver-checks` against 0.7.2).
+
 ### Added
 
 - Variable names (D-1.9): `Dialect::variable_names`,
@@ -26,7 +35,6 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   macro statement in every dialect (L-4.6). Until now the lexer reported
   `unexpected-char` for the bracket and for most of what followed. Names in
   brackets elsewhere, `X[#_OFSX]`, `#[#_OFSX]=1.`, were read already (C-29).
-
 - `WH [ #100 LT 6 ] DO1`, the short form of `WHILE` in Haas's documents, is a
   macro statement in every dialect (L-4.7). Until now lint reported two errors
   and three warnings on such a line. `WH` before anything but `[` is read as
@@ -871,7 +879,8 @@ The first release: the lexer (milestone 1). Minimum supported Rust version: 1.85
   allocation; line splitting alone about 970 MiB/s (`cargo bench`, x86-64
   desktop, Windows, Rust 1.100).
 
-[Unreleased]: https://github.com/0ndrec/nclex/compare/v0.7.2...HEAD
+[Unreleased]: https://github.com/0ndrec/nclex/compare/v0.7.3...HEAD
+[0.7.3]: https://github.com/0ndrec/nclex/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/0ndrec/nclex/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/0ndrec/nclex/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/0ndrec/nclex/compare/v0.6.0...v0.7.0
