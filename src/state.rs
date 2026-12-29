@@ -42,6 +42,13 @@ use crate::program::{Change, Line, LineTokens, Lines, Program, SeeTokens};
 /// The modal state of one line (M-2.1): the values in effect for the line, and
 /// the position of each axis at its start and end.
 ///
+/// A value that a program gives by an expression is unknown (`None`), as
+/// nothing is executed: the feed after `F#1`, the tool after `T#2`. The modes
+/// are as the codes written as numbers set them: a `G#1` changes none,
+/// whatever code the control reads there
+/// ([`Statistics::codes_left_out`](crate::stats::Statistics::codes_left_out)
+/// counts such words).
+///
 /// A state is a fixed-size value; walking a program allocates nothing.
 ///
 /// ```
@@ -335,16 +342,20 @@ impl State {
         self.length_offset
     }
 
-    /// The feed rate, if known.
+    /// The feed rate, if known: not before the first feed word, nor after one
+    /// whose value is not a number, as `F#1`, until the next (M-2.5).
     ///
     /// ```
     /// use nclex::dialect::Dialect;
     /// use nclex::program::Program;
     /// use nclex::state::states;
     ///
-    /// let program = Program::new("G1 X10 F250.5\nX20", Dialect::fanuc_mill())?;
-    /// let (_, state) = states(&program).last().unwrap();
-    /// assert_eq!(state.feed().map(|f| f.to_string()).as_deref(), Some("250.5"));
+    /// let program = Program::new("G1 X10 F250.5\nX20\nX30 F#1\n", Dialect::fanuc_mill())?;
+    /// let feeds: Vec<_> = states(&program)
+    ///     .map(|(_, state)| state.feed().map(|f| f.to_string()))
+    ///     .collect();
+    /// assert_eq!(feeds[1].as_deref(), Some("250.5"));
+    /// assert_eq!(feeds[2], None);
     /// # Ok::<(), nclex::program::ProgramError>(())
     /// ```
     #[must_use]
@@ -352,16 +363,21 @@ impl State {
         self.feed
     }
 
-    /// The spindle speed, if known.
+    /// The spindle speed, if known: not before the first speed word, nor after
+    /// one whose value is not a number, as `S#1`, or a change of the speed
+    /// mode without one, until the next (M-2.5).
     ///
     /// ```
     /// use nclex::dialect::Dialect;
     /// use nclex::program::Program;
     /// use nclex::state::states;
     ///
-    /// let program = Program::new("S8000 M3", Dialect::fanuc_mill())?;
-    /// let (_, state) = states(&program).last().unwrap();
-    /// assert_eq!(state.speed().map(|s| s.to_string()).as_deref(), Some("8000"));
+    /// let program = Program::new("S8000 M3\nS#1\n", Dialect::fanuc_mill())?;
+    /// let speeds: Vec<_> = states(&program)
+    ///     .map(|(_, state)| state.speed().map(|s| s.to_string()))
+    ///     .collect();
+    /// assert_eq!(speeds[0].as_deref(), Some("8000"));
+    /// assert_eq!(speeds[1], None);
     /// # Ok::<(), nclex::program::ProgramError>(())
     /// ```
     #[must_use]
@@ -370,7 +386,8 @@ impl State {
     }
 
     /// The highest spindle speed the control allows, if known: the speed
-    /// word of the last line whose code has the effect `speed-limit` (M-2.5).
+    /// word of the last line whose code has the effect `speed-limit`, if its
+    /// value is a number (M-2.5).
     ///
     /// ```
     /// use nclex::dialect::Dialect;
@@ -577,15 +594,15 @@ impl State {
         self.moves = false;
         let tokens = line.tokens();
         let kind = tokens.clone().kind_seeing(words.dialect, see);
-        if matches!(kind, LineKind::Blank | LineKind::Comment | LineKind::Header) {
+        if !kind.changes_state() {
             return kind;
         }
         let mut axis_words = None;
         let mut has_axis_word = false;
         let speed_mode = self.speed_mode;
-        // Whether the line has a speed word that is not an expression, the
-        // value of the last one, and whether a code of the line has the
-        // effect `speed-limit` (M-2.5).
+        // Whether the line has a speed word, the value of the last one, if
+        // known, and whether a code of the line has the effect `speed-limit`
+        // (M-2.5).
         let (mut speed_set, mut speed) = (false, None);
         let mut limit = false;
         let mut pass = tokens.clone();
@@ -617,9 +634,9 @@ impl State {
             } else if address == words.length_offset {
                 self.length_offset = integer(value);
             } else if address == words.feed {
-                self.feed = number(value, self.feed);
-            } else if address == words.speed && !matches!(value, Value::Expression(_)) {
-                (speed_set, speed) = (true, number(value, None));
+                self.feed = number(value);
+            } else if address == words.speed {
+                (speed_set, speed) = (true, number(value));
             }
         }
         match (speed_set, limit) {
@@ -628,7 +645,7 @@ impl State {
             (false, _) => {}
         }
         if self.speed_mode != speed_mode && (!speed_set || limit) {
-            // The mode changed and the line did not set the speed: the
+            // The mode changed and the line has no word for the speed: the
             // spindle turns at a speed the program does not state (M-2.5).
             self.speed = None;
         }
@@ -1029,13 +1046,11 @@ fn integer(value: Value<'_>) -> Option<i64> {
     }
 }
 
-/// The value of a feed or speed word: a number sets it, an expression leaves it,
-/// a number out of range makes it unknown.
-fn number(value: Value<'_>, previous: Option<Decimal>) -> Option<Decimal> {
+/// The value of a feed or speed word: a number, or unknown.
+const fn number(value: Value<'_>) -> Option<Decimal> {
     match value {
         Value::Number(value) => Some(value),
-        Value::Expression(_) => previous,
-        _ => None,
+        Value::Expression(_) | Value::OutOfRange(_) => None,
     }
 }
 
@@ -1745,19 +1760,17 @@ mod tests {
             } else if address == words.length_offset {
                 state.length_offset = integer(value);
             } else if address == words.feed {
-                state.feed = number(value, state.feed);
+                state.feed = number(value);
             } else if address == words.speed {
                 speeds.push(value);
             }
         }
-        let set = speeds
-            .iter()
-            .any(|value| !matches!(value, Value::Expression(_)));
+        let set = !speeds.is_empty();
         for value in speeds {
             if limit {
-                state.speed_limit = number(value, state.speed_limit);
+                state.speed_limit = number(value);
             } else {
-                state.speed = number(value, state.speed);
+                state.speed = number(value);
             }
         }
         if state.speed_mode != speed_mode && (!set || limit) {
@@ -1978,7 +1991,7 @@ mod tests {
                 let scanned = program
                     .dialect()
                     .axes()
-                    .filter(|axis| !matches!(axis, 'X' | 'Y' | 'Z'))
+                    .filter(|axis| !matches!(axis, 'X'..='Z'))
                     .any(|axis| match (fast.start(axis), fast.position(axis)) {
                         (None, None) => false,
                         (Some(start), Some(end)) => start != end,

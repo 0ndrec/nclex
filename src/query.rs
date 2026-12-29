@@ -14,7 +14,7 @@ use core::iter::FusedIterator;
 use core::ops::Range;
 
 use crate::dialect::WordRole;
-use crate::lex::{LineKind, TokenKind, Value};
+use crate::lex::{TokenKind, Value};
 use crate::modal::Effect;
 use crate::number::Decimal;
 use crate::program::{Line, LineTokens, Lines};
@@ -932,11 +932,8 @@ impl<'p> Iterator for ToolLoads<'p> {
             {
                 continue;
             }
-            // The state reads no word of these lines (M-2.5).
-            if matches!(
-                line.kind(),
-                LineKind::Blank | LineKind::Comment | LineKind::Header
-            ) {
+            // The state reads no word of the other lines (M-2.4).
+            if !line.kind().changes_state() {
                 continue;
             }
             let (mut changes, mut has_tool) = (false, false);

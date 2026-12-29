@@ -1431,7 +1431,7 @@ impl<'p> SeeTokens<'p> for LineWords<'p> {
             ('R', _) => {
                 self.centre.radius.get_or_insert(value);
             }
-            ('I' | 'J' | 'K', _) => {
+            ('I'..='K', _) => {
                 let axis = match address {
                     'I' => 0,
                     'J' => 1,
@@ -1910,9 +1910,9 @@ impl Rule for IncrementalNotRestored {
     }
 }
 
-/// The first motion line whose motion is linear or an arc, if no feed is in
-/// effect (N-4.6): an error `feed-missing`. That line decides; the rule is
-/// then done.
+/// The first motion line whose motion is linear or an arc, if no feed word is
+/// in effect (N-4.6): an error `feed-missing`. That line decides; the rule is
+/// then done. After `F#1` a feed is in effect, though its value is unknown.
 ///
 /// ```
 /// use nclex::dialect::Dialect;
@@ -1929,6 +1929,9 @@ impl Rule for IncrementalNotRestored {
 #[derive(Debug, Clone, Default)]
 #[non_exhaustive]
 pub struct FeedMissing {
+    /// A line so far that changes the state has a feed word, whatever its
+    /// value: the state alone does not tell a feed it does not know from none.
+    in_effect: bool,
     decided: bool,
 }
 
@@ -1942,6 +1945,12 @@ impl Rule for FeedMissing {
     }
 
     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, state: &State) {
+        let Some(feed) = cx.dialect().address(WordRole::Feed) else {
+            self.decided = true;
+            return;
+        };
+        let words = cx.words();
+        self.in_effect |= words.kind.changes_state() && words.has(feed);
         let feeds = matches!(
             state.motion(),
             Some(Motion::Linear | Motion::ArcClockwise | Motion::ArcCounterClockwise)
@@ -1950,10 +1959,7 @@ impl Rule for FeedMissing {
             return;
         }
         self.decided = true;
-        let Some(feed) = cx.dialect().address(WordRole::Feed) else {
-            return;
-        };
-        if state.feed().is_none() {
+        if !self.in_effect {
             cx.report(
                 Some(line.index()),
                 Severity::Error,
@@ -2628,29 +2634,6 @@ impl fmt::Display for Repr<'_> {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use alloc::string::ToString as _;
-
-    use super::Repr;
-
-    #[test]
-    fn repr_quotes_as_python() {
-        for (text, quoted) in [
-            ("@", "'@'"),
-            ("'", "\"'\""),
-            ("\"", "'\"'"),
-            ("'\"", "'\\'\"'"),
-            ("\\", "'\\\\'"),
-            ("\t\n\r", "'\\t\\n\\r'"),
-            ("\u{1}\u{7f}\u{85}", "'\\x01\\x7f\\x85'"),
-            ("é\u{a0}€", "'é\u{a0}€'"),
-        ] {
-            assert_eq!(Repr(text).to_string(), quoted, "{text:?}");
-        }
-    }
-}
-
 /// An arc line with centre words whose centre is its start or end point, and
 /// whose radii agree within the radius tolerance (N-7.3): an arc of zero
 /// radius, which [`ArcProblems`] lets through. A warning `arc-zero-radius`.
@@ -2966,5 +2949,28 @@ impl Rule for ClampedAxisMoves {
 
     fn done(&self) -> bool {
         self.off
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::string::ToString as _;
+
+    use super::Repr;
+
+    #[test]
+    fn repr_quotes_as_python() {
+        for (text, quoted) in [
+            ("@", "'@'"),
+            ("'", "\"'\""),
+            ("\"", "'\"'"),
+            ("'\"", "'\\'\"'"),
+            ("\\", "'\\\\'"),
+            ("\t\n\r", "'\\t\\n\\r'"),
+            ("\u{1}\u{7f}\u{85}", "'\\x01\\x7f\\x85'"),
+            ("é\u{a0}€", "'é\u{a0}€'"),
+        ] {
+            assert_eq!(Repr(text).to_string(), quoted, "{text:?}");
+        }
     }
 }

@@ -73,6 +73,8 @@ the nclex behaviour.
 | C-24 | Word roles without an address | Every profile names five word addresses; a lathe's `D` and `H` are offset numbers | A role may have no address; `fanuc-turn` has no offset words, as its `T` word gives the offset number, and its `H` moves `C` | deliberate | [M-1.2](spec/state.md), [N-4](spec/lint.md) | nctab's profiles under the adapter keep all five addresses (D-6.2) |
 | C-25 | Moves of axes other than `X`, `Y`, `Z` | Measured by `X`, `Y`, `Z` alone: a turn of `A` adds 0 | A line in which another axis moves is not measured (reason *axis*): its share of the length depends on the machine | deliberate | [M-4.2, M-4.8](spec/state.md) | The differential test leaves such lines out of the path comparison |
 | C-26 | The speed word and the `T` word | `S` is the spindle speed in every block; `T0303` is tool 303 | The speed group (`G96`, `G97`, `G50 S`) says what `S` is, and a dialect's tool offset digits split `T0303` into tool 3 and offset 3 | deliberate | [M-2.5](spec/state.md), [D-1.4, D-1.8](spec/dialect.md) | nctab's profiles under the adapter have neither (D-6.2) |
+| C-27 | Feed and speed words with an expression | `F#1` and `S#1` leave the feed and the speed as they were | They make them unknown, as a tool or offset word with an expression does in both | deliberate | [M-2.5, M-5.7](spec/state.md) | Where the last feed or speed word has an expression, nclex's value must be unknown |
+| C-28 | `feed-missing` after a feed word with an expression | Reported: its state has no feed | Not reported: a feed word is in effect, its value unknown | deliberate | [N-4.6, N-6.12](spec/lint.md) | nctab's finding must be absent from nclex when a feed word with an expression is in effect |
 
 ## Differences of form
 

@@ -4,7 +4,8 @@
 //! back, and the token at an offset contains it (P-6). A state index told of
 //! every edit gives the states of a fresh walk, scales included (M-3.3). The
 //! tool loads of the result, read as a mill program and as a lathe program,
-//! are those that a walk of its states gives (S-3.5).
+//! are those that a walk of its states gives (S-3.5), and a feed its states
+//! know is the number of the last feed word (M-2.5).
 //!
 //! Input: a dialect byte, a 2-byte source length and the source, then edits of
 //! five bytes each (start 2 bytes, length, text length, by lines or by bytes)
@@ -84,6 +85,30 @@ fn assert_tool_loads(program: &Program) {
     assert_eq!(found, expected);
 }
 
+/// Asserts that the feed of every state is the number of the last feed word up
+/// to the line, and unknown when that word has another value (M-2.5).
+fn assert_feeds(program: &Program) {
+    let address = program.dialect().address(WordRole::Feed);
+    let mut feed = None;
+    for (line, state) in states(program) {
+        let kind = line.facts().kind();
+        if !matches!(kind, LineKind::Blank | LineKind::Comment | LineKind::Header) {
+            for token in line.tokens() {
+                match token.kind() {
+                    TokenKind::Word { address: a, value } if Some(a) == address => {
+                        feed = match value {
+                            Value::Number(number) => Some(number),
+                            _ => None,
+                        };
+                    }
+                    _ => {}
+                }
+            }
+        }
+        assert_eq!(state.feed(), feed);
+    }
+}
+
 fuzz_target!(|data: &[u8]| {
     let mut data = data;
     let dialect = match take(&mut data, 1).first() {
@@ -158,6 +183,7 @@ fuzz_target!(|data: &[u8]| {
         }
     }
 
+    assert_feeds(&program);
     assert_tool_loads(&program);
     let lathe = Dialect::fanuc_turn().with_tool_offset_digits(2).unwrap();
     assert_tool_loads(&Program::new(program.source(), lathe).unwrap());

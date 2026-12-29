@@ -8,6 +8,27 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 
 ## [Unreleased]
 
+### Fixed
+
+- A feed or speed word with an expression makes the feed, the speed or the
+  speed limit unknown (M-2.5): after `F100` and `F#1`, `State::feed` is
+  `None`, as `State::tool` is after `T#1`. Until now it still gave 100,
+  whatever the value of `#1`, and nothing told the caller (#85). The API is
+  unchanged, but `feed`, `speed` and `speed_limit` now return `None` where a
+  program gives them by a macro value; the next number makes them known again.
+  nctab keeps the old value (C-27).
+- `feed-missing` is no longer reported when the feed is given by an
+  expression, or by a number out of range (N-4.6): in `F#1`, `G1 X1` a feed is
+  in effect, though its value is unknown. The message, `feed move with no F
+  word in effect`, was not true there. nctab reports it after an expression
+  (C-28).
+
+### Documentation
+
+- A `G` or `M` word with an expression (`G#1`) changes no mode, whatever code
+  the control reads there (M-2.5, `State`);
+  `stats::Statistics::codes_left_out` counts such words. This is unchanged.
+
 ## [0.7.2] - 2026-12-24
 
 Tool loads: the lines where a tool goes into the spindle, or to the cutting

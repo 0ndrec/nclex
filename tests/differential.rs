@@ -433,11 +433,34 @@ fn ours(state: &nclex::state::State, dialect: &Dialect) -> Json {
     ])
 }
 
+/// Whether the value of the last word with `address` in `line` is an
+/// expression, if the state reads such a word there (M-2.4, M-2.5).
+#[cfg(feature = "state")]
+fn last_is_expression(line: nclex::program::Line<'_>, address: Option<char>) -> Option<bool> {
+    use nclex::lex::LineKind;
+
+    if matches!(
+        line.facts().kind(),
+        LineKind::Blank | LineKind::Comment | LineKind::Header
+    ) {
+        return None;
+    }
+    line.tokens()
+        .filter_map(|token| match token.kind() {
+            TokenKind::Word { address: a, value } if Some(a) == address => {
+                Some(matches!(value, Value::Expression(_)))
+            }
+            _ => None,
+        })
+        .last()
+}
+
 /// The modal state of every line agrees with the reference's state walk (state
 /// specification, sections 2 and 3).
 #[cfg(feature = "state")]
 #[test]
 fn states_agree_with_the_reference() {
+    use nclex::dialect::WordRole;
     use nclex::program::Program;
     use nclex::state::states;
     use serde_json::json;
@@ -448,6 +471,8 @@ fn states_agree_with_the_reference() {
     );
     let reference = std::fs::read_to_string(path).unwrap();
     let (mut programs, mut moves) = (0, 0);
+    // Lines whose feed or speed the reference keeps past an expression (C-27).
+    let mut kept = [0, 0];
     for record in reference
         .lines()
         .map(|line| serde_json::from_str::<Json>(line).unwrap())
@@ -458,13 +483,24 @@ fn states_agree_with_the_reference() {
         let expected = record["states"].as_array().unwrap();
         let walked: Vec<_> = states(&program).collect();
         assert_eq!(walked.len(), expected.len(), "lines of {text:?}");
+        let addresses = [WordRole::Feed, WordRole::Speed].map(|role| dialect.address(role));
+        let mut by_expression = [false, false];
         for ((line, state), reference) in walked.iter().zip(expected) {
             let mut reference = reference.clone();
             for i in [6, 7, 8] {
                 reference[i] = integer(&reference[i]);
             }
-            for i in [9, 10] {
+            for (n, i) in [9, 10].into_iter().enumerate() {
                 reference[i] = canonical(&reference[i]);
+                // C-27 (M-5.7): a feed or speed word with an expression leaves
+                // nctab's value, and makes nclex's unknown.
+                if let Some(expression) = last_is_expression(*line, addresses[n]) {
+                    by_expression[n] = expression;
+                }
+                if by_expression[n] && !reference[i].is_null() {
+                    reference[i] = Json::Null;
+                    kept[n] += 1;
+                }
             }
             // C-19 (M-5.6): where nctab's units are unknown, nclex's are the
             // dialect's default units.
@@ -490,6 +526,10 @@ fn states_agree_with_the_reference() {
     }
     assert!(programs > 700, "{programs} programs");
     assert!(moves > 2000, "{moves} motion lines");
+    assert!(
+        kept.iter().all(|&n| n > 50),
+        "{kept:?} kept past an expression"
+    );
 }
 
 /// Path lengths (state specification, section 4) against nctab's `PathMeter`:
@@ -631,6 +671,7 @@ fn normal(json: &Json) -> Json {
 #[cfg(feature = "lint")]
 #[test]
 fn lints_agree_with_the_reference() {
+    use nclex::dialect::WordRole;
     use nclex::lint::lint;
     use nclex::program::Program;
 
@@ -640,6 +681,7 @@ fn lints_agree_with_the_reference() {
     );
     let reference = std::fs::read_to_string(path).unwrap();
     let (mut programs, mut diagnostics, mut known) = (0, 0, 0);
+    let mut in_effect = 0;
     for record in reference
         .lines()
         .map(|line| serde_json::from_str::<Json>(line).unwrap())
@@ -696,7 +738,18 @@ fn lints_agree_with_the_reference() {
                         .is_some_and(|code| !code.effects().is_empty())
                 };
                 known += usize::from(by_effect);
-                !by_effect
+                // C-28 (N-6.12): a feed word with an expression is in effect.
+                let by_expression = d["code"] == "feed-missing" && {
+                    // Counted from 1.
+                    let line = usize::try_from(d["line"].as_u64().unwrap()).unwrap();
+                    let feed = program.dialect().address(WordRole::Feed);
+                    program
+                        .lines()
+                        .take(line)
+                        .any(|line| last_is_expression(line, feed) == Some(true))
+                };
+                in_effect += usize::from(by_expression);
+                !by_effect && !by_expression
             })
             .cloned()
             .collect();
@@ -707,4 +760,5 @@ fn lints_agree_with_the_reference() {
     assert!(programs > 600, "{programs} programs");
     assert!(diagnostics > 4000, "{diagnostics} diagnostics");
     assert!(known < 300, "{known} codes known by their effect");
+    assert!(in_effect > 0, "{in_effect} feeds given by an expression");
 }
