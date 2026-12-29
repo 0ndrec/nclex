@@ -347,21 +347,51 @@ fn d_1_9_a_name_is_letters_digits_and_underscores() {
 
 // --- The state and lint ---------------------------------------------------------
 
+/// The same under the dialects of Haas and FANUC controls, mill and lathe:
+/// given names leave the other words of the line, the position they give is
+/// unknown, and lint has nothing to say.
 #[cfg(feature = "lint")]
 #[test]
-fn a_named_offset_is_an_unknown_position_and_lint_is_quiet() {
+fn named_variables_under_the_haas_and_fanuc_dialects() {
     use nclex::lint::lint;
     use nclex::program::Program;
     use nclex::state::states;
 
-    let text = "%\nO1\nG90 G54 G0 X0 Y0\n[#_ALM]=0\n#_OFSX=1.\nX#_OFSXY5.\nM30\n%\n";
-    let program = Program::new(text, mill(&["_OFSX"])).unwrap();
-    let found = lint(&program);
-    assert!(found.diagnostics().is_empty(), "{found:?}");
-    let states: Vec<_> = states(&program).map(|(_, state)| state).collect();
-    assert_eq!(states[4].position('X'), Some("0".parse().unwrap()));
-    assert_eq!(states[5].position('X'), None);
-    assert_eq!(states[5].position('Y'), Some("5".parse().unwrap()));
+    for (base, other) in [("haas-mill", 'Y'), ("fanuc-mill", 'Y'), ("fanuc-turn", 'Z')] {
+        let text = format!(
+            "%\nO1234\nG54\nG0 X0 {other}0\n[#_ALM]=0\n[#_OFSX[2]]=1.5 (C)\n#_OFSX=1.\n\
+             G0 X#_OFSX{other}5.\nX-#_OFSX[2]{other}6.\nX[#_OFSX]{other}7.\nM#LOW_RNG\n\
+             IF[#_OFSX GT 0]GOTO10\nM30\n%\n"
+        );
+        let plain = Dialect::built_in(base).unwrap();
+        let named = plain
+            .clone()
+            .with_variable_names(["_OFSX", "LOW_RNG"])
+            .unwrap();
+        let program = Program::new(text.as_str(), named).unwrap();
+        let found = lint(&program);
+        assert!(found.diagnostics().is_empty(), "{base}: {found:?}");
+        let states: Vec<_> = states(&program).map(|(_, state)| state).collect();
+        let at = |line: usize, axis| states[line].position(axis).map(|v| v.to_string());
+        for (line, x, y) in [
+            (6, Some("0"), "0"),
+            (7, None, "5"),
+            (8, None, "6"),
+            (9, None, "7"),
+        ] {
+            assert_eq!(at(line, 'X').as_deref(), x, "{base}, line {line}");
+            assert_eq!(at(line, other).as_deref(), Some(y), "{base}, line {line}");
+        }
+        // Without the names, only the lines that need them are reported.
+        let program = Program::new(text.as_str(), plain).unwrap();
+        let mut lines: Vec<_> = lint(&program)
+            .diagnostics()
+            .iter()
+            .filter_map(nclex::lint::Diagnostic::line)
+            .collect();
+        lines.dedup();
+        assert_eq!(lines, [6, 7, 8, 10], "{base}");
+    }
 }
 
 // --- D-3, D-4: files ---------------------------------------------------------------
@@ -402,6 +432,22 @@ mod files {
         assert_eq!(load(&text).unwrap(), without);
         assert_eq!(load(&based("")).unwrap(), without);
         assert_eq!(load(&based("variable_names = []\n")).unwrap(), without);
+    }
+
+    #[test]
+    fn d_3_2_a_file_based_on_a_haas_or_fanuc_dialect_gives_names() {
+        for base in ["haas-mill", "fanuc-mill", "fanuc-turn"] {
+            let text = format!(
+                "format = 2\nname = \"shop\"\nbase = \"{base}\"\nbase_revision = 5\n\
+                 variable_names = [\"_OFSX\"]\n"
+            );
+            let dialect = load(&text).unwrap();
+            assert!(dialect.variable_names().eq(["_OFSX"]), "{base}");
+            // Only the names differ from the base.
+            let base = Dialect::built_in(base).unwrap();
+            assert!(dialect.codes().eq(base.codes()));
+            assert!(dialect.axes().eq(base.axes()));
+        }
     }
 
     #[test]
