@@ -12,7 +12,10 @@ fuzz_target!(|data: &[u8]| {
     let Ok(text) = std::str::from_utf8(data) else {
         return;
     };
-    for dialect in [Dialect::fanuc_mill(), Dialect::siemens_iso()] {
+    let named = Dialect::fanuc_mill()
+        .with_variable_names(["_OFSX", "_OFS", "X", "LOW_RNG"])
+        .unwrap();
+    for dialect in [Dialect::fanuc_mill(), Dialect::siemens_iso(), named] {
         let mut rebuilt = String::with_capacity(text.len());
         for line in lines(text) {
             let mut end = 0;

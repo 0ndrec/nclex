@@ -1,9 +1,12 @@
 //! Properties over generated input: losslessness (G1), totality (G2), exact
 //! values (G3) and line facts that agree with the tokens.
 
+mod common;
+
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
+use common::show;
 use nclex::dialect::Dialect;
 use nclex::lex::{LineFacts, LineKind, TokenKind, Value, tokens};
 use nclex::number::Decimal;
@@ -12,14 +15,63 @@ use proptest::prelude::*;
 
 const MAX_MANTISSA: i64 = 999_999_999_999_999_999;
 
+/// Variable names of which one starts another, and one is a word letter.
+const NAMES: [&str; 4] = ["_OFSX", "_OFS", "X", "LOW_RNG"];
+
+/// The built-in dialects, with and without variable names.
 fn dialects() -> impl Strategy<Value = Dialect> {
-    prop::sample::select(Dialect::BUILT_IN.to_vec())
-        .prop_map(|name| Dialect::built_in(name).unwrap())
+    (
+        prop::sample::select(Dialect::BUILT_IN.to_vec()),
+        any::<bool>(),
+    )
+        .prop_map(|(name, named)| {
+            let names = if named { &NAMES[..] } else { &[] };
+            Dialect::built_in(name)
+                .unwrap()
+                .with_variable_names(names)
+                .unwrap()
+        })
+}
+
+/// Lines of the pieces that named variables are made of (L-4.6).
+fn named() -> impl Strategy<Value = String> {
+    let pieces = [
+        "#_OFSX", "#_ofs", "#X", "#LOW_RNG", "#_ALM", "#A1", "#1", "#", "[", "[", "]", "]", "=",
+        "=", " ", "\t", "X", "Y5.", "G0", "-", "1", "_", "(c)", ";", "/", "%", "\n", "IF", "GOTO",
+    ];
+    prop::collection::vec(prop::sample::select(pieces.to_vec()), 0..16)
+        .prop_map(|pieces| pieces.concat())
+}
+
+/// Whether `text` starts with an assignment to a name in brackets, read from
+/// L-4.6 by other means than the lexer's.
+fn assigns_a_name(text: &str) -> bool {
+    let spaces = [' ', '\t', '\u{b}', '\u{c}'];
+    let in_name = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let after = || {
+        let inside = text.strip_prefix('[')?.trim_start_matches(spaces);
+        let name = inside.strip_prefix('#')?;
+        let mut rest = name.trim_start_matches(in_name);
+        if rest.len() == name.len() || name.starts_with(|c: char| c.is_ascii_digit()) {
+            return None;
+        }
+        if let Some(group) = rest.strip_prefix('[') {
+            let (inner, after) = group.split_once(']')?;
+            if inner.contains('[') {
+                return None;
+            }
+            rest = after;
+        }
+        let closed = rest.trim_start_matches(spaces).strip_prefix(']')?;
+        closed.trim_start_matches(spaces).strip_prefix('=')
+    };
+    after().is_some()
 }
 
 /// Text that exercises every lexical rule, or any text at all.
 fn programs() -> impl Strategy<Value = String> {
     prop_oneof![
+        2 => named(),
         3 => "[GXYZNMFDOIEWHLTgx#\\[\\]();/%=+\\-. 0-9\\t\\x0b\\x0c\\r\\n@\u{e9}\u{4e2d}\u{a0}]{0,80}",
         1 => any::<String>(),
     ]
@@ -73,6 +125,73 @@ proptest! {
                 prop_assert_eq!(token.diagnostic().is_some(), expected, "{:?}", token);
             }
         }
+    }
+
+    /// L-4.6: a token starts at `[` as a statement exactly when it assigns a
+    /// name in brackets, whatever the dialect.
+    #[test]
+    fn a_bracket_starts_a_statement_only_for_a_name(text in named(), dialect in dialects()) {
+        for line in lines(&text) {
+            for token in tokens(line.content(), &dialect) {
+                if token.text().starts_with('[') {
+                    let rest = &line.content()[token.span().start..];
+                    prop_assert_eq!(
+                        token.kind() == TokenKind::Macro,
+                        assigns_a_name(rest),
+                        "{:?}",
+                        rest
+                    );
+                }
+            }
+        }
+    }
+
+    /// L-4.6: `#` is `bad-macro` exactly when no number, bracket or given name
+    /// follows it.
+    #[test]
+    fn a_bad_macro_has_no_given_name(text in named(), dialect in dialects()) {
+        for line in lines(&text) {
+            for token in tokens(line.content(), &dialect) {
+                if token.text().starts_with('#') {
+                    let rest = line.content()[token.span().start + 1..].to_ascii_uppercase();
+                    let variable = rest.starts_with(|c: char| c.is_ascii_digit() || c == '[')
+                        || dialect.variable_names().any(|name| rest.starts_with(name));
+                    prop_assert_eq!(token.kind() == TokenKind::Macro, variable, "{:?}", rest);
+                }
+            }
+        }
+    }
+
+    /// L-4.6, L-4.9: a line with given names is read as the same line with
+    /// numbers in their place, token by token.
+    #[test]
+    fn a_given_name_is_read_as_a_number(
+        parts in prop::collection::vec(
+            (
+                prop::sample::select(vec!["#_OFSX", "#_ofsx", "#_OFS", "#LOW_RNG"]),
+                // Not a digit, `X` or `[`: they would belong to the variable.
+                prop::sample::select(vec![
+                    "", "=", " = ", "Y5.", "Z-", " ", "]", "+", "F", "(c)", ";", "=[1+", "/", "@",
+                ]),
+            ),
+            1..6,
+        ),
+    ) {
+        let dialect = Dialect::fanuc_mill().with_variable_names(NAMES).unwrap();
+        let named: String = parts.iter().flat_map(|&(name, rest)| [name, rest]).collect();
+        let numbered: String = parts.iter().flat_map(|&(_, rest)| ["#7", rest]).collect();
+        // The longest first, as one name starts another.
+        let numbers = |shown: String| {
+            ["#_OFSX", "#_ofsx", "#_OFS", "#LOW_RNG"]
+                .iter()
+                .fold(shown, |shown, name| shown.replace(name, "#7"))
+        };
+        let read = |line: &str| -> Vec<_> {
+            tokens(line, &dialect)
+                .map(|token| (numbers(show(&token)), token.diagnostic().map(|d| d.code())))
+                .collect()
+        };
+        prop_assert_eq!(read(&named), read(&numbered), "{:?}", named);
     }
 
     /// G3: a numeric word's value is exactly the number written after its letter.

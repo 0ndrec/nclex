@@ -8,7 +8,24 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 
 ## [Unreleased]
 
+### Added
+
+- Variable names (D-1.9): `Dialect::variable_names`,
+  `Dialect::with_variable_names`, the file key `variable_names`,
+  `DialectErrorKind::InvalidVariableName` and
+  `DialectErrorKind::RepeatedVariableName`. A dialect gives the names a macro
+  variable may have without brackets, and the lexer then reads `#_OFSX=1.` and
+  `X#_OFSXY5.`, which is `X#_OFSX` and `Y5.` (#86). No built-in dialect has
+  any, so no revision changes, and a name that is not given is `bad-macro`, as
+  before: nothing in the text says where it ends. A file with the key needs
+  this version; one without it is written as before.
+
 ### Fixed
+
+- An assignment to a variable with its name in brackets, `[#_ALM]=100`, is a
+  macro statement in every dialect (L-4.6). Until now the lexer reported
+  `unexpected-char` for the bracket and for most of what followed. Names in
+  brackets elsewhere, `X[#_OFSX]`, `#[#_OFSX]=1.`, were read already (C-29).
 
 - A feed or speed word with an expression makes the feed, the speed or the
   speed limit unknown (M-2.5): after `F100` and `F#1`, `State::feed` is
@@ -28,6 +45,9 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 - A `G` or `M` word with an expression (`G#1`) changes no mode, whatever code
   the control reads there (M-2.5, `State`);
   `stats::Statistics::codes_left_out` counts such words. This is unchanged.
+- The arguments of a macro call (`G65 P9010 F300 T5`) are read as ordinary
+  words, a known limit that M-2.6 and the dialect guide now state. This is
+  unchanged.
 
 ## [0.7.2] - 2026-12-24
 

@@ -165,7 +165,12 @@ its previous end. Then, by the line's effect of the axis-words group (M-2.5):
 - `no-move`: no axis moves, whatever the axis words;
 - `call`: no axis moves for the axis words, and every axis of the dialect ends
   the line unknown, as the macro, subprogram or cycle called may move it; the
-  modes keep the values the line gives them;
+  modes keep the values the line gives them. **Known limit:** the other words
+  are read by M-2.5 here too, though a macro call passes them to the macro as
+  arguments: after `G65 P9010 F300 S50 T5` the feed is 300, the speed 50 and
+  the tool 5, and an `M` argument has its code's effect. The effect `call`
+  cannot say otherwise, as the cycles that have it, such as a lathe's `G71`,
+  do take their `F`, `S` and `T` words;
 - otherwise, for each collected axis word in order, a word of an incremental
   address ([D-1.7](dialect.md)) moving its axis:
   - with `reference-return`, the axis end becomes unknown;

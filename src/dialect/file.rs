@@ -147,6 +147,7 @@ pub(super) struct AnyFile {
     default_feed_mode: Option<String>,
     incremental_addresses: Option<BTreeMap<String, String>>,
     tool_offset_digits: Option<IntegerValue>,
+    variable_names: Option<Vec<String>>,
     words: Option<WordsFile>,
     codes: Option<TablesFile>,
     add: Option<TablesFile>,
@@ -288,6 +289,7 @@ struct Parts {
     default_feed_mode: FeedMode,
     incremental: Vec<(char, char)>,
     tool_offset_digits: Option<u8>,
+    variable_names: Vec<String>,
     codes: BTreeMap<(char, Decimal), Code>,
 }
 
@@ -316,6 +318,7 @@ impl Parts {
             default_feed_mode: dialect.default_feed_mode,
             incremental: dialect.incremental_addresses().collect(),
             tool_offset_digits: dialect.tool_offset_digits(),
+            variable_names: dialect.variable_names.clone(),
             codes: dialect
                 .codes()
                 .map(|(address, code, entry)| ((address, code), entry.clone()))
@@ -365,6 +368,12 @@ impl Parts {
             .map_err(at("incremental_addresses"))?
             .with_tool_offset_digits(self.tool_offset_digits)
             .map_err(at("tool_offset_digits"))?;
+        dialect.variable_names = Vec::new();
+        for name in &self.variable_names {
+            dialect
+                .add_variable_name(name)
+                .map_err(|error| format!("variable_names: {name:?}: {error}"))?;
+        }
         for ((address, code), entry) in self.codes {
             dialect = dialect
                 .with_code(address, code, entry)
@@ -391,6 +400,15 @@ impl Parts {
             .with_default_plane(self.default_plane)
             .with_default_feed_mode(self.default_feed_mode))
     }
+}
+
+/// The value of `tool_offset_digits` (D-1.8).
+fn tool_offset_digits_value(digits: &IntegerValue) -> Result<u8, String> {
+    match digits {
+        IntegerValue::Integer(n) => u8::try_from(*n).ok().filter(|n| (1..=3).contains(n)),
+        IntegerValue::Other(_) => None,
+    }
+    .ok_or_else(|| "tool_offset_digits: must be an integer from 1 to 3".to_owned())
 }
 
 /// The single character of a key that holds one.
@@ -696,12 +714,13 @@ impl AnyFile {
             let mut parts = Parts::of(&Dialect::generic_iso());
             // The fields a complete file may leave out: none is no limit, no
             // address for an implied point, feed per minute, no incremental
-            // address and no tool offset digits.
+            // address, no tool offset digits and no variable name.
             parts.max_m_codes = None;
             parts.implied_point.clear();
             parts.default_feed_mode = FeedMode::PerMinute;
             parts.incremental.clear();
             parts.tool_offset_digits = None;
+            parts.variable_names.clear();
             self.set_fields(&mut parts)?;
             parts
         };
@@ -880,15 +899,10 @@ impl AnyFile {
             parts.incremental = incremental_value(&pairs)?;
         }
         if let Some(digits) = self.tool_offset_digits.take() {
-            parts.tool_offset_digits = Some(
-                match digits {
-                    IntegerValue::Integer(n) => {
-                        u8::try_from(n).ok().filter(|n| (1..=3).contains(n))
-                    }
-                    IntegerValue::Other(_) => None,
-                }
-                .ok_or("tool_offset_digits: must be an integer from 1 to 3")?,
-            );
+            parts.tool_offset_digits = Some(tool_offset_digits_value(&digits)?);
+        }
+        if let Some(names) = self.variable_names.take() {
+            parts.variable_names = names;
         }
         if let Some(words) = self.words.take() {
             parts.words = words_value(words)?;
@@ -1046,6 +1060,9 @@ pub(super) struct WrittenFile {
     /// Written only when the dialect has them.
     #[serde(skip_serializing_if = "Option::is_none")]
     tool_offset_digits: Option<u8>,
+    /// Written only when the dialect has any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    variable_names: Vec<String>,
     words: WrittenWords,
     codes: WrittenCodes,
 }
@@ -1170,6 +1187,7 @@ impl From<Dialect> for WrittenFile {
                     .collect(),
             ),
             tool_offset_digits: dialect.tool_offset_digits(),
+            variable_names: dialect.variable_names.clone(),
             words: WrittenWords {
                 tool: address(WordRole::Tool),
                 radius_offset: address(WordRole::RadiusOffset),

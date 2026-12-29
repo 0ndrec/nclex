@@ -294,6 +294,18 @@ fn m_2_5_a_code_with_an_expression_changes_no_mode() {
     }
 }
 
+/// The known limit of M-2.6: the arguments of a macro call are read as words,
+/// as those of a lathe's cycle are.
+#[test]
+fn m_2_6_the_arguments_of_a_call_are_read_as_words() {
+    let state = last("S900 M3 F100 T1\nG65 P9010 X10. F300 S50 T5 M5");
+    assert_eq!(state.feed(), Some(d("300")));
+    assert_eq!(state.speed(), Some(d("50")));
+    assert_eq!(state.tool(), Some(5));
+    assert_eq!(state.spindle(), Spindle::Stopped);
+    assert_eq!(state.position('X'), None);
+}
+
 #[test]
 fn m_2_5_the_dialect_names_the_feed_and_speed_words() {
     use nclex::dialect::WordRole;

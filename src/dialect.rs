@@ -9,6 +9,8 @@
 //! feature, loaded from TOML.
 
 use alloc::borrow::Cow;
+use alloc::string::String;
+use alloc::vec::Vec;
 use core::fmt;
 use core::num::NonZeroU8;
 
@@ -118,6 +120,9 @@ pub struct Dialect {
     /// How many of the lowest digits of a tool word are the offset number
     /// (D-1.8); 0 for none.
     tool_offset_digits: u8,
+    /// The names of variables read without brackets (D-1.9), in upper case and
+    /// in order, each once.
+    variable_names: Vec<String>,
 }
 
 /// One known code.
@@ -331,6 +336,7 @@ impl Dialect {
             default_plane: data.plane,
             default_feed_mode: data.feed_mode,
             tool_offset_digits: 0,
+            variable_names: Vec::new(),
         }
     }
 
@@ -1520,6 +1526,90 @@ impl Dialect {
         };
         Ok(self)
     }
+
+    /// The names a macro variable may have without brackets (D-1.9), without
+    /// `#`, in upper case and in the order of their bytes.
+    ///
+    /// A name in brackets, `X[#_OFSX]` or `[#_ALM]=100`, is read in every
+    /// dialect and is not listed here.
+    ///
+    /// ```
+    /// use nclex::dialect::Dialect;
+    ///
+    /// assert_eq!(Dialect::fanuc_mill().variable_names().count(), 0);
+    /// ```
+    pub fn variable_names(&self) -> impl Iterator<Item = &str> + '_ {
+        self.variable_names.iter().map(String::as_str)
+    }
+
+    /// Gives the names a macro variable may have without brackets (D-1.9), in
+    /// either case and without `#`, in place of those given before; an empty
+    /// list gives none.
+    ///
+    /// Nothing in the text says where such a name ends, so the lexer reads the
+    /// names given here and reports any other `#` as `bad-macro`.
+    ///
+    /// ```
+    /// use nclex::dialect::{Dialect, DialectErrorKind};
+    /// use nclex::lex::tokens;
+    ///
+    /// let shop = Dialect::fanuc_mill().with_variable_names(["_OFSX", "_OFSZ"])?;
+    /// let texts: Vec<_> = tokens("X#_OFSXY5.", &shop).map(|t| t.text()).collect();
+    /// assert_eq!(texts, ["X#_OFSX", "Y5."]);
+    ///
+    /// let error = shop.with_variable_names(["#_OFSX"]).unwrap_err();
+    /// assert_eq!(error.kind(), DialectErrorKind::InvalidVariableName);
+    /// # Ok::<(), nclex::dialect::DialectError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`InvalidVariableName`](DialectErrorKind::InvalidVariableName) for a
+    /// text that is not a name, and
+    /// [`RepeatedVariableName`](DialectErrorKind::RepeatedVariableName) for a
+    /// name given twice.
+    pub fn with_variable_names(
+        mut self,
+        names: impl IntoIterator<Item = impl AsRef<str>>,
+    ) -> Result<Self, DialectError> {
+        self.variable_names = Vec::new();
+        for name in names {
+            self.add_variable_name(name.as_ref())?;
+        }
+        Ok(self)
+    }
+
+    /// Adds one variable name, keeping them in order.
+    fn add_variable_name(&mut self, name: &str) -> Result<(), DialectError> {
+        const MAX_LEN: usize = 64;
+        let valid = (1..=MAX_LEN).contains(&name.len())
+            && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            && !name.starts_with(|c: char| c.is_ascii_digit());
+        if !valid {
+            return Err(DialectError::new(DialectErrorKind::InvalidVariableName));
+        }
+        let name = name.to_ascii_uppercase();
+        match self.variable_names.binary_search(&name) {
+            Ok(_) => Err(DialectError::new(DialectErrorKind::RepeatedVariableName)),
+            Err(place) => {
+                self.variable_names.insert(place, name);
+                Ok(())
+            }
+        }
+    }
+
+    /// The length of the longest variable name that `text` starts with, in
+    /// either case (L-4.6).
+    pub(crate) fn variable_name_len(&self, text: &[u8]) -> Option<usize> {
+        self.variable_names
+            .iter()
+            .filter(|name| {
+                text.get(..name.len())
+                    .is_some_and(|start| start.eq_ignore_ascii_case(name.as_bytes()))
+            })
+            .map(String::len)
+            .max()
+    }
 }
 
 /// What a letter is used for, for the consistency check of D-2.1.
@@ -1916,6 +2006,12 @@ pub enum DialectErrorKind {
     /// The code clamps or unclamps a letter that is not an axis of the
     /// dialect, or the axes leave out one that it clamps (D-2.4).
     ClampAxisNotAxis(char, Decimal, char),
+    /// A variable name is 1 to 64 ASCII letters, digits and `_`, without `#`,
+    /// and does not start with a digit (D-1.9).
+    InvalidVariableName,
+    /// The variable name is given twice; names are the same in either case
+    /// (D-1.9).
+    RepeatedVariableName,
 }
 
 impl fmt::Display for DialectError {
@@ -1985,6 +2081,13 @@ impl fmt::Display for DialectError {
             DialectErrorKind::ClampAxisNotAxis(a, c, axis) => write!(
                 f,
                 "{a}{c} clamps or unclamps {axis:?}, which is not an axis of the dialect"
+            ),
+            DialectErrorKind::InvalidVariableName => f.write_str(
+                "a variable name is 1 to 64 ASCII letters, digits and '_', without '#', and does \
+                 not start with a digit",
+            ),
+            DialectErrorKind::RepeatedVariableName => f.write_str(
+                "a variable name is given twice; names are the same in either case",
             ),
         }
     }

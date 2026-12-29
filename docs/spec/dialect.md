@@ -38,6 +38,7 @@ Three principles decide every rule below:
 | incremental addresses | for some axes, a second address whose words move the axis by their value in either distance mode (D-1.7) | [M-2.6](state.md) |
 | word addresses | tool, radius offset, length offset, feed, speed: each a letter, or none for a control without such a word | [M-1.2](state.md) |
 | tool offset digits | how many of the lowest digits of a tool word are the offset number, 1 to 3, or none (D-1.8) | [M-2.5](state.md) |
+| variable names | the names a macro variable may have without brackets, or none (D-1.9) | [L-4.6](lexical.md) |
 | arc centres | `I J K` as offsets from the start point, or absolute | M-1.3 |
 | arc tolerances | for each unit system, how far an `R` arc's half chord may exceed `\|R\|` | M-1.5 |
 | radius tolerances | for each unit system, how far an `I J K` arc's end radius may differ from its start radius | [N-1.4](lint.md) |
@@ -168,6 +169,18 @@ offset 3 when the setting is two digits. A dialect gives that number, 1 to
 it. No built-in dialect has one, as it is a setting of each machine: a
 file based on `fanuc-turn` gives the machine's (D-3.2).
 
+**D-1.9 Variable names.** A program may write a macro variable by a name. In
+brackets, `[#_ALM]` or `X[#_OFSX]`, the text says where the name ends, and
+nclex reads any name in every dialect (L-4.6, L-4.9). Without brackets it does
+not: `X#_OFSXY5.` is `X#_OFSX` and `Y5.` only for a control that knows
+`_OFSX`. A dialect therefore gives the names that its control reads without
+brackets, and no other is read so. A name is 1 to 64 ASCII letters, digits and
+`_`, and does not start with a digit, as `#1` is a number; names are the same in
+either case, and none is given twice. nclex keeps them in upper case. No
+built-in dialect has any: no document found shows such a name without brackets,
+and names may be of the machine's builder or of the shop. A dialect with none,
+as every dialect before 0.7.3, reads none.
+
 ## 2. Consistency
 
 **D-2.1 One role per character.** A character has at most one role in a
@@ -251,7 +264,8 @@ It comes after `effects`, here in a file based on a built-in dialect
 ```
 
 `max_m_codes` (D-1.5), `implied_point` (D-1.6), `default_feed_mode`,
-`incremental_addresses` (D-1.7) and `tool_offset_digits` (D-1.8) are the keys
+`incremental_addresses` (D-1.7), `tool_offset_digits` (D-1.8) and
+`variable_names` (D-1.9) are the keys
 a complete file may leave out: they came after 0.4, and a file of 0.4 has
 none of them. The value of
 `max_m_codes` is an integer from 0 to 255, 0 for no limit; no key is 0. The
@@ -259,7 +273,8 @@ value of `implied_point` is a list of letters; no key is `[]`. The value of
 `default_feed_mode` is `"per-minute"` or `"per-revolution"`; no key is
 `"per-minute"`. The value of `incremental_addresses` is a table from axes to
 their incremental addresses; no key is `{}`. The value of
-`tool_offset_digits` is an integer from 1 to 3; no key is none. They come
+`tool_offset_digits` is an integer from 1 to 3; no key is none. The value of
+`variable_names` is a list of names without `#`; no key is `[]`. They come
 after `complete_codes`:
 
 ```toml
@@ -268,6 +283,7 @@ implied_point = ["X", "Z"]       # X10 is ten increments, X10. ten mm
 default_feed_mode = "per-revolution"           # or "per-minute"
 incremental_addresses = { X = "U", Z = "W" }   # U1. moves X by 1 in G90 too
 tool_offset_digits = 2                         # T0303: tool 3, offset 3
+variable_names = ["_OFSX", "_OFSZ"]            # X#_OFSX, as X[#_OFSX]
 ```
 
 **D-3.2 Form based on a built-in dialect.** The file names a built-in dialect
@@ -322,8 +338,9 @@ every code key in its shortest form. `max_m_codes` is written only when the
 dialect has a limit, `implied_point` only when it names an address,
 `default_feed_mode` only when it is per revolution, and
 `incremental_addresses` only when the dialect has an incremental address, its
-axes in the order of `axes`, and `tool_offset_digits` only when the dialect
-has them, so that a dialect without them is written as 0.4 wrote it;
+axes in the order of `axes`, `tool_offset_digits` only when the dialect
+has them, and `variable_names` only when it has any, in upper case and in the
+order of their bytes, so that a dialect without them is written as 0.4 wrote it;
 `clamp_axes` is written in the entries that have it, its axes in the order
 of `axes`. Equal dialects give the same text, and a
 written dialect reads back as an equal dialect, unless its name is one a file
@@ -382,7 +399,8 @@ the key or code concerned and, where there is one, the fix:
     a letter, or `G` or `M`, or one twice; **`incremental_addresses`** with a
     key or a value that is not one letter; a **default feed mode** other than
     `"per-minute"` and `"per-revolution"`; **`tool_offset_digits`** that is not
-    an integer from 1 to 3.
+    an integer from 1 to 3; **`variable_names`** with a text that is not a
+    name, or a name twice in either case (D-1.9).
 11. **Decimals** written as numbers (the message shows the string form), or
    below 0.
 12. **Name** that is not a valid name or is the name of a built-in dialect.
@@ -623,8 +641,8 @@ refused, as nctab refuses it.
   0.003 mm and 0.0003 in (N-1.4).
 - The M codes per block, which nctab profiles do not have, have no limit
   (D-1.5), and they name no address for an implied point (D-1.6), no
-  incremental address (D-1.7), no tool offset digits (D-1.8), and feed per
-  minute as the default feed mode, as nctab starts in it. No code has an
+  incremental address (D-1.7), no tool offset digits (D-1.8), no variable
+  name (D-1.9), and feed per minute as the default feed mode, as nctab starts in it. No code has an
   effect of the speed group (D-1.4), which nctab does not have.
 
 **D-6.3 One way.** The adapter only reads. A dialect is written in nclex's form

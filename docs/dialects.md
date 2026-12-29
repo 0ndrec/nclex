@@ -224,6 +224,7 @@ it under a name of your own, as above.
 | `incremental_addresses` | a table from axes to letters, such as `{ X = "U", Z = "W" }`; may be left out | The address whose words move each axis by their value in either distance mode | [D-1.7](spec/dialect.md) |
 | `default_feed_mode` | `"per-minute"` or `"per-revolution"`; may be left out, for per minute | The feed mode of the lines before the first feed mode code | M-2.2 |
 | `tool_offset_digits` | an integer from 1 to 3; may be left out, for none | How many of the lowest digits of a tool word are the offset number, as the machine is set | [D-1.8](spec/dialect.md) |
+| `variable_names` | a list of names, such as `["_OFSX"]`; may be left out, for none | The names a macro variable may have without brackets, `#_OFSX` | [D-1.9](spec/dialect.md) |
 | `[words]` | `tool`, `radius_offset`, `length_offset`, `feed`, `speed`: one letter each, or `""` for none | The addresses of the tool, offset, feed and speed words; `""` when the control has no such word | M-1.2 |
 | `[codes.G]`, `[codes.M]` | code entries | The codes the control knows (section 6) | D-1.3 |
 
@@ -330,7 +331,11 @@ what the axis words of its block are ([M-2.6](spec/state.md)). Give
 dwell `G4 X2.` or offset data `G10 L2 P1 X100.`: no axis moves. Give `call`
 to a macro or subprogram call whose arguments may include axis letters, such
 as `G65 P9810 X10. Y20.`: no axis moves for them, and every position is
-unknown after the block, as the macro may move the tool; the next move from
+unknown after the block, as the macro may move the tool. The macro's other
+arguments are read as ordinary words, which is a known limit: `G65 P9010 F300
+T5` makes the feed 300 and the tool 5 for nclex, though the control only
+passes 300 and 5 to the macro, and lint may then warn about a tool or a speed
+that the program does not set there. The next move from
 an unknown position is not measured. Give `set-position` to a code that gives
 the current position new coordinates without moving, such as `G92 X0 Y0`.
 A line with any of the three is not a motion line, so lint and the path
@@ -353,6 +358,26 @@ parameter of the machine. Give it as `tool_offset_digits` in a file based on
 state has tool 3 and offsets 3, the statistics list tool 3, and `T0303` then
 `T0304` is one tool change. Without the key nclex keeps the whole value, 303,
 as the tool.
+
+**Macro variables with a name.** In brackets a name is read in every dialect,
+and there is nothing to configure: `X[#_OFSX]`, `[#_ALM]=100`. A program may
+also write the name without brackets, `#_OFSX=1.` or `X#_OFSX`. Nothing in the text
+says where such a name ends: `X#_OFSXY5.` is `X#_OFSX` and `Y5.` only for a
+control that knows `_OFSX`. So nclex does not guess: it reports the `#` as
+`bad-macro` until the dialect gives the name ([D-1.9](spec/dialect.md)):
+
+```toml
+format = 2
+name = "shop-named"
+base = "fanuc-mill"
+base_revision = 5
+variable_names = ["_OFSX", "_OFSY", "_OFSZ"]
+```
+
+Give only names that your control reads without brackets, and all of them: of
+two names that match, the longer is taken, so with `_OFS` alone `#_OFSX` is
+the variable `_OFS` and an `X`. Names are the same in either case. nclex does
+not evaluate variables: a position, a feed or a tool given by one is unknown.
 
 **What the `S` word is.** `G96` makes `S` a surface speed that the control
 keeps by changing the spindle speed, `G97` makes it the spindle speed in
