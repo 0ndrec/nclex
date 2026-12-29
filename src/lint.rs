@@ -2634,29 +2634,6 @@ impl fmt::Display for Repr<'_> {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use alloc::string::ToString as _;
-
-    use super::Repr;
-
-    #[test]
-    fn repr_quotes_as_python() {
-        for (text, quoted) in [
-            ("@", "'@'"),
-            ("'", "\"'\""),
-            ("\"", "'\"'"),
-            ("'\"", "'\\'\"'"),
-            ("\\", "'\\\\'"),
-            ("\t\n\r", "'\\t\\n\\r'"),
-            ("\u{1}\u{7f}\u{85}", "'\\x01\\x7f\\x85'"),
-            ("é\u{a0}€", "'é\u{a0}€'"),
-        ] {
-            assert_eq!(Repr(text).to_string(), quoted, "{text:?}");
-        }
-    }
-}
-
 /// An arc line with centre words whose centre is its start or end point, and
 /// whose radii agree within the radius tolerance (N-7.3): an arc of zero
 /// radius, which [`ArcProblems`] lets through. A warning `arc-zero-radius`.
@@ -2972,5 +2949,28 @@ impl Rule for ClampedAxisMoves {
 
     fn done(&self) -> bool {
         self.off
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::string::ToString as _;
+
+    use super::Repr;
+
+    #[test]
+    fn repr_quotes_as_python() {
+        for (text, quoted) in [
+            ("@", "'@'"),
+            ("'", "\"'\""),
+            ("\"", "'\"'"),
+            ("'\"", "'\\'\"'"),
+            ("\\", "'\\\\'"),
+            ("\t\n\r", "'\\t\\n\\r'"),
+            ("\u{1}\u{7f}\u{85}", "'\\x01\\x7f\\x85'"),
+            ("é\u{a0}€", "'é\u{a0}€'"),
+        ] {
+            assert_eq!(Repr(text).to_string(), quoted, "{text:?}");
+        }
     }
 }

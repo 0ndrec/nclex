@@ -1991,7 +1991,7 @@ mod tests {
                 let scanned = program
                     .dialect()
                     .axes()
-                    .filter(|axis| !matches!(axis, 'X' | 'Y' | 'Z'))
+                    .filter(|axis| !matches!(axis, 'X'..='Z'))
                     .any(|axis| match (fast.start(axis), fast.position(axis)) {
                         (None, None) => false,
                         (Some(start), Some(end)) => start != end,
