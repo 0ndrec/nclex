@@ -231,10 +231,86 @@ fn m_2_5_feed_and_speed_are_numbers() {
     let state = last("F150.5 S1200");
     assert_eq!(state.feed(), Some(d("150.5")));
     assert_eq!(state.speed(), Some(d("1200")));
-    let state = last("F150.5 S1200\nF#1 S[#2]");
+    // Both stay in effect until the next word.
+    let state = last("F150.5 S1200\nG1 X1");
     assert_eq!(state.feed(), Some(d("150.5")));
     assert_eq!(state.speed(), Some(d("1200")));
-    assert_eq!(last("F100\nF12345678901234567890").feed(), None);
+}
+
+#[test]
+fn m_2_5_a_feed_or_speed_that_is_not_a_number_is_unknown() {
+    for value in [
+        "#1",
+        "-#1",
+        "#[#2]",
+        "[#1+2]",
+        "[100]",
+        "12345678901234567890",
+    ] {
+        let state = last(&format!("F100 S1200\nF{value}"));
+        assert_eq!((state.feed(), state.speed()), (None, Some(d("1200"))));
+        let state = last(&format!("F100 S1200\nS{value}"));
+        assert_eq!((state.feed(), state.speed()), (Some(d("100")), None));
+        let state = last(&format!("F100 S1200\nf{value} s{value}"));
+        assert_eq!((state.feed(), state.speed()), (None, None), "{value}");
+        // Unknown until the next number.
+        let state = last(&format!("F100 S1200\nF{value} S{value}\nX1\nF80 S900"));
+        assert_eq!(state.feed(), Some(d("80")), "{value}");
+        assert_eq!(state.speed(), Some(d("900")), "{value}");
+    }
+}
+
+#[test]
+fn m_2_5_the_last_feed_or_speed_word_of_a_line_decides() {
+    let state = last("F100 F#1 S500 S#2");
+    assert_eq!((state.feed(), state.speed()), (None, None));
+    let state = last("F#1 F100 S#2 S500");
+    assert_eq!(
+        (state.feed(), state.speed()),
+        (Some(d("100")), Some(d("500")))
+    );
+}
+
+#[test]
+fn m_2_5_only_the_words_of_lines_with_effect_make_a_feed_unknown() {
+    // A comment, a header line, another address, a macro statement.
+    for line in ["(F#1 S#1)", "F#1 S#1 %", "E#1", "#1=2", "IF[#1GT0]GOTO1"] {
+        let state = last(&format!("F100 S500\n{line}"));
+        assert_eq!(state.feed(), Some(d("100")), "{line}");
+        assert_eq!(state.speed(), Some(d("500")), "{line}");
+    }
+    // A skipped block has its words (M-2.3).
+    let state = last("F100 S500\n/F#1 S#1");
+    assert_eq!((state.feed(), state.speed()), (None, None));
+}
+
+#[test]
+fn m_2_5_a_code_with_an_expression_changes_no_mode() {
+    let before = "G1 G91 G18 G95 M3 M8 F100 S500";
+    // `E1` is a word without effect.
+    let expected = last(&format!("{before}\nE1"));
+    for word in ["G#1", "G[#1+90]", "M#1", "M[5]", "G0.5"] {
+        assert_eq!(last(&format!("{before}\n{word}")), expected, "{word}");
+    }
+}
+
+#[test]
+fn m_2_5_the_dialect_names_the_feed_and_speed_words() {
+    use nclex::dialect::WordRole;
+    let dialect = Dialect::new("shop")
+        .unwrap()
+        .with_address(WordRole::Feed, 'E')
+        .unwrap()
+        .with_address(WordRole::Speed, 'Q')
+        .unwrap();
+    let of = |source: &str| {
+        let program = Program::new(source, dialect.clone()).unwrap();
+        let (_, state) = states(&program).last().unwrap();
+        (state.feed(), state.speed())
+    };
+    assert_eq!(of("E100 Q500\nF#1 S#1"), (Some(d("100")), Some(d("500"))));
+    assert_eq!(of("E100 Q500\nE#1"), (None, Some(d("500"))));
+    assert_eq!(of("E100 Q500\nQ#1"), (Some(d("100")), None));
 }
 
 #[test]
@@ -448,4 +524,81 @@ fn m_3_4_states_can_be_read_without_copying() {
         x.push((line.index(), walk.state().position('X')));
     }
     assert_eq!(x, [(0, Some(d("1"))), (1, Some(d("2")))]);
+}
+
+mod known {
+    use super::d;
+    use nclex::dialect::{Dialect, WordRole};
+    use nclex::lex::{LineKind, TokenKind, Value};
+    use nclex::number::Decimal;
+    use nclex::program::{Line, Program};
+    use nclex::state::states;
+    use proptest::prelude::*;
+
+    /// The value of the last word of `line` with `address`, if it has one.
+    fn last_word(line: Line<'_>, address: Option<char>) -> Option<Value<'_>> {
+        line.tokens()
+            .filter_map(|token| match token.kind() {
+                TokenKind::Word { address: a, value } if Some(a) == address => Some(value),
+                _ => None,
+            })
+            .last()
+    }
+
+    /// The value as M-2.5 reads it: a number, or unknown.
+    fn number(value: Value<'_>) -> Option<Decimal> {
+        match value {
+            Value::Number(number) => Some(number),
+            _ => None,
+        }
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(1000))]
+
+        /// The feed and the speed are the number of the last word for them, and
+        /// unknown when that word is not a number: never the number of a word
+        /// that is no longer in effect (M-2.5).
+        #[test]
+        fn m_2_5_a_known_feed_or_speed_is_the_last_word_s(
+            source in "((F|S|E|f|s)(#1|\\[#2\\*3\\]|100|2\\.5|1234567890123456789)|G1|G#1|M3|X1|\\(F9 S9\\)|/|%|O1| |\n){0,60}",
+            by_e in any::<bool>(),
+        ) {
+            let mut dialect = Dialect::fanuc_mill();
+            if by_e {
+                dialect = dialect.with_address(WordRole::Feed, 'E').unwrap();
+            }
+            let (f, s) = (dialect.address(WordRole::Feed), dialect.address(WordRole::Speed));
+            let program = Program::new(source, dialect).unwrap();
+            let (mut feed, mut speed) = (None, None);
+            for (line, state) in states(&program) {
+                if !matches!(
+                    line.facts().kind(),
+                    LineKind::Blank | LineKind::Comment | LineKind::Header
+                ) {
+                    feed = last_word(line, f).map_or(feed, number);
+                    speed = last_word(line, s).map_or(speed, number);
+                }
+                prop_assert_eq!(state.feed(), feed, "line {}", line.index());
+                prop_assert_eq!(state.speed(), speed, "line {}", line.index());
+            }
+        }
+    }
+
+    #[test]
+    fn m_2_5_the_property_sees_known_and_unknown_feeds() {
+        let program = Program::new("F100\nF#1\nX1", Dialect::fanuc_mill()).unwrap();
+        let words: Vec<_> = program
+            .lines()
+            .map(|line| last_word(line, Some('F')))
+            .collect();
+        assert_eq!(
+            words,
+            [
+                Some(Value::Number(d("100"))),
+                Some(Value::Expression("#1")),
+                None
+            ]
+        );
+    }
 }

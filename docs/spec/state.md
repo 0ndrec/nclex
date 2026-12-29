@@ -91,11 +91,11 @@ motions, or a canned cycle with its code); the plane; the distance mode; cutter
 compensation; tool length compensation (off, positive or negative); units
 (millimetres or inches); feed mode; speed mode (revolutions per minute or
 surface speed); tool, radius offset and length offset (integers, each unknown
-until set); feed, spindle speed and spindle speed limit (decimals, unknown
-until set); the spindle (clockwise, counter-clockwise, stopped); coolant (on or
-off); and, for each axis of the dialect, the position at the start and at the
-end of the line (a decimal, or unknown) and its clamp (clamped, unclamped, or
-unknown).
+until set, and after a word whose value nclex cannot know, M-2.5); feed,
+spindle speed and spindle speed limit (decimals, unknown in the same cases);
+the spindle (clockwise, counter-clockwise, stopped); coolant (on or off); and,
+for each axis of the dialect, the position at the start and at the end of the
+line (a decimal, or unknown) and its clamp (clamped, unclamped, or unknown).
 
 **M-2.2 Initial state.** Before the first line: no motion mode, the dialect's
 default plane, default units and default feed mode ([D-1.1](dialect.md)),
@@ -132,23 +132,29 @@ every axis becomes its end.
 block number:
 
 - a `G` or `M` word whose value is an integer applies its code's effect, if any
-  (M-1.1). A later word overrides an earlier one in the same group; so the
-  line's effect of the axis-words group, if any, is that of its last word
-  with one. A line without such a word, in a canned cycle whose code has an
-  effect of the group, has that effect: the cycle's later lines read their
-  axis words as its first line does;
+  (M-1.1); one with any other value (a fraction, an expression, a number out
+  of range) has none. So `G#1` leaves the modes as the codes written as
+  numbers set them, whatever code the control reads there; the words written
+  so are counted by [T-2.4](stats.md). A later word overrides an earlier one
+  in the same group; so the line's effect of the axis-words group, if any, is
+  that of its last word with one. A line without such a word, in a canned
+  cycle whose code has an effect of the group, has that effect: the cycle's
+  later lines read their axis words as its first line does;
 - a tool, radius-offset or length-offset word sets that number if its value is an
   integer, and makes it unknown otherwise (a fraction, an expression, a number
   out of range). With tool offset digits `n` ([D-1.8](dialect.md)), a tool
   word whose value is an integer from 0 sets the tool to the value without
   its lowest `n` digits and both offsets to those digits (`T0303` with 2:
   tool 3, offsets 3), and any other value makes all three unknown;
-- a feed word with a number sets the feed; an expression leaves it
-  unchanged;
-- a speed word is applied after the line's other words: with a number it
-  sets the speed, or the speed limit if a code of the line has the effect
-  `speed-limit`; an expression leaves either unchanged. A line that changes
-  the speed mode and does not set the speed makes the speed unknown: the
+- a feed word sets the feed if its value is a number, and makes it unknown
+  otherwise (an expression, a number out of range): the feed after `F#1`
+  depends on the value of `#1`, which nclex does not evaluate, so the feed
+  before it may no longer be in effect;
+- a speed word is applied after the line's other words, to the speed, or to
+  the speed limit if a code of the line has the effect `speed-limit`: it sets
+  that one if its value is a number, and makes it unknown otherwise, as a feed
+  word does the feed. The other one keeps its value, but a line that changes
+  the speed mode and has no word for the speed makes the speed unknown: the
   spindle turns at a speed the program does not state;
 - an axis word is collected for M-2.6;
 - other words have no effect.
@@ -374,3 +380,8 @@ nclex's has the dialect's default units from the first line (M-2.2). Under the
 adapter they are the profile's `units` (D-6.2), which nctab reads and does not
 use. Where nctab's units are unknown, nclex's are the dialect's default
 units.
+
+**M-5.7 Feeds and speeds with an expression.** In nctab a feed or speed word
+with an expression leaves the feed or the speed as it was, as nclex did before
+0.7.3: after `F100` and `F#1` nctab's feed is 100. In nclex it is unknown
+(M-2.5), as a tool or an offset is in both.

@@ -47,6 +47,17 @@ impl LineKind {
             Self::Other => "other",
         }
     }
+
+    /// Whether the words of a line of this kind change the modal state: not
+    /// those of a blank, comment or header line (M-2.4). The state, the rules
+    /// of lint and the tool loads all ask here, so that they read the same
+    /// lines.
+    pub(crate) const fn changes_state(self) -> bool {
+        match self {
+            Self::Blank | Self::Header | Self::Comment => false,
+            Self::Motion | Self::Prep | Self::MCode | Self::Other => true,
+        }
+    }
 }
 
 impl fmt::Display for LineKind {

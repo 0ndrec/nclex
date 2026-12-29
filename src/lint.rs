@@ -1910,9 +1910,9 @@ impl Rule for IncrementalNotRestored {
     }
 }
 
-/// The first motion line whose motion is linear or an arc, if no feed is in
-/// effect (N-4.6): an error `feed-missing`. That line decides; the rule is
-/// then done.
+/// The first motion line whose motion is linear or an arc, if no feed word is
+/// in effect (N-4.6): an error `feed-missing`. That line decides; the rule is
+/// then done. After `F#1` a feed is in effect, though its value is unknown.
 ///
 /// ```
 /// use nclex::dialect::Dialect;
@@ -1929,6 +1929,9 @@ impl Rule for IncrementalNotRestored {
 #[derive(Debug, Clone, Default)]
 #[non_exhaustive]
 pub struct FeedMissing {
+    /// A line so far that changes the state has a feed word, whatever its
+    /// value: the state alone does not tell a feed it does not know from none.
+    in_effect: bool,
     decided: bool,
 }
 
@@ -1942,6 +1945,12 @@ impl Rule for FeedMissing {
     }
 
     fn line(&mut self, cx: &mut Context<'_>, line: Line<'_>, state: &State) {
+        let Some(feed) = cx.dialect().address(WordRole::Feed) else {
+            self.decided = true;
+            return;
+        };
+        let words = cx.words();
+        self.in_effect |= words.kind.changes_state() && words.has(feed);
         let feeds = matches!(
             state.motion(),
             Some(Motion::Linear | Motion::ArcClockwise | Motion::ArcCounterClockwise)
@@ -1950,10 +1959,7 @@ impl Rule for FeedMissing {
             return;
         }
         self.decided = true;
-        let Some(feed) = cx.dialect().address(WordRole::Feed) else {
-            return;
-        };
-        if state.feed().is_none() {
+        if !self.in_effect {
             cx.report(
                 Some(line.index()),
                 Severity::Error,

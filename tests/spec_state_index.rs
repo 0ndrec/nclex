@@ -30,7 +30,7 @@ fn programs() -> impl Strategy<Value = String> {
     let word = prop::sample::select(vec![
         "G0", "G1", "G2", "G90", "G91", "G28", "G80", "G81", "G18", "X1", "X1.0", "X-2.5", "Y0.5",
         "Z#1", "T3", "T#2", "F100", "F100.0", "M3", "M5", "M8", "G96", "G97", "G92", "S500",
-        "S500.0", "N10", "(c)", "%",
+        "S500.0", "N10", "(c)", "%", "F#1", "S#2", "G50",
     ]);
     let line = prop::collection::vec(word, 0..4).prop_map(|words| words.join(" "));
     prop::collection::vec(line, 1..60).prop_map(|lines| lines.join("\n"))

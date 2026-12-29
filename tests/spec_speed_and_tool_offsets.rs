@@ -237,7 +237,7 @@ mod state {
         let states = walk("S1000 M3\nG97\nG97 S#1\n", Dialect::fanuc_turn());
         assert_eq!(
             texts(states.iter().map(State::speed)),
-            some(&["1000", "1000", "1000"])
+            some(&["1000", "1000", ""])
         );
     }
 
@@ -250,28 +250,31 @@ mod state {
             some(&["2000", "2000"])
         );
         assert_eq!(texts(states.iter().map(State::speed)), some(&["", "180"]));
-        // An expression leaves the value; a change of mode with only an
-        // expression does not set the speed.
+        // A value that is not a number makes the one the word is for unknown,
+        // and leaves the other.
         let states = walk(
-            "G50 S3000\nG50 S#1\nS500 M3\nG96 S#2\nS12345678901234567890\n",
+            "S500 M3\nG50 S3000\nG50 S#1\nG50 S2000\nS#2\nG50 S12345678901234567890\nS600\nG96 S#2\n",
             Dialect::fanuc_turn(),
         );
         assert_eq!(
             texts(states.iter().map(State::speed_limit)),
-            some(&["3000"; 5])
+            some(&["", "3000", "", "2000", "2000", "", "", ""])
         );
         assert_eq!(
             texts(states.iter().map(State::speed)),
-            some(&["", "", "500", "", ""])
+            some(&["500", "500", "500", "500", "", "", "600", ""])
         );
         // A change of mode on a line whose speed word is a limit: the speed
         // is not stated.
-        let states = walk("S500 M3\nG96 G50 S3000\n", Dialect::fanuc_turn());
-        assert_eq!(texts(states.iter().map(State::speed)), some(&["500", ""]));
-        assert_eq!(
-            texts(states.iter().map(State::speed_limit)),
-            some(&["", "3000"])
-        );
+        for (limit, known) in [("3000", "3000"), ("#1", "")] {
+            let source = format!("S500 M3\nG96 G50 S{limit}\n");
+            let states = walk(&source, Dialect::fanuc_turn());
+            assert_eq!(texts(states.iter().map(State::speed)), some(&["500", ""]));
+            assert_eq!(
+                texts(states.iter().map(State::speed_limit)),
+                some(&["", known])
+            );
+        }
     }
 
     #[test]

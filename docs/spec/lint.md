@@ -214,8 +214,12 @@ each written as `G` and its value with at least two integer digits; when no
 code has `absolute`, the message ends `(no code restores absolute)`.
 
 **N-4.6 `FeedMissing`.** Only when the dialect has a feed address. The first
-motion line whose motion mode is linear or an arc decides, and the rule is then done: if its state has no feed, an error
-`feed-missing`: `feed move with no F word in effect`.
+motion line whose motion mode is linear or an arc decides, and the rule is
+then done: if no feed word is in effect, an error `feed-missing`: `feed move
+with no F word in effect` (the dialect's address). A feed word is in effect
+when that line, or a line before it, has one, whatever its value; the words of
+lines without effect (M-2.4) do not count. After `F#1` the feed is unknown
+(M-2.5), not missing.
 
 **N-4.7 `ToolNotChanged`.** Only when the dialect has a tool address and a
 code of `tool-change` (N-1.2). Lines are taken in order, with at most one pending
@@ -326,6 +330,10 @@ dialect with more than one delimiter; the built-in dialects have one.
 `M3`, `M4`, `M6`, `M2`, `M30` and `G80` by their numbers; nclex by their
 effects (N-1.5). Under the adapter's dialects, which give these codes these
 effects (D-6.2), the two agree.
+
+**N-6.12 Feeds with an expression.** nctab gives `feed-missing` when its state
+has no feed, so also where every feed word so far has an expression (`F#1`,
+then `G1 X1`); nclex does not, as a feed word is in effect (N-4.6).
 
 ## 7. Rules beyond nctab
 

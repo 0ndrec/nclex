@@ -338,8 +338,60 @@ fn n4_6_the_first_feed_move_without_a_feed() {
     );
     assert_eq!(lines(FeedMissing::default(), "F100\nG1 X1\nG1 X2\n"), NONE);
     assert_eq!(lines(FeedMissing::default(), "G1 X1 F100\nG1 X2\n"), NONE);
-    // An expression leaves the feed unchanged (M-2.5).
-    assert_eq!(lines(FeedMissing::default(), "F#1\nG1 X1\n"), [Some(1)]);
+}
+
+#[test]
+fn n4_6_a_feed_word_is_in_effect_whatever_its_value() {
+    // The feed is unknown (M-2.5), not missing.
+    for source in [
+        "F#1\nG1 X1\n",
+        "F100\nF#1\nG1 X1\n",
+        "G0 X1 F[#1*2]\nG1 X2\nG1 X3\n",
+        "g1 x1 f#1\n",
+        "/F#1\nG2 X1 R1\n",
+        "F1234567890123456789\nG1 X1\n",
+    ] {
+        assert_eq!(lines(FeedMissing::default(), source), NONE, "{source:?}");
+    }
+    // The words of lines without effect (M-2.4) do not count, nor do those of
+    // a later line.
+    for source in [
+        "(F#1)\nG1 X1\n",
+        "F100 %\nG1 X1\n",
+        "F#1 %\nG1 X1\n",
+        "#1=100\nG1 X1\nF#1\n",
+    ] {
+        assert_eq!(
+            lines(FeedMissing::default(), source),
+            [Some(1)],
+            "{source:?}"
+        );
+    }
+}
+
+#[test]
+fn n4_6_the_dialect_names_the_feed_word() {
+    let shop = Dialect::fanuc_mill()
+        .with_address(WordRole::Feed, 'E')
+        .unwrap();
+    let found = |source| run_in(FeedMissing::default(), shop.clone(), source);
+    assert_eq!(found("E#1\nG1 X1\n"), Found::new());
+    assert_eq!(
+        found("F#1\nG1 X1\n"),
+        one(
+            Some(1),
+            Severity::Error,
+            "feed-missing",
+            "feed move with no E word in effect"
+        )
+    );
+    let none = Dialect::fanuc_mill()
+        .with_address(WordRole::Feed, None)
+        .unwrap();
+    assert_eq!(
+        run_in(FeedMissing::default(), none, "F#1\nG1 X1\n"),
+        Found::new()
+    );
 }
 
 #[test]
