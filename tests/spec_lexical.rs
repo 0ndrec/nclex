@@ -438,6 +438,45 @@ fn l_4_7_keywords_ignore_case_and_spacing() {
 }
 
 #[test]
+fn v28_wh_is_the_short_form_of_while() {
+    check(
+        "WH [ #100 LT 6 ] DO1 (c)",
+        &[
+            r#"Macro("WH [ #100 LT 6 ] DO1")"#,
+            r#"Space(" ")"#,
+            r#"Comment("(c)")"#,
+        ],
+        &[],
+    );
+    for name in Dialect::BUILT_IN {
+        let dialect = Dialect::built_in(name).unwrap();
+        for line in ["WH[#1LT5]DO1", "wh \t[#1LT5]DO1", "WH[#1"] {
+            let (tokens, codes) = lex_in(&dialect, line);
+            assert_eq!(tokens, [format!("Macro({line:?})")], "{name}");
+            assert!(codes.is_empty(), "{name}: {codes:?}");
+        }
+    }
+}
+
+#[test]
+fn l_4_7_wh_needs_a_bracket() {
+    let haas = Dialect::haas_mill();
+    for line in [
+        "WH", "WH ", "WH #1", "WH#1", "WHX[#1]", "WHIL[#1]", "WH DO1", "WH([#1])",
+    ] {
+        let first = tokens(line, &haas).next().unwrap();
+        assert_eq!(first.kind(), nclex::lex::TokenKind::Other, "{line:?}");
+        assert_eq!(
+            first.diagnostic().map(|d| d.code()),
+            Some(DiagnosticCode::WordNoValue),
+            "{line:?}"
+        );
+    }
+    // With a value, `W` and `H` are words, as they were.
+    check("W1.H2", &[r#"Word(W,1,"W1.")"#, r#"Word(H,2,"H2")"#], &[]);
+}
+
+#[test]
 fn l_4_7_keyword_needs_a_following_digit_bracket_space_or_hash() {
     check("DOX", &[r#"Other("DOX")"#], &["word-no-value"]);
 }

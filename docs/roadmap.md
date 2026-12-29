@@ -284,6 +284,7 @@ a breaking change still count from 0.7.0.
       `#_OFSX` for the names a dialect gives ([L-4.6](spec/lexical.md),
       [D-1.9](spec/dialect.md)).
       [#86](https://github.com/0ndrec/nclex/issues/86)
+- [x] `WH [ … ] DO1`, Haas's short form of `WHILE` ([L-4.7](spec/lexical.md))
 - [ ] 0.7.3 published on crates.io by the release workflow
 
 ## 1.0 — API freeze

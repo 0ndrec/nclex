@@ -410,7 +410,8 @@ fn brackets_end(bytes: &[u8], open: usize) -> usize {
 }
 
 /// The end of a macro keyword at `start` (L-4.7), if one is there and is
-/// followed by a digit, `[`, whitespace, `#` or the end of the line.
+/// followed by a digit, `[`, whitespace, `#` or the end of the line; `WH`, the
+/// short form of `WHILE`, only before a `[`.
 fn keyword_end(bytes: &[u8], start: usize) -> Option<usize> {
     let word = |at: usize, word: &[u8]| {
         let end = at + word.len();
@@ -420,6 +421,8 @@ fn keyword_end(bytes: &[u8], start: usize) -> Option<usize> {
             .then_some(end)
     };
     let go_to = || word(start, b"GO").and_then(|go| word(skip_spaces(bytes, go), b"TO"));
+    let short_while =
+        || word(start, b"WH").filter(|&end| bytes.get(skip_spaces(bytes, end)) == Some(&b'['));
     let ends_keyword = |end: usize| match bytes.get(end) {
         None => true,
         Some(&b) => b.is_ascii_digit() || b == b'[' || b == b'#' || is_space(b),
@@ -429,6 +432,7 @@ fn keyword_end(bytes: &[u8], start: usize) -> Option<usize> {
     [
         word(start, b"IF"),
         word(start, b"WHILE"),
+        short_while(),
         word(start, b"GOTO"),
         go_to(),
         word(start, b"DO"),

@@ -38,6 +38,7 @@ fn named() -> impl Strategy<Value = String> {
     let pieces = [
         "#_OFSX", "#_ofs", "#X", "#LOW_RNG", "#_ALM", "#A1", "#1", "#", "[", "[", "]", "]", "=",
         "=", " ", "\t", "X", "Y5.", "G0", "-", "1", "_", "(c)", ";", "/", "%", "\n", "IF", "GOTO",
+        "WH",
     ];
     prop::collection::vec(prop::sample::select(pieces.to_vec()), 0..16)
         .prop_map(|pieces| pieces.concat())
@@ -192,6 +193,25 @@ proptest! {
                 .collect()
         };
         prop_assert_eq!(read(&named), read(&numbered), "{:?}", named);
+    }
+
+    /// L-4.7: before a bracket `WH` is read as `WHILE`, token by token.
+    #[test]
+    fn wh_before_a_bracket_is_read_as_while(
+        before in prop::sample::select(vec!["", "N10 ", "/", "G0", "X[#1]", "(c)"]),
+        space in "[ \t]{0,2}",
+        after in named(),
+    ) {
+        let dialect = Dialect::haas_mill();
+        let read = |keyword: &str| -> Vec<_> {
+            let line = format!("{before}{keyword}{space}[{after}").replace('\n', " ");
+            tokens(&line, &dialect)
+                .map(|token| (show(&token).replace(keyword, "~"), token.diagnostic().map(|d| d.code())))
+                .collect()
+        };
+        // `after` may have a `WH` of its own.
+        prop_assume!(!after.contains("WH"));
+        prop_assert_eq!(read("WH"), read("WHILE"));
     }
 
     /// G3: a numeric word's value is exactly the number written after its letter.
