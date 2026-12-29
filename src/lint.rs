@@ -1431,7 +1431,7 @@ impl<'p> SeeTokens<'p> for LineWords<'p> {
             ('R', _) => {
                 self.centre.radius.get_or_insert(value);
             }
-            ('I' | 'J' | 'K', _) => {
+            ('I'..='K', _) => {
                 let axis = match address {
                     'I' => 0,
                     'J' => 1,
