@@ -76,6 +76,7 @@ the nclex behaviour.
 | C-27 | Feed and speed words with an expression | `F#1` and `S#1` leave the feed and the speed as they were | They make them unknown, as a tool or offset word with an expression does in both | deliberate | [M-2.5, M-5.7](spec/state.md) | Where the last feed or speed word has an expression, nclex's value must be unknown |
 | C-28 | `feed-missing` after a feed word with an expression | Reported: its state has no feed | Not reported: a feed word is in effect, its value unknown | deliberate | [N-4.6, N-6.12](spec/lint.md) | nctab's finding must be absent from nclex when a feed word with an expression is in effect |
 | C-29 | Macro variables with a name | A `#` before a name is `bad-macro`, and `[#_ALM]=100` gives `unexpected-char` for each character it cannot read | `[#_ALM]=100` is a macro statement in every dialect, and `#_OFSX` is a variable when the dialect gives the name | deliberate | [L-4.6](spec/lexical.md), [D-1.9](spec/dialect.md) | The reference data has no named variables; nctab's profiles under the adapter give none (D-6.2) |
+| C-30 | `WH`, the short form of `WHILE` | `WH [ #1 LT 6 ] DO1` gives `word-no-value` for `WH` and `LT`, and `unexpected-char` for what lies between | A macro statement, as with `WHILE`, when `[` follows | deliberate | [L-4.7](spec/lexical.md) | The reference data has no `WH` before `[` |
 
 ## Differences of form
 

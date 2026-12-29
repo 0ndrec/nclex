@@ -27,6 +27,10 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   `unexpected-char` for the bracket and for most of what followed. Names in
   brackets elsewhere, `X[#_OFSX]`, `#[#_OFSX]=1.`, were read already (C-29).
 
+- `WH [ #100 LT 6 ] DO1`, the short form of `WHILE` in Haas's documents, is a
+  macro statement in every dialect (L-4.7). Until now lint reported two errors
+  and three warnings on such a line. `WH` before anything but `[` is read as
+  before (C-30).
 - A feed or speed word with an expression makes the feed, the speed or the
   speed limit unknown (M-2.5): after `F100` and `F#1`, `State::feed` is
   `None`, as `State::tool` is after `T#1`. Until now it still gave 100,

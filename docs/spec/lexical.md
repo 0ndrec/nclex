@@ -121,6 +121,11 @@ whitespace between), `DO`, `END`, `THEN` or `ELSE`, matched case-insensitively a
 followed by a digit, `[`, whitespace, `#` or the end of the line, starts a `Macro`
 token that runs like a right-hand side (L-4.6). This rule does not apply when the
 first letter alone forms a word (L-4.8): `D01` is a word, `DO1` is a macro.
+`WH`, matched the same way and followed by optional whitespace and `[`, is such a
+keyword too: Haas writes the loop `WH [ #100 LT 6 ] DO1` (Haas, *Macro Programming
+Information*, 2017, "Macro statements"). Before anything else `WH` is read by
+L-4.10. It is read in every dialect, as the other keywords are.
+**Deviation:** the reference does not read `WH` ([C-30](../compatibility.md)).
 
 **L-4.8 Numeric word.** A letter, then optional whitespace, an optional sign `+`/`-`,
 and a number `digits[.digits]` or `.digits`, is a `Word`. Its address is the letter
@@ -246,6 +251,12 @@ with the variable name `_OFSX`:
 | V25 | `X#_OFSXY5.` | `Word(X,"#_OFSX","X#_OFSX")` `Word(Y,5,"Y5.")` | motion | — | — |
 | V26 | `#_OFSZ` | `Other("#")` `Other("_")` `Other("OFSZ")` | other | — | `bad-macro`, `unexpected-char`, `word-no-value` |
 | V27 | `[#_ALM]=100(WIDE)` | `Macro("[#_ALM]=100")` `Comment("(WIDE)")` | other | — | — |
+
+The short form of `WHILE` (L-4.7), which the reference does not read either:
+
+| # | Line | Tokens | Kind | Block | Diagnostics |
+|---|---|---|---|---|---|
+| V28 | `WH [ #100 LT 6 ] DO1 (c)` | `Macro("WH [ #100 LT 6 ] DO1")` `Space` `Comment("(c)")` | other | — | — |
 
 Line facts (section 6), dialect `fanuc-mill` unless noted; produced by the
 reference (`tests/spec_line_facts.rs`):
