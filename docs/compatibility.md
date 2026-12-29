@@ -75,6 +75,7 @@ the nclex behaviour.
 | C-26 | The speed word and the `T` word | `S` is the spindle speed in every block; `T0303` is tool 303 | The speed group (`G96`, `G97`, `G50 S`) says what `S` is, and a dialect's tool offset digits split `T0303` into tool 3 and offset 3 | deliberate | [M-2.5](spec/state.md), [D-1.4, D-1.8](spec/dialect.md) | nctab's profiles under the adapter have neither (D-6.2) |
 | C-27 | Feed and speed words with an expression | `F#1` and `S#1` leave the feed and the speed as they were | They make them unknown, as a tool or offset word with an expression does in both | deliberate | [M-2.5, M-5.7](spec/state.md) | Where the last feed or speed word has an expression, nclex's value must be unknown |
 | C-28 | `feed-missing` after a feed word with an expression | Reported: its state has no feed | Not reported: a feed word is in effect, its value unknown | deliberate | [N-4.6, N-6.12](spec/lint.md) | nctab's finding must be absent from nclex when a feed word with an expression is in effect |
+| C-29 | Macro variables with a name | A `#` before a name is `bad-macro`, and `[#_ALM]=100` gives `unexpected-char` for each character it cannot read | `[#_ALM]=100` is a macro statement in every dialect, and `#_OFSX` is a variable when the dialect gives the name | deliberate | [L-4.6](spec/lexical.md), [D-1.9](spec/dialect.md) | The reference data has no named variables; nctab's profiles under the adapter give none (D-6.2) |
 
 ## Differences of form
 

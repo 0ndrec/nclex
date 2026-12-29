@@ -52,6 +52,7 @@ The lexer reads these fields of the dialect:
 | `skip_mark` | block-skip character | `/` |
 | `program_delimiters` | characters that delimit the program | `%` |
 | `block_address` | address of block numbers | `N` |
+| variable names | names a variable may have without brackets ([D-1.9](dialect.md)) | none |
 
 The line facts (section 6) also read:
 
@@ -86,13 +87,34 @@ digit is a `Skip` token (`/`, `/3`). After content, `skip_mark` is not special.
 **L-4.5 Delimiter.** A character in `program_delimiters` is a one-character
 `Delimiter` token.
 
-**L-4.6 Macro variable statement.** `#` followed by digits or `[` starts a `Macro`
-token. The variable is `#` + digits, or `#[` … the matching `]` (brackets nest; an
-unclosed bracket extends to the end of the line). If whitespace and then `=` follow,
+**L-4.6 Macro variable statement.** A *variable* is one of:
+
+- `#` + digits: `#100`;
+- `#[` … the matching `]` (brackets nest; an unclosed bracket extends to the end
+  of the line): `#[#1+2]`;
+- `#` + one of the dialect's variable names ([D-1.9](dialect.md)), in either
+  case, with the bracketed group that directly follows it, if one does:
+  `#_OFSX`, `#_OFSX[2]`. Of several names that match, the longest is taken, and
+  what follows it is read as what it is: with the name `_OFSX`, `#_OFSXY5.` is
+  the variable `#_OFSX` and then `Y5.`
+
+A variable starts a `Macro` token. If whitespace and then `=` follow,
 the token extends over the right-hand side: up to the start of a comment allowed by
 the dialect or the end of the line, skipping over bracketed groups; trailing
 whitespace is left to a following `Space` token.
-`#` not followed by a digit or `[` is an `Other` token with diagnostic `bad-macro`.
+`#` that starts none of these is an `Other` token with diagnostic `bad-macro`: a
+name without brackets that the dialect does not give is reported, never guessed,
+as nothing in the text says where it ends.
+
+An assignment may also have its variable's name in brackets: `[#_ALM]=100`. `[`,
+`#`, a name, `]` and then `=` start a `Macro` token that extends over the
+right-hand side in the same way. The name is a letter or `_` and then letters,
+digits and `_`; a closed bracketed group with no brackets in it may directly
+follow it (`[#_OFSX[2]]=1`), and whitespace may stand after the first bracket and before
+the last, and before `=`. The brackets say where the name ends, so it is read in
+every dialect, whether or not the dialect gives it: nclex does not know which
+names a control has. Any other `[` that starts a token is read by L-4.11.
+**Deviation:** the reference reads no names ([C-29](../compatibility.md)).
 
 **L-4.7 Macro keyword statement.** A keyword `IF`, `WHILE`, `GOTO`, `GO TO` (any
 whitespace between), `DO`, `END`, `THEN` or `ELSE`, matched case-insensitively and
@@ -214,6 +236,16 @@ tests of M1 (`tests/spec_lexical.rs`).
 | V21 | `X1\tY2` | `Word(X,1,"X1")` `Space("\t")` `Word(Y,2,"Y2")` | motion | — | — |
 | V22 | `#1=[#2+[#3]] ;c` | `Macro("#1=[#2+[#3]]")` `Space` `Comment(";c")` | other | — | — |
 | V23 | `X[#1` | `Word(X,"[#1","X[#1")` | motion | — | — |
+
+Named variables (L-4.6), which the reference does not read; dialect `fanuc-mill`
+with the variable name `_OFSX`:
+
+| # | Line | Tokens | Kind | Block | Diagnostics |
+|---|---|---|---|---|---|
+| V24 | `#_OFSX=1. (c)` | `Macro("#_OFSX=1.")` `Space` `Comment("(c)")` | other | — | — |
+| V25 | `X#_OFSXY5.` | `Word(X,"#_OFSX","X#_OFSX")` `Word(Y,5,"Y5.")` | motion | — | — |
+| V26 | `#_OFSZ` | `Other("#")` `Other("_")` `Other("OFSZ")` | other | — | `bad-macro`, `unexpected-char`, `word-no-value` |
+| V27 | `[#_ALM]=100(WIDE)` | `Macro("[#_ALM]=100")` `Comment("(WIDE)")` | other | — | — |
 
 Line facts (section 6), dialect `fanuc-mill` unless noted; produced by the
 reference (`tests/spec_line_facts.rs`):

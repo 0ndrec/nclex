@@ -270,16 +270,20 @@ weeks without a breaking change still count from 0.7.0.
       [#82](https://github.com/0ndrec/nclex/issues/82)
 - [ ] 0.7.2 published on crates.io by the release workflow
 
-## 0.7.3 — Feeds and speeds given by expressions
+## 0.7.3 — Feeds, speeds and variable names
 
-A patch release before 1.0: it corrects values that were wrong and leaves the
-API as it is, so the four weeks without a breaking change still count from
-0.7.0.
+A patch release before 1.0: it corrects values that were wrong, reads macro
+variables with a name, and breaks nothing in the API, so the four weeks without
+a breaking change still count from 0.7.0.
 
 - [x] A feed, speed or speed limit given by an expression (`F#1`) is unknown,
       not the one before it ([M-2.5](spec/state.md)), and `feed-missing` is
       not reported after one ([N-4.6](spec/lint.md)). The first item of
       [#85](https://github.com/0ndrec/nclex/issues/85)
+- [x] Macro variables with a name: `[#_ALM]=100` in every dialect, and
+      `#_OFSX` for the names a dialect gives ([L-4.6](spec/lexical.md),
+      [D-1.9](spec/dialect.md)).
+      [#86](https://github.com/0ndrec/nclex/issues/86)
 - [ ] 0.7.3 published on crates.io by the release workflow
 
 ## 1.0 — API freeze

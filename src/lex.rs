@@ -147,20 +147,20 @@ impl<'a> Tokens<'a> {
             (start + 1, TokenKind::Delimiter, None)
         } else if first == b'#' {
             // L-4.6
-            match variable_end(bytes, start) {
+            match self.variable_end(bytes, start) {
                 None => (start + 1, TokenKind::Other, Some(DiagnosticCode::BadMacro)),
                 Some(variable) => {
-                    let after = skip_spaces(bytes, variable);
-                    let end = if bytes.get(after) == Some(&b'=') {
-                        self.statement_end(bytes, after + 1)
-                    } else {
-                        variable
-                    };
+                    let end = self.assignment_end(bytes, variable).unwrap_or(variable);
                     (end, TokenKind::Macro, None)
                 }
             }
         } else if first.is_ascii_alphabetic() {
             self.letter(bytes, start, first)
+        } else if let Some(end) =
+            bracketed_name_end(bytes, start).and_then(|name| self.assignment_end(bytes, name))
+        {
+            // L-4.6: `[#name]=…`
+            (end, TokenKind::Macro, None)
         } else {
             // L-4.11: one character, however many bytes it takes.
             let width = self
@@ -198,7 +198,7 @@ impl<'a> Tokens<'a> {
         }
         let unsigned = after + usize::from(matches!(bytes.get(after), Some(b'+' | b'-')));
         let expression_end = match bytes.get(unsigned) {
-            Some(b'#') => variable_end(bytes, unsigned),
+            Some(b'#') => self.variable_end(bytes, unsigned),
             Some(b'[') => Some(brackets_end(bytes, unsigned)),
             _ => None,
         };
@@ -214,6 +214,33 @@ impl<'a> Tokens<'a> {
             TokenKind::Other,
             Some(DiagnosticCode::WordNoValue),
         )
+    }
+
+    /// The end of a macro variable whose `#` is at `hash` (L-4.6): `#digits`,
+    /// `#[…]`, or `#` and a name the dialect gives, with the bracketed group
+    /// that directly follows it.
+    fn variable_end(&self, bytes: &[u8], hash: usize) -> Option<usize> {
+        let from = hash + 1;
+        let rest = bytes.get(from..)?;
+        match rest.first()? {
+            b'[' => Some(brackets_end(bytes, from)),
+            b if b.is_ascii_digit() => Some(digits_end(bytes, from)),
+            _ => {
+                let end = from + self.dialect.variable_name_len(rest)?;
+                Some(if bytes.get(end) == Some(&b'[') {
+                    brackets_end(bytes, end)
+                } else {
+                    end
+                })
+            }
+        }
+    }
+
+    /// The end of the assignment to the variable that ends at `variable`, if
+    /// `=` follows it (L-4.6).
+    fn assignment_end(&self, bytes: &[u8], variable: usize) -> Option<usize> {
+        let equals = skip_spaces(bytes, variable);
+        (bytes.get(equals) == Some(&b'=')).then(|| self.statement_end(bytes, equals + 1))
     }
 
     /// The end of a macro statement's right-hand side starting at `from`: the
@@ -333,13 +360,34 @@ fn scan_number(bytes: &[u8], from: usize) -> Option<Number> {
     })
 }
 
-/// The end of a macro variable `#digits` or `#[…]` whose `#` is at `hash`.
-fn variable_end(bytes: &[u8], hash: usize) -> Option<usize> {
-    match bytes.get(hash + 1) {
-        Some(b'[') => Some(brackets_end(bytes, hash + 1)),
-        Some(b) if b.is_ascii_digit() => Some(digits_end(bytes, hash + 1)),
-        _ => None,
+/// The end of a variable's name in brackets (L-4.6), `[#name]` or
+/// `[#name[…]]`, if one opens at `open`.
+///
+/// The inner group holds no brackets, so the scan stops at the next one: a
+/// line of openings is still read in one pass.
+fn bracketed_name_end(bytes: &[u8], open: usize) -> Option<usize> {
+    let is = |at: usize, wanted: u8| bytes.get(at) == Some(&wanted);
+    if !is(open, b'[') {
+        return None;
     }
+    let hash = skip_spaces(bytes, open + 1);
+    let name = hash + 1;
+    if !is(hash, b'#') || bytes.get(name)?.is_ascii_digit() {
+        return None;
+    }
+    let mut end = run_end(bytes, name, |b| b.is_ascii_alphanumeric() || b == b'_');
+    if end == name {
+        return None;
+    }
+    if is(end, b'[') {
+        let close = run_end(bytes, end + 1, |b| b != b'[' && b != b']');
+        if !is(close, b']') {
+            return None;
+        }
+        end = close + 1;
+    }
+    let close = skip_spaces(bytes, end);
+    is(close, b']').then_some(close + 1)
 }
 
 /// The end of the bracketed group opening at `open`; brackets nest, and an
@@ -537,7 +585,7 @@ pub enum TokenKind<'a> {
     Skip,
     /// A program delimiter: `%`.
     Delimiter,
-    /// A macro statement: `#100=#101+1`, `IF[#1GT0]GOTO10`.
+    /// A macro statement: `#100=#101+1`, `[#_ALM]=100`, `IF[#1GT0]GOTO10`.
     Macro,
     /// Text that is none of the above; it always has a diagnostic.
     Other,
@@ -714,7 +762,8 @@ pub enum DiagnosticCode {
     /// `unclosed-comment`: a `(` comment without `)`; it runs to the end of the
     /// line.
     UnclosedComment,
-    /// `bad-macro`: `#` not followed by a variable number or `[`.
+    /// `bad-macro`: `#` not followed by a variable number, `[` or a variable
+    /// name the dialect gives.
     BadMacro,
     /// `word-no-value`: an address letter, or run of letters, without a value.
     WordNoValue,
@@ -797,7 +846,9 @@ impl DiagnosticCode {
     pub const fn description(self) -> &'static str {
         match self {
             Self::UnclosedComment => "comment has no closing parenthesis",
-            Self::BadMacro => "'#' is not followed by a variable number or '['",
+            Self::BadMacro => {
+                "'#' is not followed by a variable number, '[' or a variable name of the dialect"
+            }
             Self::WordNoValue => "address without a value",
             Self::UnexpectedChar => "unexpected character",
             Self::NumberOutOfRange => "number has more than 18 digits",
