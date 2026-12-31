@@ -212,7 +212,7 @@ let dialect: Dialect = toml::from_str(r#"
     format = 2
     name = "my-mill"
     base = "fanuc-mill"
-    base_revision = 5
+    base_revision = 6
     comment = [";"]
     axes = ["X", "Y", "Z", "A"]
 

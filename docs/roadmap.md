@@ -297,7 +297,8 @@ from 0.7.0. The items of [#92](https://github.com/0ndrec/nclex/issues/92).
       ([D-1.3](spec/dialect.md))
 - [x] The axis words beside a `G` code the dialect does not know
       ([M-2.6](spec/state.md))
-- [ ] `G68`, `G51` and their relatives in `fanuc-mill` and `haas-mill`
+- [x] `G68`, `G51` in `fanuc-mill` and `haas-mill`, `G54.1` and `G66` in
+      `fanuc-mill`
       ([D-5.1](spec/dialect.md))
 - [ ] 0.7.4 published on crates.io by the release workflow
 

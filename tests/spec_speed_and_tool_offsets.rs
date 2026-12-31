@@ -99,9 +99,12 @@ mod files {
         toml::from_str(text)
     }
 
-    /// A file based on `base` at the revision of 0.7, with `extra`.
+    /// A file based on `base` at its current revision, with `extra`.
     fn based(base: &str, extra: &str) -> String {
-        format!("format = 2\nname = \"shop\"\nbase = \"{base}\"\nbase_revision = 5\n{extra}")
+        let revision = Dialect::built_in_revision(base).unwrap();
+        format!(
+            "format = 2\nname = \"shop\"\nbase = \"{base}\"\nbase_revision = {revision}\n{extra}"
+        )
     }
 
     #[test]

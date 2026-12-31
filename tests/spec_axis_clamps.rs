@@ -160,7 +160,7 @@ mod files {
 
     /// A file based on `fanuc-mill` at the revision of 0.7, with `extra`.
     fn based(extra: &str) -> String {
-        format!("format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 5\n{extra}")
+        format!("format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 6\n{extra}")
     }
 
     #[test]

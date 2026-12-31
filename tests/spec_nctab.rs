@@ -127,7 +127,7 @@ const PROFILES: [Expected; 5] = [
 /// compensation codes, which the adapter makes known in every profile, and
 /// for the effects of the axis-words and speed groups, which nctab has not
 /// (M-1.1) and the built-in dialects take from their sources, with the codes
-/// `G96` and `G97` that `fanuc-mill` knows from them.
+/// `G54.1`, `G96` and `G97` that `fanuc-mill` knows from them.
 fn assert_same_codes_as_built_in(dialect: &Dialect) {
     let name = dialect.name();
     let built_in = Dialect::built_in(name).unwrap();
@@ -160,7 +160,8 @@ fn assert_same_codes_as_built_in(dialect: &Dialect) {
         .filter(|&(a, c)| !length(a, c))
         .collect();
     let sourced = |address: char, code: Decimal| {
-        name == "fanuc-mill" && address == 'G' && ["96", "97"].map(dec).contains(&code)
+        let new = ["54.1", "96", "97"].map(dec);
+        name == "fanuc-mill" && address == 'G' && new.contains(&code)
     };
     let built: Vec<_> = built_in
         .codes()

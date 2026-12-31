@@ -75,7 +75,7 @@ fn without_axis_words_it_changes_no_position() {
     assert_eq!(after("G120\nX1.", &fanuc), "1 6 7");
 }
 
-/// `G0 G54.1 P1 X1`: the motion of the line takes the axis words, whichever
+/// `G0 G187 P1 X1`: the motion of the line takes the axis words, whichever
 /// of the two comes first.
 #[test]
 fn a_motion_of_the_same_line_takes_the_axis_words() {

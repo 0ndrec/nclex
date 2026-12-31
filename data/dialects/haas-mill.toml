@@ -1,5 +1,5 @@
 format = 2
-revision = 5
+revision = 6
 name = "haas-mill"
 comment = [";", "()"]
 program_delimiters = ["%"]
@@ -51,7 +51,7 @@ speed = "S"
 "47" = {}
 "49" = { effects = ["length-comp-off"] }
 "50" = {}
-"51" = {}
+"51" = { effects = ["no-move"] }
 "52" = { effects = ["no-move"], source = "haas-mill-ngc" }
 "53" = { effects = ["reference-return"] }
 "54" = {}
@@ -63,7 +63,7 @@ speed = "S"
 "61" = {}
 "64" = {}
 "65" = { effects = ["call"], source = "haas-mill-ngc" }
-"68" = {}
+"68" = { effects = ["no-move"] }
 "69" = {}
 "73" = { effects = ["cycle"] }
 "74" = { effects = ["cycle"] }

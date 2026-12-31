@@ -44,7 +44,7 @@ for name in Dialect::BUILT_IN {
     assert_eq!(dialect.default_units(), Units::Millimetre);
 }
 assert_eq!(Dialect::fanuc_turn().default_plane(), Plane::ZX);
-assert_eq!(Dialect::built_in_revision("fanuc-mill"), Some(5));
+assert_eq!(Dialect::built_in_revision("fanuc-mill"), Some(6));
 ```
 
 ## 2. A file based on a built-in dialect
@@ -57,7 +57,7 @@ control, a fourth axis, through-spindle coolant and no polar coordinates:
 format = 2
 name = "shop-vmc"
 base = "fanuc-mill"
-base_revision = 5
+base_revision = 6
 axes = ["X", "Y", "Z", "A"]   # the whole list: no B or C on this machine
 default_units = "inch"
 
@@ -87,7 +87,7 @@ let text = r#"
 format = 2
 name = "shop-vmc"
 base = "fanuc-mill"
-base_revision = 5
+base_revision = 6
 axes = ["X", "Y", "Z", "A"]
 default_units = "inch"
 
@@ -188,7 +188,7 @@ frozen against changes to its base:
 # #[cfg(feature = "serde")] {
 use nclex::dialect::Dialect;
 
-let based = "format = 2\nname = \"shop-vmc\"\nbase = \"fanuc-mill\"\nbase_revision = 5\n";
+let based = "format = 2\nname = \"shop-vmc\"\nbase = \"fanuc-mill\"\nbase_revision = 6\n";
 let vmc: Dialect = toml::from_str(based)?;
 let complete = toml::to_string(&vmc)?;
 assert!(complete.starts_with("format = 2\nname = \"shop-vmc\"\n"));
@@ -355,6 +355,17 @@ choice when its documents do not say. While a dialect does not know a `G` code,
 nclex does not guess (from 0.7.4): the axes named beside it are unknown until
 the next absolute move ([M-2.6](spec/state.md)).
 
+**Rotation and scaling are not applied.** `G68` and `G51` of `fanuc-mill` and
+`haas-mill` are `no-move`: their axis words are the centre. nclex follows the
+coordinates as the program writes them and does not turn or scale them. After
+`G68 X0 Y0 R45.`, and again after `G69`, the tool has other coordinates than
+before, and nclex keeps the old ones until the next absolute coordinate of the
+axis. Programs that go on with an absolute move, as posts write them, are
+followed exactly; an incremental move or an arc straight after the line is
+measured from a point that may be wrong. To have no position there, give the
+code `call` in a file of your own (`[replace.G]`): every position is then
+unknown until the next absolute move.
+
 **Calls and jumps are not followed.** nclex walks the lines in the order of
 the text ([M-2.3](spec/state.md)). It does not jump to a subprogram for `M98`
 or back for `M99`, and does not repeat blocks; a subprogram in the same text
@@ -381,7 +392,7 @@ control that knows `_OFSX`. So nclex does not guess: it reports the `#` as
 format = 2
 name = "shop-named"
 base = "fanuc-mill"
-base_revision = 5
+base_revision = 6
 variable_names = ["_OFSX", "_OFSY", "_OFSZ"]
 ```
 
@@ -409,7 +420,7 @@ builder chooses, such as `M10` and `M11`. Give such codes `axis-clamp` and
 format = 2
 name = "shop-5axis"
 base = "fanuc-mill"
-base_revision = 5
+base_revision = 6
 
 [add.M]
 "10" = { effects = ["axis-clamp"], clamp_axes = ["B"], description = "B-axis clamp" }
@@ -572,7 +583,7 @@ effects of one group, a letter with two roles, a tolerance written as a number.
 format = 2
 name = "shop-vmc"
 base = "fanuc-mill"
-base_revision = 5
+base_revision = 6
 arc_tolerance_mm = 0.002   # a number, not a string
 ```
 

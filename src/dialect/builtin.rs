@@ -9,9 +9,9 @@ use crate::modal::{
     Spindle, Units,
 };
 
-/// `fanuc-mill`, revision 5.
+/// `fanuc-mill`, revision 6.
 pub(super) const FANUC_MILL: Builtin = Builtin {
-    revision: 5,
+    revision: 6,
     complete: 3,
     max_m_codes: 0,
     units: Units::Millimetre,
@@ -42,10 +42,11 @@ pub(super) const FANUC_MILL: Builtin = Builtin {
         row(b'G', 44, 0, &[E::LengthCompensation(LengthCompensation::Negative)], None),
         row(b'G', 49, 0, &[E::LengthCompensation(LengthCompensation::Off)], None),
         row(b'G', 50, 0, &[], None),
-        row(b'G', 51, 0, &[], None),
+        row(b'G', 51, 0, &[E::NoMove], None),
         row(b'G', 52, 0, &[E::NoMove], None),
         row(b'G', 53, 0, &[E::ReferenceReturn], None),
         row(b'G', 54, 0, &[], None),
+        row(b'G', 541, 1, &[], None),
         row(b'G', 55, 0, &[], None),
         row(b'G', 56, 0, &[], None),
         row(b'G', 57, 0, &[], None),
@@ -54,9 +55,9 @@ pub(super) const FANUC_MILL: Builtin = Builtin {
         row(b'G', 61, 0, &[], None),
         row(b'G', 64, 0, &[], None),
         row(b'G', 65, 0, &[E::Call], None),
-        row(b'G', 66, 0, &[], None),
+        row(b'G', 66, 0, &[E::Call], None),
         row(b'G', 67, 0, &[], None),
-        row(b'G', 68, 0, &[], None),
+        row(b'G', 68, 0, &[E::NoMove], None),
         row(b'G', 69, 0, &[], None),
         row(b'G', 73, 0, &[E::Motion(Motion::Cycle(73))], None),
         row(b'G', 74, 0, &[E::Motion(Motion::Cycle(74))], None),
@@ -177,9 +178,9 @@ pub(super) const FANUC_TURN: Builtin = Builtin {
     ],
 };
 
-/// `haas-mill`, revision 5.
+/// `haas-mill`, revision 6.
 pub(super) const HAAS_MILL: Builtin = Builtin {
-    revision: 5,
+    revision: 6,
     complete: 3,
     max_m_codes: 1,
     units: Units::Millimetre,
@@ -213,7 +214,7 @@ pub(super) const HAAS_MILL: Builtin = Builtin {
         row(b'G', 47, 0, &[], None),
         row(b'G', 49, 0, &[E::LengthCompensation(LengthCompensation::Off)], None),
         row(b'G', 50, 0, &[], None),
-        row(b'G', 51, 0, &[], None),
+        row(b'G', 51, 0, &[E::NoMove], None),
         row(b'G', 52, 0, &[E::NoMove], None),
         row(b'G', 53, 0, &[E::ReferenceReturn], None),
         row(b'G', 54, 0, &[], None),
@@ -225,7 +226,7 @@ pub(super) const HAAS_MILL: Builtin = Builtin {
         row(b'G', 61, 0, &[], None),
         row(b'G', 64, 0, &[], None),
         row(b'G', 65, 0, &[E::Call], None),
-        row(b'G', 68, 0, &[], None),
+        row(b'G', 68, 0, &[E::NoMove], None),
         row(b'G', 69, 0, &[], None),
         row(b'G', 73, 0, &[E::Motion(Motion::Cycle(73))], None),
         row(b'G', 74, 0, &[E::Motion(Motion::Cycle(74))], None),

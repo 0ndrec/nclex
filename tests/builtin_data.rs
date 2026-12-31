@@ -20,7 +20,7 @@ use serde::Deserialize;
 
 /// The codes without a source (D-5.2), from nctab's profiles: a debt that only
 /// goes down. Lower it when research gives a code its source; never raise it.
-const UNSOURCED: usize = 219;
+const UNSOURCED: usize = 216;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -551,29 +551,33 @@ fn codes_of(file: &DataFile) -> BTreeMap<(char, Decimal), (Vec<String>, Option<S
 const FANUC: &str = "fanuc-0i-f-handbook";
 const FANUC_DESCRIPTIONS: &str = "fanuc-0i-f-descriptions";
 
-/// The `G` codes whose effects come from their sources in revision 5 (D-5.1),
-/// with their effects and source: those whose axis words are not a move, from
+/// The `G` codes that come from their sources from revision 5 on (D-5.1), with
+/// their effects and source: those whose axis words are not a move, from
 /// FANUC's handbook and descriptions in `fanuc-mill` and from Haas's code
-/// pages in `haas-mill`, and the codes of the speed group in `fanuc-mill`;
-/// none in the other dialects.
+/// pages in `haas-mill`, and the codes of the speed group and `G54.1` in
+/// `fanuc-mill`; none in the other dialects.
 fn sourced_codes(name: &str) -> BTreeMap<(char, Decimal), (Vec<String>, Option<String>)> {
     let no_move: &[&str] = &["no-move"];
-    let codes: &[(i64, &[&str], &str)] = match name {
+    let codes: &[(&str, &[&str], &str)] = match name {
         "fanuc-mill" => &[
-            (4, no_move, FANUC),
-            (10, no_move, FANUC),
-            (52, no_move, FANUC),
-            (65, &["call"], FANUC),
-            (92, &["speed-limit", "set-position"], FANUC_DESCRIPTIONS),
-            (96, &["speed-surface"], FANUC),
-            (97, &["speed-rpm"], FANUC),
+            ("4", no_move, FANUC),
+            ("10", no_move, FANUC),
+            ("51", no_move, FANUC_DESCRIPTIONS),
+            ("52", no_move, FANUC),
+            ("54.1", &[], FANUC_DESCRIPTIONS),
+            ("65", &["call"], FANUC),
+            ("66", &["call"], FANUC),
+            ("68", no_move, FANUC_DESCRIPTIONS),
+            ("92", &["speed-limit", "set-position"], FANUC_DESCRIPTIONS),
+            ("96", &["speed-surface"], FANUC),
+            ("97", &["speed-rpm"], FANUC),
         ],
         "haas-mill" => &[
-            (4, no_move, HAAS),
-            (10, no_move, HAAS),
-            (52, no_move, HAAS),
-            (65, &["call"], HAAS),
-            (92, &["set-position"], HAAS),
+            ("4", no_move, HAAS),
+            ("10", no_move, HAAS),
+            ("52", no_move, HAAS),
+            ("65", &["call"], HAAS),
+            ("92", &["set-position"], HAAS),
         ],
         _ => &[],
     };
@@ -581,7 +585,7 @@ fn sourced_codes(name: &str) -> BTreeMap<(char, Decimal), (Vec<String>, Option<S
         .iter()
         .map(|&(code, effects, source)| {
             (
-                ('G', Decimal::new(code, 0).unwrap()),
+                ('G', code.parse().unwrap()),
                 (
                     effects.iter().map(|&e| e.to_owned()).collect(),
                     Some(source.to_owned()),
@@ -593,13 +597,13 @@ fn sourced_codes(name: &str) -> BTreeMap<(char, Decimal), (Vec<String>, Option<S
 
 /// The codes of `actual` (of [`codes_of`]), which have no source, with their
 /// effects, once the codes of [`sourced_codes`] are checked and taken out
-/// of both. nctab's dictionary of `fanuc-mill` has no `G96` and `G97`.
+/// of both. nctab's dictionary of `fanuc-mill` has no `G54.1`, `G96` and `G97`.
 fn without_sourced_codes(
     name: &str,
     mut actual: BTreeMap<(char, Decimal), (Vec<String>, Option<String>)>,
     expected: &mut BTreeMap<(char, Decimal), Vec<String>>,
 ) -> BTreeMap<(char, Decimal), Vec<String>> {
-    let new = [96, 97].map(|code| ('G', Decimal::new(code, 0).unwrap()));
+    let new = ["54.1", "96", "97"].map(|code| ('G', code.parse().unwrap()));
     for (code, sourced) in sourced_codes(name) {
         assert_eq!(actual.remove(&code), Some(sourced), "{name}: {code:?}");
         let in_nctab = !(name == "fanuc-mill" && new.contains(&code));
@@ -627,15 +631,17 @@ fn without_sourced_codes(
 /// changes the radius tolerance, and gives the codes of [`sourced_codes`]
 /// their effects from their sources. `generic-iso`, the `M` codes of
 /// `haas-mill` and the `G` codes of `fanuc-turn` follow their sources from
-/// revision 5 instead (the next tests).
+/// revision 5 instead (the next tests). Revision 6 of `fanuc-mill` adds
+/// `G51`, `G54.1`, `G66` and `G68` to the codes of [`sourced_codes`].
 #[test]
-fn revision_5_is_the_nctab_dictionary_with_the_effects_of_m_1_1_default_modes_and_tolerances() {
+fn the_data_is_the_nctab_dictionary_with_the_effects_of_m_1_1_default_modes_and_tolerances() {
     for name in Dialect::BUILT_IN
         .into_iter()
         .filter(|&name| !matches!(name, "generic-iso" | "haas-mill" | "fanuc-turn"))
     {
         let file = data_file(name);
-        assert_eq!(file.revision, 5, "{name}");
+        let revision = if name == "fanuc-mill" { 6 } else { 5 };
+        assert_eq!(file.revision, revision, "{name}");
         assert_tolerances_and_default_modes(name, &file);
         let mut expected = nctab_dictionary(name);
         let actual = without_sourced_codes(name, codes_of(&file), &mut expected);
@@ -806,14 +812,15 @@ fn haas_mill_revision_5_m_codes() -> BTreeMap<(char, Decimal), Sourced> {
         .collect()
 }
 
-/// Revision 5 of `haas-mill` takes its `M` codes and its limit of one `M`
-/// code per block from Haas's mill operator's manual, the `G` codes of
+/// `haas-mill` takes from revision 5 on its `M` codes and its limit of one
+/// `M` code per block from Haas's mill operator's manual, the `G` codes of
 /// [`sourced_codes`] from Haas's code pages, and keeps the other `G` codes
-/// of revision 4 (D-5.1).
+/// of revision 4, but that the axis words of `G51` and `G68` are not a move
+/// from revision 6 on (D-5.1).
 #[test]
-fn haas_mill_revision_5_takes_its_m_codes_from_the_manual() {
+fn haas_mill_takes_its_m_codes_from_the_manual() {
     let file = data_file("haas-mill");
-    assert_eq!(file.revision, 5);
+    assert_eq!(file.revision, 6);
     assert_tolerances_and_default_modes("haas-mill", &file);
     assert_eq!(file.complete_codes, ["G", "M"]);
     assert_eq!(
@@ -822,6 +829,10 @@ fn haas_mill_revision_5_takes_its_m_codes_from_the_manual() {
     );
     let mut nctab = nctab_dictionary("haas-mill");
     nctab.retain(|(address, _), _| *address == 'G');
+    for code in [51, 68] {
+        let effects = nctab.get_mut(&('G', Decimal::new(code, 0).unwrap()));
+        effects.unwrap().push("no-move".to_owned());
+    }
     let mut g = codes_of(&file);
     g.retain(|(address, _), _| *address == 'G');
     assert_eq!(without_sourced_codes("haas-mill", g, &mut nctab), nctab);

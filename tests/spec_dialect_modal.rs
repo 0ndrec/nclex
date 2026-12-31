@@ -108,7 +108,9 @@ fn specified_effects() -> Vec<(char, u16, Effect)> {
 /// the spindle and switch the coolant off, `M30` also switches the coolant
 /// off, `M89` stops the spindle and `M199` ends the program. From revision
 /// 5, `G4`, `G10` and `G52` of `fanuc-mill` and `haas-mill` are `no-move`,
-/// their `G65` is `call` and their `G92` is `set-position`. `fanuc-turn`
+/// their `G65` is `call` and their `G92` is `set-position`; from revision 6,
+/// their `G51` and `G68` are `no-move` and `G66` of `fanuc-mill` is `call`.
+/// `fanuc-turn`
 /// follows FANUC's G code system A from its revision 5: `G90`, `G92` and
 /// `G94` are cycles whose axis words are not a move, `G98` and `G99` set the
 /// feed mode, there is no `G86`, `G91` or `G95`, `G73`, `G74` and `G76` are
@@ -171,11 +173,23 @@ fn built_in_effects(dialect: &Dialect) -> Vec<(char, u16, Effect)> {
     effects.extend(speed.iter().map(|&(code, effect)| ('G', code, effect)));
     let no_move = Effect::NoMove;
     let axis_words: &[(u16, Effect)] = match dialect.name() {
-        "fanuc-mill" | "haas-mill" => &[
+        "fanuc-mill" => &[
             (4, no_move),
             (10, no_move),
+            (51, no_move),
             (52, no_move),
             (65, Effect::Call),
+            (66, Effect::Call),
+            (68, no_move),
+            (92, Effect::SetPosition),
+        ],
+        "haas-mill" => &[
+            (4, no_move),
+            (10, no_move),
+            (51, no_move),
+            (52, no_move),
+            (65, Effect::Call),
+            (68, no_move),
             (92, Effect::SetPosition),
         ],
         "fanuc-turn" => &[
