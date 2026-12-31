@@ -294,8 +294,9 @@ holding `1`, and nclex refuses it with a message that shows the quoted key.
 Each entry has `effects`, a list that may be empty, and an optional
 `description` of 1 to 80 characters; a code that clamps or unclamps axes also
 has `clamp_axes` (below). `{}` is a code the control knows that changes no
-state. Only whole codes from 0 to 65535 may have effects: `G43.4`
-can be known, with a description, but has none.
+state. A code with a fraction has effects like any other, from 0.7.4:
+`"51.1" = { effects = ["no-move"] }`. Only `cycle` needs a whole code, from 0
+to 65535.
 
 The effects ([D-1.4](spec/dialect.md)):
 

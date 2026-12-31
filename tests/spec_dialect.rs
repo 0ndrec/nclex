@@ -199,20 +199,20 @@ fn a_code_is_not_negative() {
 }
 
 #[test]
-fn only_an_integer_code_up_to_65535_has_effects() {
-    let rapid = Code::new()
-        .with_effect(Effect::Motion(Motion::Rapid))
-        .unwrap();
+fn only_an_integer_code_up_to_65535_is_a_cycle() {
+    let one = |motion| Code::new().with_effect(Effect::Motion(motion)).unwrap();
+    let cycle = one(Motion::Cycle(65535));
     for code in ["54.1", "65536"] {
         assert_eq!(
-            kind(shop().with_code('G', dec(code), rapid.clone())),
+            kind(shop().with_code('G', dec(code), cycle.clone())),
             DialectErrorKind::EffectOnCode('G', dec(code)),
             "{code}"
         );
-        // Without effects the code is known.
+        // The code may have any other effect, or none.
+        assert!(shop().with_code('G', dec(code), one(Motion::Rapid)).is_ok());
         assert!(shop().with_code('G', dec(code), Code::new()).is_ok());
     }
-    assert!(shop().with_code('G', dec("65535"), rapid).is_ok());
+    assert!(shop().with_code('G', dec("65535"), cycle).is_ok());
 }
 
 #[test]

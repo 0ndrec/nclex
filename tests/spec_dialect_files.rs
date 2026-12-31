@@ -732,12 +732,12 @@ fn effects_are_named_and_consistent() {
         ("\"0\" = { effects = [\"rapid\", \"linear\"] }", &["group"]),
         ("\"0\" = { effects = [\"rapid\", \"rapid\"] }", &["twice"]),
         (
-            "\"54.1\" = { effects = [\"rapid\"] }",
-            &["G54.1", "effects"],
+            "\"54.1\" = { effects = [\"rapid\", \"cycle\"] }",
+            &["G54.1", "cycle"],
         ),
         (
-            "\"70000\" = { effects = [\"rapid\"] }",
-            &["G70000", "effects"],
+            "\"70000\" = { effects = [\"cycle\"] }",
+            &["G70000", "cycle"],
         ),
     ] {
         let text = complete(&format!("{WORDS}\n[codes.G]\n{entry}\n[codes.M]\n"));

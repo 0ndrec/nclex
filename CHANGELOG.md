@@ -8,6 +8,15 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 
 ## [Unreleased]
 
+### Changed
+
+- A code with a fraction (`G50.1`, `G68.2`) or above 65535 may have effects
+  like any other (D-1.3), in `Dialect::with_code` and in files. Until now nclex
+  refused them, so a shop could not say what the axis words of such a code are
+  (#92). Only `cycle` still needs an integer code from 0 to 65535, and
+  `DialectErrorKind::EffectOnCode` now tells that. No built-in dialect changes;
+  a file that gives such a code an effect needs this version.
+
 ## [0.7.3] - 2026-12-29
 
 Macro programs: a feed or speed given by an expression is unknown and no

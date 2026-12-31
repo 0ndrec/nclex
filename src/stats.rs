@@ -146,12 +146,9 @@ impl Statistics {
                     Some(number) => {
                         let code = (address, number.without_trailing_zeros());
                         *self.codes.entry(code).or_insert(0) += 1;
-                        limit |= number
-                            .to_i64()
-                            .and_then(|code| u16::try_from(code).ok())
-                            .is_some_and(|code| {
-                                dialect.effects(address, code).contains(Effect::SpeedLimit)
-                            });
+                        limit |= dialect
+                            .effects_of(address, number)
+                            .contains(Effect::SpeedLimit);
                     }
                     None => self.codes_left_out += 1,
                 }

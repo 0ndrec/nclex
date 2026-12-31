@@ -17,7 +17,7 @@ fn one(effect: Effect) -> Code {
 }
 
 /// Every effect of every code, as `(address, code, effect)`; the codes with
-/// effects are whole numbers.
+/// effects are whole numbers in these dialects.
 fn all_effects(dialect: &Dialect) -> Vec<(char, u16, Effect)> {
     dialect
         .codes()

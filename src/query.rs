@@ -944,13 +944,12 @@ impl<'p> Iterator for ToolLoads<'p> {
                     continue;
                 };
                 if (address == b'G' && self.g) || (address == b'M' && self.m) {
-                    changes |= integer(value)
-                        .and_then(|code| u16::try_from(code).ok())
-                        .is_some_and(|code| {
-                            line.dialect()
-                                .effects(char::from(address), code)
-                                .contains(Effect::ToolChange)
-                        });
+                    if let Value::Number(code) = value {
+                        changes |= line
+                            .dialect()
+                            .effects_of(char::from(address), code)
+                            .contains(Effect::ToolChange);
+                    }
                 } else if Some(address) == self.tool {
                     has_tool = true;
                     let tool = integer(value);
@@ -1020,8 +1019,12 @@ impl<'p> Iterator for MotionModeLines<'p> {
         while let Some(line) = next_with_byte(&mut self.lines, b'G', false) {
             let mut tokens = line.tokens();
             while let Some(token) = tokens.next_word(b'G') {
-                if let TokenKind::Word { value, .. } = token.kind() {
-                    if integer(value).is_some_and(|code| line.dialect().is_motion_code(code)) {
+                if let TokenKind::Word {
+                    value: Value::Number(code),
+                    ..
+                } = token.kind()
+                {
+                    if line.dialect().is_motion_code(code) {
                         return Some(line);
                     }
                 }
