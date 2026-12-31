@@ -1546,22 +1546,20 @@ impl EffectSet {
 /// The effects of the codes of the line `words` saw, from the walk's table.
 fn line_effects(walk: &States<'_>, words: &LineWords<'_>) -> EffectSet {
     let mut set = EffectSet::EMPTY;
-    let mut add = |address: u8, whole: Option<i64>| {
-        if let Some(code) = whole.and_then(|whole| u16::try_from(whole).ok()) {
-            for effect in walk.effects(address, code) {
-                set.insert(effect);
-            }
+    let mut add = |address: u8, code: Decimal| {
+        for effect in walk.effects(address, code) {
+            set.insert(effect);
         }
     };
     if let Some(codes) = words.codes() {
-        for &(address, _, whole) in codes {
-            add(address, whole);
+        for &(address, code, _) in codes {
+            add(address, code);
         }
     } else if let Some(line) = words.line {
         let mut tokens = line.tokens();
         while let Some((address, value)) = tokens.next_word_value() {
             if let ('G' | 'M', Value::Number(number)) = (address, value) {
-                add(if address == 'G' { b'G' } else { b'M' }, number.to_i64());
+                add(if address == 'G' { b'G' } else { b'M' }, number);
             }
         }
     }
@@ -1571,24 +1569,26 @@ fn line_effects(walk: &States<'_>, words: &LineWords<'_>) -> EffectSet {
 /// A code in a message (N-1.5): its address and its value with at least two
 /// integer digits.
 #[derive(Debug, Clone, Copy)]
-struct CodeName(char, u16);
+struct CodeName(char, Decimal);
 
 impl fmt::Display for CodeName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}{:02}", self.0, self.1)
+        let zero = if self.1 < Decimal::from_valid_parts(10, 0) {
+            "0"
+        } else {
+            ""
+        };
+        write!(f, "{}{zero}{}", self.0, self.1)
     }
 }
 
 /// The codes of `effect` in `dialect` (N-1.5): `G` before `M`, each in
-/// increasing value. Only an integer code has effects.
+/// increasing value.
 fn codes_of(dialect: &Dialect, effect: Effect) -> impl Iterator<Item = CodeName> + '_ {
-    dialect.codes().filter_map(move |(address, code, entry)| {
-        let code = u16::try_from(code.to_i64()?).ok()?;
-        entry
-            .effects()
-            .contains(effect)
-            .then_some(CodeName(address, code))
-    })
+    dialect
+        .codes()
+        .filter(move |(_, _, entry)| entry.effects().contains(effect))
+        .map(|(address, code, _)| CodeName(address, code))
 }
 
 /// The first code of `effect` in `dialect` (N-1.5).
@@ -2323,7 +2323,7 @@ impl Rule for CycleWithoutCancel {
 
     fn end(&mut self, cx: &mut Context<'_>, last: Line<'_>, state: &State) {
         if let Some(Motion::Cycle(code)) = state.motion() {
-            let cycle = CodeName('G', code);
+            let cycle = CodeName('G', Decimal::from_valid_parts(i64::from(code), 0));
             let at = Some(last.index());
             match first_code(cx.dialect(), Effect::CancelCycle) {
                 Some(cancel) => cx.report(
@@ -2381,26 +2381,29 @@ impl Default for GEffects {
 }
 
 impl GEffects {
-    /// The effects of `G` `code` under `dialect`.
-    fn get(&mut self, dialect: &Dialect, code: u16) -> Effects {
-        match self.0.get_mut(usize::from(code)) {
+    /// The effects of `G` `code` under `dialect`, `whole` being its whole
+    /// number if it is one.
+    fn get(&mut self, dialect: &Dialect, code: Decimal, whole: Option<i64>) -> Effects {
+        let slot = whole
+            .and_then(|whole| usize::try_from(whole).ok())
+            .and_then(|whole| self.0.get_mut(whole));
+        match slot {
             Some(Some(effects)) => *effects,
-            Some(slot) => *slot.insert(dialect.effects('G', code)),
-            None => dialect.effects('G', code),
+            Some(slot) => *slot.insert(dialect.effects_of('G', code)),
+            None => dialect.effects_of('G', code),
         }
     }
 }
 
-/// The whole-number code of a `G` word, if it has one that fits a `u16`.
-fn g_code(word: &Token<'_>) -> Option<u16> {
-    let TokenKind::Word {
-        value: Value::Number(code),
-        ..
-    } = word.kind()
-    else {
-        return None;
-    };
-    code.to_i64().and_then(|code| u16::try_from(code).ok())
+/// The code of a `G` word, if its value is a number.
+const fn g_code(word: &Token<'_>) -> Option<Decimal> {
+    match word.kind() {
+        TokenKind::Word {
+            value: Value::Number(code),
+            ..
+        } => Some(code),
+        _ => None,
+    }
 }
 
 impl ModalGroupConflict {
@@ -2408,14 +2411,11 @@ impl ModalGroupConflict {
     /// the line's summary; `None` when it keeps too few of them to tell.
     fn conflicts(&mut self, dialect: &Dialect, words: &LineWords<'_>) -> Option<bool> {
         let mut seen: [Option<Effect>; GROUPS] = [None; GROUPS];
-        for &(address, _, whole) in words.codes()? {
-            let Some(code) = whole
-                .filter(|_| address == b'G')
-                .and_then(|w| u16::try_from(w).ok())
-            else {
+        for &(address, code, whole) in words.codes()? {
+            if address != b'G' {
                 continue;
-            };
-            for effect in self.effects.get(dialect, code) {
+            }
+            for effect in self.effects.get(dialect, code, whole) {
                 if effect == Effect::CancelCycle {
                     continue;
                 }
@@ -2457,7 +2457,7 @@ impl Rule for ModalGroupConflict {
             let Some(code) = g_code(&word) else {
                 continue;
             };
-            for effect in self.effects.get(dialect, code) {
+            for effect in self.effects.get(dialect, code, code.to_i64()) {
                 if effect == Effect::CancelCycle {
                     continue;
                 }
@@ -2529,14 +2529,11 @@ impl AxisWordsConflict {
     /// codes to tell.
     fn pairs(&mut self, dialect: &Dialect, words: &LineWords<'_>) -> Option<bool> {
         let (mut motion, mut back) = (false, false);
-        for &(address, _, whole) in words.codes()? {
-            let Some(code) = whole
-                .filter(|_| address == b'G')
-                .and_then(|w| u16::try_from(w).ok())
-            else {
+        for &(address, code, whole) in words.codes()? {
+            if address != b'G' {
                 continue;
-            };
-            let (m, b) = takes_axes(self.effects.get(dialect, code));
+            }
+            let (m, b) = takes_axes(self.effects.get(dialect, code, whole));
             if (m && back) || (b && motion) {
                 return Some(true);
             }
@@ -2576,7 +2573,7 @@ impl Rule for AxisWordsConflict {
             let Some(code) = g_code(&word) else {
                 continue;
             };
-            let (m, b) = takes_axes(self.effects.get(dialect, code));
+            let (m, b) = takes_axes(self.effects.get(dialect, code, code.to_i64()));
             let earlier = if m { back } else { None }.or(if b { motion } else { None });
             if let Some(earlier) = earlier {
                 cx.report(
@@ -2845,8 +2842,6 @@ impl Rule for ImpliedPoint {
 fn first_unclamps(dialect: &Dialect) -> [Option<CodeName>; 26] {
     let mut unclamps = [None; 26];
     for (address, code, entry) in dialect.codes() {
-        let code = code.to_i64().and_then(|code| u16::try_from(code).ok());
-        let Some(code) = code else { continue };
         if !entry.effects().contains(Effect::AxisClamp(false)) {
             continue;
         }

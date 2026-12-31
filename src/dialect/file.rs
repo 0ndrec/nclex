@@ -109,7 +109,7 @@ fn effect_name(effect: Effect) -> &'static str {
         .map_or("", |&(name, _)| name)
 }
 
-/// The effect named `name`, for the integer code `code`.
+/// The effect named `name`; `code` is the number of the cycle, if it is one.
 fn effect_named(name: &str, code: u16) -> Option<Effect> {
     EFFECTS
         .iter()
@@ -500,7 +500,8 @@ fn entry_code(path: &str, address: char, code: Decimal, entry: EntryFile) -> Res
     let names = entry.effects.unwrap_or_default();
     let integer = code.to_i64().and_then(|c| u16::try_from(c).ok());
     let mut result = Code::new();
-    if !names.is_empty() && integer.is_none() {
+    let cycle = effect_name(Effect::Motion(Motion::Cycle(0)));
+    if integer.is_none() && names.iter().any(|name| name == cycle) {
         let error = DialectError::new(DialectErrorKind::EffectOnCode(address, code));
         return Err(format!("{at}: {error}"));
     }

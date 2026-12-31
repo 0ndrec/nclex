@@ -236,8 +236,8 @@ impl Seen {
                 } else if address == 'G' {
                     self.g = true;
                     // A code's meaning comes from the dialect (L-6.3).
-                    self.motion =
-                        self.motion || integer(value).is_some_and(|g| dialect.is_motion_code(g));
+                    self.motion = self.motion
+                        || matches!(value, Value::Number(code) if dialect.is_motion_code(code));
                 } else if address == 'M' {
                     self.m = true;
                 }

@@ -613,7 +613,7 @@ impl State {
             if words.axis_of(address).is_some() {
                 has_axis_word = true;
             } else if address == b'G' || address == b'M' {
-                if let Some(code) = code(value) {
+                if let Value::Number(code) = value {
                     for effect in words.effects(address, code) {
                         if group(effect) == AXIS_WORDS {
                             axis_words = Some(effect);
@@ -652,7 +652,7 @@ impl State {
         // A cycle's later lines read their axis words as its first (M-2.5).
         if let (None, Some(Motion::Cycle(code))) = (axis_words, self.motion) {
             axis_words = words
-                .effects(b'G', code)
+                .effects(b'G', Decimal::from_valid_parts(i64::from(code), 0))
                 .iter()
                 .find(|&effect| group(effect) == AXIS_WORDS);
         }
@@ -1030,14 +1030,6 @@ const fn bit(slot: usize) -> u32 {
     1 << slot
 }
 
-/// The number of a G or M code: an integer that fits 16 bits.
-fn code(value: Value<'_>) -> Option<u16> {
-    match value {
-        Value::Number(value) => value.to_i64().and_then(|n| u16::try_from(n).ok()),
-        _ => None,
-    }
-}
-
 /// The value of a tool or offset word: an integer, or unknown.
 fn integer(value: Value<'_>) -> Option<i64> {
     match value {
@@ -1083,11 +1075,12 @@ const INDEXED_CODES: u16 = 128;
 impl<'p> Words<'p> {
     /// The effects of the code `address``code`, `address` being `G` or `M`.
     #[inline]
-    fn effects(&self, address: u8, code: u16) -> Effects {
-        if code >= INDEXED_CODES {
-            return self.dialect.effects(char::from(address), code);
-        }
-        let slot = usize::from(code)
+    fn effects(&self, address: u8, code: Decimal) -> Effects {
+        let whole = code.to_i64().and_then(|code| u16::try_from(code).ok());
+        let Some(whole) = whole.filter(|&code| code < INDEXED_CODES) else {
+            return self.dialect.effects_of(char::from(address), code);
+        };
+        let slot = usize::from(whole)
             + if address == b'M' {
                 usize::from(INDEXED_CODES)
             } else {
@@ -1238,7 +1231,7 @@ impl<'p> States<'p> {
     /// `address` being `G` or `M`, from the walk's table.
     #[cfg(feature = "lint")]
     #[inline]
-    pub(crate) fn effects(&self, address: u8, code: u16) -> Effects {
+    pub(crate) fn effects(&self, address: u8, code: Decimal) -> Effects {
         self.words.effects(address, code)
     }
 
@@ -1691,7 +1684,7 @@ impl Default for StateIndex {
 
 #[cfg(test)]
 mod tests {
-    use super::{State, StateIndex, Words, bit, code, integer, number, slot};
+    use super::{State, StateIndex, Words, bit, integer, number, slot};
     use crate::dialect::{Code, Dialect, WordRole};
     use crate::lex::{LineKind, TokenKind, Value};
     use crate::modal::{Distance, Effect, Motion};
@@ -1724,8 +1717,9 @@ mod tests {
             if words.dialect.is_axis(letter) || words.dialect.incremental_axis(letter).is_some() {
                 has_axis_word = true;
             } else if address == b'G' || address == b'M' {
-                if let Some(code) = code(value) {
-                    for effect in words.dialect.effects(char::from(address), code) {
+                if let Value::Number(code) = value {
+                    let entry = words.dialect.code(char::from(address), code);
+                    for effect in entry.into_iter().flat_map(Code::effects) {
                         if matches!(
                             effect,
                             Effect::ReferenceReturn
@@ -1799,9 +1793,8 @@ mod tests {
     }
 
     /// Clamps (`on`) or unclamps the clamp axes of the code (M-2.9).
-    fn clamp_reference(state: &mut State, dialect: &Dialect, address: u8, code: u16, on: bool) {
-        let value = Decimal::from_valid_parts(i64::from(code), 0);
-        let entry = dialect.code(char::from(address), value).unwrap();
+    fn clamp_reference(state: &mut State, dialect: &Dialect, address: u8, code: Decimal, on: bool) {
+        let entry = dialect.code(char::from(address), code).unwrap();
         for axis in entry.clamp_axes() {
             let bit = bit(slot(axis).unwrap());
             state.clamp_known |= bit;
@@ -1877,6 +1870,10 @@ mod tests {
             "G99",
             "G20",
             "G54.1",
+            "G51.1",
+            "G05.10",
+            "G70000",
+            "M10.5",
             "G#1",
             "M3",
             "M5",
@@ -1945,7 +1942,29 @@ mod tests {
                 .unwrap(),
             Dialect::fanuc_turn().with_tool_offset_digits(2).unwrap(),
             clamping(),
+            beyond_whole_codes(),
         ])
+    }
+
+    /// `fanuc-mill` with effects on codes with a fraction and above 65535
+    /// (D-1.3).
+    fn beyond_whole_codes() -> Dialect {
+        let one = |effect| Code::new().with_effect(effect).unwrap();
+        let clamp = one(Effect::AxisClamp(true)).with_clamp_axes(['B']).unwrap();
+        [
+            ('G', 511, 1, one(Effect::NoMove)),
+            ('G', 51, 1, one(Effect::Motion(Motion::Linear))),
+            ('G', 70_000, 0, one(Effect::Call)),
+            ('M', 105, 1, clamp),
+        ]
+        .into_iter()
+        .fold(
+            Dialect::fanuc_mill(),
+            |dialect, (address, code, scale, entry)| {
+                let code = Decimal::from_valid_parts(code, scale);
+                dialect.with_code(address, code, entry).unwrap()
+            },
+        )
     }
 
     /// `fanuc-mill` whose `M10` clamps `A` and `B`, `M11` unclamps `B` and

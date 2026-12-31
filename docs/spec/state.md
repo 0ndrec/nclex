@@ -12,8 +12,10 @@ models machine kinematics.
 
 ## 1. Dialect data
 
-**M-1.1 Code effects.** A dialect maps G and M codes to effects. A code is an
-integer; `G54.1` and other codes with a fraction have no effect. The effects are:
+**M-1.1 Code effects.** A dialect maps G and M codes to effects. A code is a
+decimal value, and one with a fraction (`G50.1`) has the effects the dialect
+gives it like any other ([D-1.3](dialect.md)); nctab's table, below, has integers
+only. The effects are:
 
 | Effect | Built-in G codes | Built-in M codes |
 |---|---|---|
@@ -131,9 +133,9 @@ every axis becomes its end.
 **M-2.5 Words, in order.** The words of the line, left to right, excluding the
 block number:
 
-- a `G` or `M` word whose value is an integer applies its code's effect, if any
-  (M-1.1); one with any other value (a fraction, an expression, a number out
-  of range) has none. So `G#1` leaves the modes as the codes written as
+- a `G` or `M` word whose value is a number applies its code's effects, if any
+  (M-1.1); one with any other value (an expression, a number out of range) has
+  none. So `G#1` leaves the modes as the codes written as
   numbers set them, whatever code the control reads there; the words written
   so are counted by [T-2.4](stats.md). A later word overrides an earlier one
   in the same group; so the line's effect of the axis-words group, if any, is

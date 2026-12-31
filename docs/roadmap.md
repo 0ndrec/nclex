@@ -287,6 +287,20 @@ a breaking change still count from 0.7.0.
 - [x] `WH [ … ] DO1`, Haas's short form of `WHILE` ([L-4.7](spec/lexical.md))
 - [ ] 0.7.3 published on crates.io by the release workflow
 
+## 0.7.4 — Axis words that are not a move
+
+A patch release before 1.0: it corrects positions that were wrong and breaks
+nothing in the API, so the four weeks without a breaking change still count
+from 0.7.0. The items of [#92](https://github.com/0ndrec/nclex/issues/92).
+
+- [x] Codes with a fraction (`G50.1`) have effects like any other
+      ([D-1.3](spec/dialect.md))
+- [ ] The axis words beside a `G` code the dialect does not know
+      ([M-2.6](spec/state.md))
+- [ ] `G68`, `G51` and their relatives in `fanuc-mill` and `haas-mill`
+      ([D-5.1](spec/dialect.md))
+- [ ] 0.7.4 published on crates.io by the release workflow
+
 ## 1.0 — API freeze
 
 - [ ] No breaking change for at least four weeks after 0.7.0

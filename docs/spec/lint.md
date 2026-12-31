@@ -51,7 +51,7 @@ the control accepts.
 never by its number. The *codes of* an effect are the codes of the dialect
 that have it, `G` before `M`, each in increasing value; the *first* is the
 first of them. A message writes a code as its address and its value with at
-least two integer digits (`M03`, `G80`). A rule that asks the program for an
+least two integer digits (`M03`, `G80`, `G05.1`). A rule that asks the program for an
 effect no code of the dialect has does not run (N-4.3, N-4.4, N-4.7, N-4.8):
 it would report what no program can avoid.
 

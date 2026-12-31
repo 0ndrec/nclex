@@ -800,7 +800,8 @@ impl Dialect {
 
     /// The effects of the G or M code `address``code` (state specification,
     /// M-1.1), with the address in either case; none for a code the dialect
-    /// does not know. Only integer codes up to 65535 have effects.
+    /// does not know. For a code with a fraction or above 65535, see
+    /// [`code`](Self::code) and [`Code::effects`].
     ///
     /// ```
     /// use nclex::dialect::Dialect;
@@ -812,35 +813,31 @@ impl Dialect {
     /// ```
     #[must_use]
     pub fn effects(&self, address: char, code: u16) -> Effects {
-        let Some(address) = code_address(address) else {
-            return Effects::NONE;
-        };
-        let code = Decimal::from_valid_parts(i64::from(code), 0);
-        match self.find(address, code) {
-            Ok(i) => self
-                .codes
-                .get(i)
-                .map_or(Effects::NONE, |row| row.entry.effects()),
-            Err(_) => Effects::NONE,
-        }
+        self.effects_of(address, Decimal::from_valid_parts(i64::from(code), 0))
+    }
+
+    /// The effects of the G or M code `address``code`, whatever its value
+    /// (D-1.3): what every reader of a word's effects asks.
+    #[inline]
+    pub(crate) fn effects_of(&self, address: char, code: Decimal) -> Effects {
+        self.code(address, code)
+            .map_or(Effects::NONE, Code::effects)
     }
 
     /// Whether the `G` code `code` sets one of the four motions: `rapid`,
     /// `linear`, `arc-cw` or `arc-ccw` (L-6.3, S-3.2).
     #[inline]
-    pub(crate) fn is_motion_code(&self, code: i64) -> bool {
-        u16::try_from(code).is_ok_and(|code| {
-            self.effects('G', code).into_iter().any(|effect| {
-                matches!(
-                    effect,
-                    Effect::Motion(
-                        Motion::Rapid
-                            | Motion::Linear
-                            | Motion::ArcClockwise
-                            | Motion::ArcCounterClockwise
-                    )
+    pub(crate) fn is_motion_code(&self, code: Decimal) -> bool {
+        self.effects_of('G', code).into_iter().any(|effect| {
+            matches!(
+                effect,
+                Effect::Motion(
+                    Motion::Rapid
+                        | Motion::Linear
+                        | Motion::ArcClockwise
+                        | Motion::ArcCounterClockwise
                 )
-            })
+            )
         })
     }
 
@@ -857,8 +854,7 @@ impl Dialect {
     /// The clamp axes of the G or M code `address``code`, bit `n` for the
     /// letter `A + n`; none for a code without them (M-2.9).
     #[cfg(feature = "state")]
-    pub(crate) fn clamp_slots(&self, address: u8, code: u16) -> u32 {
-        let code = Decimal::from_valid_parts(i64::from(code), 0);
+    pub(crate) fn clamp_slots(&self, address: u8, code: Decimal) -> u32 {
         self.find(address, code)
             .ok()
             .and_then(|i| self.codes.get(i))
@@ -913,8 +909,8 @@ impl Dialect {
     /// [`InvalidCodeAddress`](DialectErrorKind::InvalidCodeAddress) unless the
     /// address is `G` or `M`, in either case;
     /// [`InvalidCode`](DialectErrorKind::InvalidCode) for a negative code;
-    /// [`EffectOnCode`](DialectErrorKind::EffectOnCode) for effects on a code
-    /// with a fraction or above 65535;
+    /// [`EffectOnCode`](DialectErrorKind::EffectOnCode) for a canned cycle
+    /// ([`Motion::Cycle`]) on a code with a fraction or above 65535;
     /// [`ClampWithoutAxes`](DialectErrorKind::ClampWithoutAxes),
     /// [`ClampAxesWithoutClamp`](DialectErrorKind::ClampAxesWithoutClamp) or
     /// [`ClampAxisNotAxis`](DialectErrorKind::ClampAxisNotAxis) unless the
@@ -936,8 +932,10 @@ impl Dialect {
                 code,
             )));
         }
-        let effect_code = code.to_i64().is_some_and(|c| c <= i64::from(u16::MAX));
-        if !entry.effects().is_empty() && !effect_code {
+        // The state keeps a cycle by its number (D-1.3).
+        let cycle_code = code.to_i64().is_some_and(|c| c <= i64::from(u16::MAX));
+        let is_cycle = |effect| matches!(effect, Effect::Motion(Motion::Cycle(_)));
+        if !cycle_code && entry.effects().iter().any(is_cycle) {
             return Err(DialectError::new(DialectErrorKind::EffectOnCode(
                 char::from(letter),
                 code,
@@ -1978,7 +1976,9 @@ pub enum DialectErrorKind {
     InvalidCode(char, Decimal),
     /// The dialect does not know the code.
     UnknownCode(char, Decimal),
-    /// Only an integer code from 0 to 65535 has effects.
+    /// Only an integer code from 0 to 65535 can be a canned cycle, as the
+    /// state keeps a cycle by its number (D-1.3). Until 0.7.4 no other code
+    /// had any effect.
     EffectOnCode(char, Decimal),
     /// A code has at most one effect of each group: these two are of one.
     ConflictingEffects(Effect, Effect),
@@ -2048,7 +2048,7 @@ impl fmt::Display for DialectError {
             DialectErrorKind::UnknownCode(a, c) => write!(f, "the dialect does not know {a}{c}"),
             DialectErrorKind::EffectOnCode(a, c) => write!(
                 f,
-                "{a}{c} cannot have effects: only integer codes from 0 to 65535 do"
+                "{a}{c} cannot be a canned cycle: only an integer code from 0 to 65535 can"
             ),
             DialectErrorKind::ConflictingEffects(a, b) => write!(
                 f,

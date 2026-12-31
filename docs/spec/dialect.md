@@ -58,8 +58,10 @@ a dialect built or loaded by a user cannot take one.
 the codes the control knows. A code is a decimal value (`G1`, `G01` and `G1.0`
 are one code; `G54.1` is another). Each code has:
 
-- a list of **effects**, possibly empty, from D-1.4; only an integer code from
-  0 to 65535 may have effects;
+- a list of **effects**, possibly empty, from D-1.4. Any code may have any
+  effect, with one exception: `cycle` needs an integer code from 0 to 65535,
+  as the state keeps a canned cycle by that number (M-2.1). Until 0.7.4 a code
+  with a fraction (`G50.1`) or above 65535 had no effect;
 - a **description**, optional: one line of text for people, 1 to 80
   characters, without control characters;
 - **clamp axes**, exactly when the code has an effect of the axis clamp
@@ -386,7 +388,7 @@ the key or code concerned and, where there is one, the fix:
    `replace`); `replace` or `remove` of a code the base does not know; one code
    in two of `add`, `replace`, `remove`.
 8. **Effects**: an unknown name, two effects of one group, a repeated effect,
-   or any effect on a code with a fraction or above 65535. **Clamp axes**:
+   or `cycle` on a code with a fraction or above 65535. **Clamp axes**:
    an effect of the axis clamp group without `clamp_axes`, `clamp_axes`
    without one, or `clamp_axes` that is empty, repeats an axis or names a
    character that is not an axis of the dialect (D-2.4).
