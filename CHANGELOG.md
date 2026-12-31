@@ -8,6 +8,16 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
 
 ## [Unreleased]
 
+## [0.7.4] - 2026-12-31
+
+Axis words that are not a move: the axes named beside a `G` code the dialect
+does not know are unknown, and the centre in `G68` and `G51` no longer moves
+the tool. Results change for programs with such codes: `State::position` may be
+`None` where it was a wrong point, and path lengths and extents leave those
+moves out. **`fanuc-mill` and `haas-mill` go to revision 6: a file based on
+either is refused until its `base_revision` is 6.** No breaking changes
+(`cargo semver-checks` against 0.7.3).
+
 ### Changed
 
 - A code with a fraction (`G50.1`, `G68.2`) or above 65535 may have effects
@@ -26,9 +36,9 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   the probe signals, are unknown after it (`reference-return`), and so is every
   axis after `G47`, which engraves a text (`call`); it also knows `G110` to
   `G129`, the additional work offsets that `G154 P1` to `P20` select, which
-  were `unknown-code`. A file based on either
-  dialect is refused until its `base_revision` is 6; a file that adds one of
-  these codes then has it in `[replace.G]`, or leaves it out.
+  were `unknown-code`. A file based on either dialect is refused until its
+  `base_revision` is 6; a file that adds one of these codes then has it in
+  `[replace.G]`, or leaves it out.
 
 ### Fixed
 
@@ -914,7 +924,8 @@ The first release: the lexer (milestone 1). Minimum supported Rust version: 1.85
   allocation; line splitting alone about 970 MiB/s (`cargo bench`, x86-64
   desktop, Windows, Rust 1.100).
 
-[Unreleased]: https://github.com/0ndrec/nclex/compare/v0.7.3...HEAD
+[Unreleased]: https://github.com/0ndrec/nclex/compare/v0.7.4...HEAD
+[0.7.4]: https://github.com/0ndrec/nclex/compare/v0.7.3...v0.7.4
 [0.7.3]: https://github.com/0ndrec/nclex/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/0ndrec/nclex/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/0ndrec/nclex/compare/v0.7.0...v0.7.1
