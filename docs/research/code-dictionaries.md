@@ -27,7 +27,7 @@ correct programs.
 | `gost-20999-83` | GOST 20999-83, numerical control devices for metal-working equipment: coding of control program information; decree of Gosstandart of 28 March 1983, no. 1434; in force from 1 July 1984, replacing GOST 20999-78; identical to ST SEV 3585-82 | the second source of `generic-iso`: confirms NIST's codes and adds codes NIST lacks | public text (Russian); listed as in force (catalogue of 2023) |
 | — | ISO 6983-1:1982, first edition (withdrawn), the free preview of 9 of its 14 pages in the iTeh standards store | read for comparison; no code rests on it, as the preview is partial and the edition withdrawn | preview public |
 | — | ISO 6983-1:2009, second edition (confirmed 2025); its normative Annex E gives the G and M codes | not used | paid; its free previews hold only the front matter |
-| `haas-mill-ngc` | Haas Automation, Mill Operator's Manual for the Next Generation Control, chapter 18 (M-codes), and the page of each code in Haas's G-code, M-code and setting reference; online edition, read 2026-12-15 | the `M` codes of `haas-mill` (revision 5), its `M` codes per block, and its `G4`, `G10`, `G52`, `G65`, `G92` | public, [haascnc.com](https://www.haascnc.com/service/online-operator-s-manuals/mill-operator-s-manual/mill---m-codes.html) |
+| `haas-mill-ngc` | Haas Automation, Mill Operator's Manual for the Next Generation Control, chapter 18 (M-codes), and the page of each code in Haas's G-code, M-code and setting reference; online edition, read 2026-12-15, and the page of `G154` on 2026-12-31 | the `M` codes of `haas-mill` (revision 5), its `M` codes per block, its `G4`, `G10`, `G52`, `G65`, `G92`, and its `G110` to `G129` and `G154` (revision 6) | public, [haascnc.com](https://www.haascnc.com/service/online-operator-s-manuals/mill-operator-s-manual/mill---m-codes.html) |
 | `fanuc-0i-f-handbook` | FANUC Series 0i-MODEL F, Operation and Maintenance Handbook, B-64607EN/01: chapter 3 (G code lists, table 3.1 for machining centres, table 3.2 for lathes) and chapter 4 (program formats) | `G4`, `G10`, `G52`, `G65`, `G96`, `G97` of `fanuc-mill` (revision 5) and its `G66` (revision 6), and the G codes of `fanuc-turn` (revision 5) | not public; FANUC supplies it with the control |
 | `fanuc-0i-f-descriptions` | FANUC Series 0i-MODEL F, Descriptions, B-64602EN/01: chapter 4 (feed functions), chapter 5 (program input), chapter 7 (spindle speed functions, section 7.13), chapter 8 (tool functions) | `G92` of `fanuc-mill` (revision 5) and its `G51`, `G54.1`, `G68` (revision 6), and the G code system A of `fanuc-turn` (revision 5) | not public; FANUC supplies it with the control |
 | manufacturers' manuals | Siemens SINUMERIK ISO dialects programming manual; Fanuc operator's manuals for milling and turning | the vendor dialects, each named down to the control and edition | Siemens public; Fanuc not public |
@@ -300,6 +300,11 @@ Haas's pages for them were not read. Open, for the same reason: `G12` and
 `G13` (whether `Z` is a move), `G31` (a move that a probe signal may end
 early) and `G47` (engraving, whose axis words may be a start point); all four
 stay without effect, so their axis words are a move.
+
+It also adds `G110` to `G129`, without effect. Haas's page for `G154`, read on
+2026-12-31 from a copy saved in a browser, says that `G154` with a `P` from 1
+to 99 selects one of 99 additional work offsets (group 12), and that `G110` to
+`G129` select the same offsets as `P1` to `P20`. So `G154` has a source now.
 
 **How revision 5 is made.** As for `generic-iso`: a code is in the table when
 the manual defines it and either nclex can express what it does to the state,

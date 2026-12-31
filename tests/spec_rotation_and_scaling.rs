@@ -1,6 +1,7 @@
-//! The codes of `fanuc-mill` and `haas-mill` whose axis words are a centre or
-//! arguments, from their revisions 6 (D-5.1, issue #92): `G68`, `G51`, `G66`
-//! and `G54.1`.
+//! The `G` codes of the revisions 6 of `fanuc-mill` and `haas-mill` (D-5.1,
+//! issue #92): `G68`, `G51` and `G66`, whose axis words are a centre or
+//! arguments, and the additional coordinate systems `G54.1` and `G110` to
+//! `G129`.
 #![cfg(feature = "state")]
 
 use nclex::dialect::Dialect;
@@ -77,6 +78,31 @@ fn an_additional_coordinate_system_is_known_in_fanuc_mill() {
         after("G54.1 P1 X1. Y2.", &fanuc),
         after("G54 X1. Y2.", &fanuc)
     );
+}
+
+/// `G110` to `G129` select the coordinate systems of `G154 P1` to `P20`.
+#[test]
+fn the_additional_coordinate_systems_of_haas_mill_are_known() {
+    let haas = Dialect::haas_mill();
+    let known = |code: i64| haas.code('G', Decimal::new(code, 0).unwrap());
+    for code in 110..=129 {
+        assert!(known(code).unwrap().effects().is_empty(), "G{code}");
+        for (rest, expected) in [
+            ("", "5 6 7"),
+            (" X1. Y2.", "1 2 7"),
+            (" G0 X1. Y2.", "1 2 7"),
+        ] {
+            assert_eq!(
+                after(&format!("G{code}{rest}"), &haas),
+                expected,
+                "G{code}{rest}"
+            );
+        }
+    }
+    assert!(known(109).is_none() && known(130).is_none());
+    assert_eq!(after("G154 P1 X1. Y2.", &haas), "1 2 7");
+    // On another control they are codes of their own, or none.
+    assert_eq!(after("G110 X1. Y2.", &Dialect::fanuc_mill()), "? ? 7");
 }
 
 /// `G66` keeps its axis words as arguments of the macro, which runs after the
@@ -156,5 +182,9 @@ mod lint {
     #[test]
     fn a_known_additional_coordinate_system_is_no_finding() {
         assert_eq!(found("G54.1 P1\nG0 X1.", &Dialect::fanuc_mill()), [""; 0]);
+        for line in ["G110", "G129", "G154 P1"] {
+            let body = format!("{line}\nG0 X1.");
+            assert_eq!(found(&body, &Dialect::haas_mill()), [""; 0], "{line}");
+        }
     }
 }

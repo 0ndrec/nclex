@@ -20,7 +20,7 @@ use serde::Deserialize;
 
 /// The codes without a source (D-5.2), from nctab's profiles: a debt that only
 /// goes down. Lower it when research gives a code its source; never raise it.
-const UNSOURCED: usize = 216;
+const UNSOURCED: usize = 215;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -551,15 +551,21 @@ fn codes_of(file: &DataFile) -> BTreeMap<(char, Decimal), (Vec<String>, Option<S
 const FANUC: &str = "fanuc-0i-f-handbook";
 const FANUC_DESCRIPTIONS: &str = "fanuc-0i-f-descriptions";
 
+/// The codes by which Haas also selects the work offsets `G154 P1` to `P20`.
+const HAAS_OFFSETS: [&str; 20] = [
+    "110", "111", "112", "113", "114", "115", "116", "117", "118", "119", "120", "121", "122",
+    "123", "124", "125", "126", "127", "128", "129",
+];
+
 /// The `G` codes that come from their sources from revision 5 on (D-5.1), with
 /// their effects and source: those whose axis words are not a move, from
 /// FANUC's handbook and descriptions in `fanuc-mill` and from Haas's code
-/// pages in `haas-mill`, and the codes of the speed group and `G54.1` in
-/// `fanuc-mill`; none in the other dialects.
+/// pages in `haas-mill`, the codes of the speed group in `fanuc-mill`, and
+/// the additional work offsets of both; none in the other dialects.
 fn sourced_codes(name: &str) -> BTreeMap<(char, Decimal), (Vec<String>, Option<String>)> {
     let no_move: &[&str] = &["no-move"];
-    let codes: &[(&str, &[&str], &str)] = match name {
-        "fanuc-mill" => &[
+    let mut codes: Vec<(&str, &[&str], &str)> = match name {
+        "fanuc-mill" => vec![
             ("4", no_move, FANUC),
             ("10", no_move, FANUC),
             ("51", no_move, FANUC_DESCRIPTIONS),
@@ -572,15 +578,19 @@ fn sourced_codes(name: &str) -> BTreeMap<(char, Decimal), (Vec<String>, Option<S
             ("96", &["speed-surface"], FANUC),
             ("97", &["speed-rpm"], FANUC),
         ],
-        "haas-mill" => &[
+        "haas-mill" => vec![
             ("4", no_move, HAAS),
             ("10", no_move, HAAS),
             ("52", no_move, HAAS),
             ("65", &["call"], HAAS),
             ("92", &["set-position"], HAAS),
+            ("154", &[], HAAS),
         ],
-        _ => &[],
+        _ => vec![],
     };
+    if name == "haas-mill" {
+        codes.extend(HAAS_OFFSETS.map(|code| (code, &[][..], HAAS)));
+    }
     codes
         .iter()
         .map(|&(code, effects, source)| {
@@ -597,16 +607,24 @@ fn sourced_codes(name: &str) -> BTreeMap<(char, Decimal), (Vec<String>, Option<S
 
 /// The codes of `actual` (of [`codes_of`]), which have no source, with their
 /// effects, once the codes of [`sourced_codes`] are checked and taken out
-/// of both. nctab's dictionary of `fanuc-mill` has no `G54.1`, `G96` and `G97`.
+/// of both. nctab's dictionary of `fanuc-mill` has no `G54.1`, `G96` and `G97`,
+/// and that of `haas-mill` has no `G110` to `G129`.
 fn without_sourced_codes(
     name: &str,
     mut actual: BTreeMap<(char, Decimal), (Vec<String>, Option<String>)>,
     expected: &mut BTreeMap<(char, Decimal), Vec<String>>,
 ) -> BTreeMap<(char, Decimal), Vec<String>> {
-    let new = ["54.1", "96", "97"].map(|code| ('G', code.parse().unwrap()));
+    let new: Vec<(char, Decimal)> = match name {
+        "fanuc-mill" => &["54.1", "96", "97"][..],
+        "haas-mill" => &HAAS_OFFSETS,
+        _ => &[],
+    }
+    .iter()
+    .map(|code| ('G', code.parse().unwrap()))
+    .collect();
     for (code, sourced) in sourced_codes(name) {
         assert_eq!(actual.remove(&code), Some(sourced), "{name}: {code:?}");
-        let in_nctab = !(name == "fanuc-mill" && new.contains(&code));
+        let in_nctab = !new.contains(&code);
         assert_eq!(
             expected.remove(&code).is_some(),
             in_nctab,

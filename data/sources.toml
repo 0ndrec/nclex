@@ -24,7 +24,7 @@ access = "public: its text, in Russian, is freely published; the repository keep
 
 [haas-mill-ngc]
 title = "Haas Automation: Mill Operator's Manual, Next Generation Control, chapter 18 (M-codes), with the page of each code in Haas's G-code, M-code and setting reference"
-edition = "online edition, read 2026-12-15"
+edition = "online edition, read 2026-12-15; the page of G154 read 2026-12-31"
 access = "https://www.haascnc.com/service/online-operator-s-manuals/mill-operator-s-manual/mill---m-codes.html (public)"
 
 [fanuc-0i-f-handbook]

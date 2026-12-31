@@ -21,9 +21,11 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   `no-move` (#92). `fanuc-mill` also knows `G54.1`, an additional workpiece
   coordinate system, which was `unknown-code`, and its `G66`, the modal macro
   call, is `call`, as `G65`: its axis words are arguments. From FANUC's
-  descriptions and handbook for the Series 0i-F. A file based on either
-  dialect is refused until its `base_revision` is 6; a file that adds `54.1`
-  to `fanuc-mill` then has it in `[replace.G]`, or leaves it out.
+  descriptions and handbook for the Series 0i-F. `haas-mill` also knows `G110`
+  to `G129`, the additional work offsets that `G154 P1` to `P20` select, which
+  were `unknown-code`; from Haas's page for `G154`. A file based on either
+  dialect is refused until its `base_revision` is 6; a file that adds one of
+  these codes then has it in `[replace.G]`, or leaves it out.
 
 ### Fixed
 

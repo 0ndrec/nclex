@@ -519,6 +519,11 @@ also:
   (M-2.3); the positions are unknown from the `G66` line on, and an axis a
   later move names is where that move puts it, though the macro may move it on.
 
+Revision 6 of `haas-mill` also knows `G110` to `G129`, by which Haas also
+selects the additional work offsets `G154 P1` to `P20`, without effect, as
+`G154` and `G54` to `G59`; they and `G154` come from Haas's page for `G154`.
+nclex does not check the number of the offset (`P1` to `P99`).
+
 `G51` of `siemens-iso` stays without effect until a source describes it. The
 other codes of these functions, such as `G50.1`, `G51.1` and `G68.2`, are not
 in the dialects: the axes named beside them are unknown (M-2.6), which is right

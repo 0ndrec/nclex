@@ -89,7 +89,27 @@ speed = "S"
 "99" = {}
 "103" = {}
 "107" = {}
-"154" = {}
+"110" = { source = "haas-mill-ngc" }
+"111" = { source = "haas-mill-ngc" }
+"112" = { source = "haas-mill-ngc" }
+"113" = { source = "haas-mill-ngc" }
+"114" = { source = "haas-mill-ngc" }
+"115" = { source = "haas-mill-ngc" }
+"116" = { source = "haas-mill-ngc" }
+"117" = { source = "haas-mill-ngc" }
+"118" = { source = "haas-mill-ngc" }
+"119" = { source = "haas-mill-ngc" }
+"120" = { source = "haas-mill-ngc" }
+"121" = { source = "haas-mill-ngc" }
+"122" = { source = "haas-mill-ngc" }
+"123" = { source = "haas-mill-ngc" }
+"124" = { source = "haas-mill-ngc" }
+"125" = { source = "haas-mill-ngc" }
+"126" = { source = "haas-mill-ngc" }
+"127" = { source = "haas-mill-ngc" }
+"128" = { source = "haas-mill-ngc" }
+"129" = { source = "haas-mill-ngc" }
+"154" = { source = "haas-mill-ngc" }
 "187" = {}
 
 [codes.M]
