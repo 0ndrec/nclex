@@ -46,10 +46,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macos-latest is out for now (2026-12-29): GitHub had no machine for
-        # it, and the job was cancelled before it started. Put it back when
-        # machines are available; docs/releasing.md asks for macOS.
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
