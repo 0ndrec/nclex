@@ -14,8 +14,21 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   like any other (D-1.3), in `Dialect::with_code` and in files. Until now nclex
   refused them, so a shop could not say what the axis words of such a code are
   (#92). Only `cycle` still needs an integer code from 0 to 65535, and
-  `DialectErrorKind::EffectOnCode` now tells that. No built-in dialect changes;
-  a file that gives such a code an effect needs this version.
+  `DialectErrorKind::EffectOnCode` now tells that. A file that gives such a
+  code an effect needs this version.
+- `fanuc-mill` revision 6 and `haas-mill` revision 6: the axis words of `G68`
+  (rotation) and `G51` (scaling) are the centre, no longer a move: both are
+  `no-move` (#92). `fanuc-mill` also knows `G54.1`, an additional workpiece
+  coordinate system, which was `unknown-code`, and its `G66`, the modal macro
+  call, is `call`, as `G65`: its axis words are arguments. From FANUC's
+  descriptions and handbook for the Series 0i-F. In `haas-mill`, from Haas's
+  mill operator's manual of December 2025, the axes of `G31`, which moves until
+  the probe signals, are unknown after it (`reference-return`), and so is every
+  axis after `G47`, which engraves a text (`call`); it also knows `G110` to
+  `G129`, the additional work offsets that `G154 P1` to `P20` select, which
+  were `unknown-code`. A file based on either
+  dialect is refused until its `base_revision` is 6; a file that adds one of
+  these codes then has it in `[replace.G]`, or leaves it out.
 
 ### Fixed
 

@@ -52,7 +52,7 @@ fn the_axes_it_names_are_unknown() {
         Dialect::generic_iso(),
         Dialect::fanuc_turn(),
     ] {
-        for code in ["G120", "g0120", "G999", "G70000", "G3.7", "G-1"] {
+        for code in ["G300", "g0300", "G999", "G70000", "G3.7", "G-1"] {
             let at = format!("{} {code}", dialect.name());
             assert_eq!(after(&format!("{code} X0 Y0"), &dialect), "? ? 7", "{at}");
             assert_eq!(after(&format!("Z0 {code}"), &dialect), "5 6 ?", "{at}");
@@ -70,31 +70,31 @@ fn the_axes_it_names_are_unknown() {
 #[test]
 fn without_axis_words_it_changes_no_position() {
     let fanuc = Dialect::fanuc_mill();
-    assert_eq!(after("G120", &fanuc), "5 6 7");
-    assert_eq!(after("G120 P5 R2", &fanuc), "5 6 7");
-    assert_eq!(after("G120\nX1.", &fanuc), "1 6 7");
+    assert_eq!(after("G300", &fanuc), "5 6 7");
+    assert_eq!(after("G300 P5 R2", &fanuc), "5 6 7");
+    assert_eq!(after("G300\nX1.", &fanuc), "1 6 7");
 }
 
-/// `G0 G54.1 P1 X1`: the motion of the line takes the axis words, whichever
+/// `G0 G187 P1 X1`: the motion of the line takes the axis words, whichever
 /// of the two comes first.
 #[test]
 fn a_motion_of_the_same_line_takes_the_axis_words() {
     let fanuc = Dialect::fanuc_mill();
     for line in [
-        "G0 G120 X1. Y2.",
-        "G120 X1. Y2. G0",
-        "X1. G120 Y2. G1 F100.",
-        "G120 G2 X1. Y2. I1. J1.",
-        "G120 G81 X1. Y2. R1. F100.",
-        "G91 G0 G120 X-4. Y-4.",
+        "G0 G300 X1. Y2.",
+        "G300 X1. Y2. G0",
+        "X1. G300 Y2. G1 F100.",
+        "G300 G2 X1. Y2. I1. J1.",
+        "G300 G81 X1. Y2. R1. F100.",
+        "G91 G0 G300 X-4. Y-4.",
     ] {
         assert_eq!(after(line, &fanuc), "1 2 7", "{line}");
     }
     // The end of a cycle is no motion, and a mode of an earlier line is not
     // of this one.
-    assert_eq!(after("G80 G120 X1. Y2.", &fanuc), "? ? 7");
-    assert_eq!(after("G1\nG120 X1. Y2.", &fanuc), "? ? 7");
-    assert_eq!(after("G81 Z1. R1. F100.\nG120 X1.", &fanuc), "? 6 1");
+    assert_eq!(after("G80 G300 X1. Y2.", &fanuc), "? ? 7");
+    assert_eq!(after("G1\nG300 X1. Y2.", &fanuc), "? ? 7");
+    assert_eq!(after("G81 Z1. R1. F100.\nG300 X1.", &fanuc), "? 6 1");
 }
 
 /// A code whose effect says what the axis words are decides, as before.
@@ -102,29 +102,29 @@ fn a_motion_of_the_same_line_takes_the_axis_words() {
 fn a_code_that_takes_the_axis_words_decides() {
     let fanuc = Dialect::fanuc_mill();
     for (line, expected) in [
-        ("G52 G120 X0 Y0", "5 6 7"),
-        ("G120 G52 X0 Y0", "5 6 7"),
-        ("G92 G120 X0 Y0", "0 0 7"),
-        ("G28 G120 X0", "? 6 7"),
-        ("G65 P1 G120 X0", "? ? ?"),
+        ("G52 G300 X0 Y0", "5 6 7"),
+        ("G300 G52 X0 Y0", "5 6 7"),
+        ("G92 G300 X0 Y0", "0 0 7"),
+        ("G28 G300 X0", "? 6 7"),
+        ("G65 P1 G300 X0", "? ? ?"),
     ] {
         assert_eq!(after(line, &fanuc), expected, "{line}");
     }
     // The effect of the cycle in force is of its lines, not of this code.
     let turn = Dialect::fanuc_turn();
     assert_eq!(after("G90 X1. Z1. F0.2\nX2.", &turn), "5 6 7");
-    assert_eq!(after("G90 X1. Z1. F0.2\nG120 X2.", &turn), "? 6 7");
+    assert_eq!(after("G90 X1. Z1. F0.2\nG300 X2.", &turn), "? 6 7");
 }
 
 #[test]
 fn in_incremental_mode_it_stays_unknown_until_an_absolute_move() {
     let fanuc = Dialect::fanuc_mill();
-    assert_eq!(after("G91\nG120 X1.\nX1. Y1.", &fanuc), "? 7 7");
-    assert_eq!(after("G91\nG120 X1.\nX1. Y1.\nG90 X3.", &fanuc), "3 7 7");
+    assert_eq!(after("G91\nG300 X1.\nX1. Y1.", &fanuc), "? 7 7");
+    assert_eq!(after("G91\nG300 X1.\nX1. Y1.\nG90 X3.", &fanuc), "3 7 7");
     // An incremental address of a lathe names its axis (D-1.7).
     let turn = Dialect::fanuc_turn();
-    assert_eq!(after("G120 U1.", &turn), "? 6 7");
-    assert_eq!(after("G0 G120 U1.", &turn), "6 6 7");
+    assert_eq!(after("G300 U1.", &turn), "? 6 7");
+    assert_eq!(after("G0 G300 U1.", &turn), "6 6 7");
 }
 
 /// What the rule leaves as it was (the known limits of M-2.6).
@@ -142,18 +142,18 @@ fn the_dialect_decides() {
     let open = Dialect::fanuc_mill()
         .with_complete_table('G', false)
         .unwrap();
-    assert_eq!(after("G120 X0 Y0", &open), "0 0 7");
+    assert_eq!(after("G300 X0 Y0", &open), "0 0 7");
     let open_m = Dialect::fanuc_mill()
         .with_complete_table('M', false)
         .unwrap();
-    assert_eq!(after("G120 X0 Y0", &open_m), "? ? 7");
+    assert_eq!(after("G300 X0 Y0", &open_m), "? ? 7");
     for (effects, expected) in [
         (&[][..], "0 0 7"),
         (&[Effect::NoMove], "5 6 7"),
         (&[Effect::Call], "? ? ?"),
         (&[Effect::Coolant(true)], "0 0 7"),
     ] {
-        for code in ["120", "68.2", "999"] {
+        for code in ["300", "68.2", "999"] {
             let dialect = with(code, effects);
             let line = format!("G{code} X0 Y0");
             assert_eq!(after(&line, &dialect), expected, "{line} {effects:?}");
@@ -168,7 +168,7 @@ fn the_dialect_decides() {
 /// missing is counted.
 #[test]
 fn its_length_and_the_next_are_unmeasured() {
-    let text = "G0 X0. Y0.\nX3. Y4.\nG120 X9. Y9.\nX3. Y4.\nX0. Y0.";
+    let text = "G0 X0. Y0.\nX3. Y4.\nG300 X9. Y9.\nX3. Y4.\nX0. Y0.";
     let program = Program::new(text, Dialect::fanuc_mill()).unwrap();
     let moves: Vec<_> = states(&program).map(|(_, state)| state.moves()).collect();
     assert_eq!(moves, [true; 5]);

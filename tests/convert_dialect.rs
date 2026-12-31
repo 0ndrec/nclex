@@ -31,7 +31,7 @@ fn read(path: &Path) -> Dialect {
     toml::from_str(&fs::read_to_string(path).unwrap()).unwrap()
 }
 
-const SHOP: &str = "format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 5\n";
+const SHOP: &str = "format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 6\n";
 
 #[test]
 fn a_based_file_is_frozen_in_the_complete_form() {
@@ -39,7 +39,7 @@ fn a_based_file_is_frozen_in_the_complete_form() {
     let original = write(
         &dir,
         "vmc.toml",
-        "format = 2\nname = \"shop-vmc\"\nbase = \"fanuc-mill\"\nbase_revision = 5\n",
+        "format = 2\nname = \"shop-vmc\"\nbase = \"fanuc-mill\"\nbase_revision = 6\n",
     );
     let written = example::convert(&original).unwrap();
     let text = fs::read_to_string(&written).unwrap();

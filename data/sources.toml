@@ -27,6 +27,11 @@ title = "Haas Automation: Mill Operator's Manual, Next Generation Control, chapt
 edition = "online edition, read 2026-12-15"
 access = "https://www.haascnc.com/service/online-operator-s-manuals/mill-operator-s-manual/mill---m-codes.html (public)"
 
+[haas-mill-ngc-manual]
+title = "Haas Automation: Mill Operator's Manual, Next Generation Control, 96-8210, chapter 7 (G-codes)"
+edition = "revision V, December 2025"
+access = "Haas's operator's manuals, https://www.haascnc.com; the repository keeps none of it"
+
 [fanuc-0i-f-handbook]
 title = "FANUC Series 0i-MODEL F: Operation and Maintenance Handbook (B-64607EN/01), chapter 3 (G code lists for machining centres and lathes) and chapter 4 (program formats)"
 edition = "B-64607EN/01"

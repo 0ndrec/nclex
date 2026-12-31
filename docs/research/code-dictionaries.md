@@ -28,8 +28,9 @@ correct programs.
 | — | ISO 6983-1:1982, first edition (withdrawn), the free preview of 9 of its 14 pages in the iTeh standards store | read for comparison; no code rests on it, as the preview is partial and the edition withdrawn | preview public |
 | — | ISO 6983-1:2009, second edition (confirmed 2025); its normative Annex E gives the G and M codes | not used | paid; its free previews hold only the front matter |
 | `haas-mill-ngc` | Haas Automation, Mill Operator's Manual for the Next Generation Control, chapter 18 (M-codes), and the page of each code in Haas's G-code, M-code and setting reference; online edition, read 2026-12-15 | the `M` codes of `haas-mill` (revision 5), its `M` codes per block, and its `G4`, `G10`, `G52`, `G65`, `G92` | public, [haascnc.com](https://www.haascnc.com/service/online-operator-s-manuals/mill-operator-s-manual/mill---m-codes.html) |
-| `fanuc-0i-f-handbook` | FANUC Series 0i-MODEL F, Operation and Maintenance Handbook, B-64607EN/01: chapter 3 (G code lists, table 3.1 for machining centres, table 3.2 for lathes) and chapter 4 (program formats) | `G4`, `G10`, `G52`, `G65`, `G96`, `G97` of `fanuc-mill`, and the G codes of `fanuc-turn` (revision 5) | not public; FANUC supplies it with the control |
-| `fanuc-0i-f-descriptions` | FANUC Series 0i-MODEL F, Descriptions, B-64602EN/01: chapter 4 (feed functions), chapter 5 (program input), chapter 7 (spindle speed functions, section 7.13), chapter 8 (tool functions) | `G92` of `fanuc-mill`, and the G code system A of `fanuc-turn` (revision 5) | not public; FANUC supplies it with the control |
+| `haas-mill-ngc-manual` | Haas Automation, Mill Operator's Manual, Next Generation Control, document 96-8210, revision V, December 2025, chapter 7 (G-codes) | the `G` codes of `haas-mill` that revision 6 changes, adds or confirms | from Haas's operator's manuals, haascnc.com |
+| `fanuc-0i-f-handbook` | FANUC Series 0i-MODEL F, Operation and Maintenance Handbook, B-64607EN/01: chapter 3 (G code lists, table 3.1 for machining centres, table 3.2 for lathes) and chapter 4 (program formats) | `G4`, `G10`, `G52`, `G65`, `G96`, `G97` of `fanuc-mill` (revision 5) and its `G66` (revision 6), and the G codes of `fanuc-turn` (revision 5) | not public; FANUC supplies it with the control |
+| `fanuc-0i-f-descriptions` | FANUC Series 0i-MODEL F, Descriptions, B-64602EN/01: chapter 4 (feed functions), chapter 5 (program input), chapter 7 (spindle speed functions, section 7.13), chapter 8 (tool functions) | `G92` of `fanuc-mill` (revision 5) and its `G51`, `G54.1`, `G68` (revision 6), and the G code system A of `fanuc-turn` (revision 5) | not public; FANUC supplies it with the control |
 | manufacturers' manuals | Siemens SINUMERIK ISO dialects programming manual; Fanuc operator's manuals for milling and turning | the vendor dialects, each named down to the control and edition | Siemens public; Fanuc not public |
 
 Rules for using them:
@@ -209,6 +210,23 @@ makes the commanded position the zero point of a local coordinate system
 (section 5.18.3); nclex keeps the positions in the coordinates the program
 had, as for `G54` to `G59`.
 
+**Revision 6.** Read on 2026-12-31 in the same two documents, for issue
+[#92](https://github.com/0ndrec/nclex/issues/92):
+
+| Code | Effect | What the documents say |
+|---|---|---|
+| G51 | no-move | scaling, group 11 (handbook, table 3.1); `G51 IP_ P_` or `G51 IP_ I_ J_ K_`, `IP_` being the centre in absolute programming, in `G91` too; without it the centre is the position where `G51` is given (descriptions, section 5.43) |
+| G54.1 | none | additional workpiece coordinate systems, 48 or 300, listed beside `G54` in group 14 (table 3.1); `G54.1 Pn` (descriptions, section 5.21) |
+| G66 | call | modal macro call, group 12 (table 3.1); `G66 P_ L_` with arguments, as `G65`; the macro is called after each later block that moves an axis, until `G67` (handbook, section 5.6.2) |
+| G68 | no-move | coordinate system rotation or 3-dimensional coordinate conversion, group 16 (table 3.1); the axis words are the centre, always absolute, and without them it is the position where `G68` is given (descriptions, sections 5.44 and 5.45) |
+
+Read there too and left out of the dialect, so that the axes beside them are
+unknown (M-2.6): `G50.1` and `G51.1`, whose axis words name mirrored axes and
+their axis of symmetry (section 5.47), `G68.2` and `G68.3`, whose axis words
+are the origin of a new coordinate system (section 5.46), and `G92.1`, whose
+axis words only name axes (section 5.19). Each changes the coordinates the
+program is written in, and `unknown-code` says that nclex does not follow it.
+
 ### `fanuc-turn`
 
 Read on 2026-12-15 in FANUC's handbook (B-64607EN/01, table 3.2, the G code
@@ -275,6 +293,31 @@ page of each code in Haas's G-code, M-code and setting reference, for what
 the codes do to the spindle and the coolant (`M2`, `M6`, `M8`/`M9`, `M16`,
 `M19`, `M30`, `M88`/`M89`, `M199`). The `G` codes were not read again: they
 stay those of revision 4, from nctab's profile, without a source.
+
+**Revision 6** takes these `G` codes from Haas's operator's manual of December
+2025 (96-8210, revision V), read on 2026-12-31 for issue
+[#92](https://github.com/0ndrec/nclex/issues/92):
+
+| Code | Effect | What the manual says |
+|---|---|---|
+| G12, G13 | none | circular pocket milling, group 00; `Z` is the depth of cut, or the increment with `G91` and a count `L`; no `X`, `Y`; the examples retract from the depth on the next line (section 7.1.7) |
+| G31 | reference-return | feed until skip, group 00; the axes move to the point given or until the probe signals, where they stop, and the program goes on (section 7.1.12) |
+| G47 | call | text engraving, group 00; `X`, `Y` are the start of the text, `Z` the depth and `R` the return plane (section 7.1.19); where the tool ends along the text is not said |
+| G51 | no-move | scaling, group 11; `X`, `Y`, `Z` are the centre, and without them the last commanded position (section 7.1.22) |
+| G68 | no-move | rotation, group 16; the axis words are the centre in the plane, and without them it is the current location (section 7.1.31) |
+| G110 to G129 | none | additional coordinate systems, group 12, which work as `G54` to `G59` (section 7.1.58) |
+| G154 | none | one of 99 additional work offsets by `P1` to `P99`, group 12; `P1` to `P20` are `G110` to `G129` (section 7.1.63) |
+
+Open:
+
+- `G107`, cylindrical mapping, which the dialect knows without effect: the
+  manual lists axis words for it (section 7.1.57) and does not say whether they
+  move the axes.
+- `G77`, back boring, which the dialect knows without effect: it is a canned
+  cycle of group 09 in the manual.
+- The codes of the manual's list (section 7.1) that the dialect does not know,
+  such as `G35` to `G37`, `G66`, `G70` to `G72` and `G150`. They give
+  `unknown-code`, and the axes beside them are unknown.
 
 **How revision 5 is made.** As for `generic-iso`: a code is in the table when
 the manual defines it and either nclex can express what it does to the state,

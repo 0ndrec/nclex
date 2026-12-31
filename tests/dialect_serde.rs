@@ -54,7 +54,7 @@ fn a_profile_of_nctab_is_refused_and_read_by_the_adapter() {
 fn a_file_of_format_2_without_its_first_line_is_refused() {
     for key in [
         "name = \"shop\"",
-        "name = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 5",
+        "name = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 6",
         "codes = {}",
         "words = {}",
     ] {

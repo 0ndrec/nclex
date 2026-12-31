@@ -183,7 +183,7 @@ the first that applies:
   (`G100 X0 Y0`), and nclex does not guess. Such a line is one on which lint
   gives `unknown-code` ([N-3.3](lint.md)), and the remedy is the same: the
   dialect says what the code does. A code of the line that sets a motion mode
-  takes the axis words, as in `G0 G54.1 P1 X5`. **Known limits:** the other
+  takes the axis words, as in `G0 G187 P1 X5`. **Known limits:** the other
   axes, and every axis when the line has no axis word, keep their positions,
   though an unknown code may move them; and an unknown `M` code, which most
   often stands beside a move (`X10 M150`), or a `G` word with an expression

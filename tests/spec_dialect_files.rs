@@ -453,7 +453,7 @@ fn a_based_file_says_only_what_differs() {
         format = 2
         name = "shop-vmc"
         base = "fanuc-mill"
-        base_revision = 5
+        base_revision = 6
         axes = ["X", "Y", "Z", "A"]
 
         [add.G]
@@ -504,7 +504,7 @@ fn a_field_of_a_based_file_replaces_the_base_value_whole() {
         format = 2
         name = "shop"
         base = "fanuc-mill"
-        base_revision = 5
+        base_revision = 6
         axes = ["X", "Y", "Z", "D"]
         complete_codes = ["M"]
 
@@ -570,7 +570,7 @@ fn unknown_keys_are_refused_at_every_level() {
     );
     assert_refused(&minimal("").replace("[codes]", "[codes]\nT = {}"), &["T"]);
     assert_refused(
-        "format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 5\n[add.T]\n\"1\" = {}\n",
+        "format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 6\n[add.T]\n\"1\" = {}\n",
         &["T"],
     );
 }
@@ -600,7 +600,7 @@ fn an_empty_word_address_is_a_role_without_one() {
     assert_eq!(dialect.address(WordRole::RadiusOffset), Some('D'));
     // So in a file based on a built-in dialect, which frees `H` for `C`.
     let lathe = load(
-        "format = 2\nname = \"lathe\"\nbase = \"fanuc-mill\"\nbase_revision = 5\n\
+        "format = 2\nname = \"lathe\"\nbase = \"fanuc-mill\"\nbase_revision = 6\n\
          incremental_addresses = { X = \"U\", C = \"H\" }\n\
          [words]\ntool = \"T\"\nradius_offset = \"\"\nlength_offset = \"\"\n\
          feed = \"F\"\nspeed = \"S\"\n",
@@ -639,13 +639,13 @@ fn missing_keys_are_named() {
     assert_refused(&complete(WORDS), &["codes"]);
     assert_refused(&complete(&format!("{WORDS}\n[codes]\nG = {{}}\n")), &["M"]);
     assert_refused(&minimal("").replace("feed = \"F\"\n", ""), &["feed"]);
-    let based = "format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 5\n";
+    let based = "format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 6\n";
     for key in ["name", "base_revision"] {
         let text = without_lines(based, key);
         assert_refused(&text, &[key]);
     }
     assert_refused(
-        "format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 5\n[words]\ntool = \"T\"\n",
+        "format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 6\n[words]\ntool = \"T\"\n",
         &["radius_offset"],
     );
 }
@@ -653,7 +653,7 @@ fn missing_keys_are_named() {
 #[test]
 fn the_two_forms_are_not_mixed() {
     assert_refused(
-        &minimal("base = \"fanuc-mill\"\nbase_revision = 5"),
+        &minimal("base = \"fanuc-mill\"\nbase_revision = 6"),
         &["codes", "base"],
     );
     assert_refused(&minimal("base_revision = 5"), &["base_revision", "base"]);
@@ -676,8 +676,8 @@ fn the_base_is_a_built_in_dialect_at_its_current_revision() {
         &["fanuc-lathe", "fanuc-mill"],
     );
     let message =
-        refused("format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 4\n");
-    for needle in ["base_revision", "4", "revision 5", "changelog"] {
+        refused("format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 5\n");
+    for needle in ["base_revision", "5", "revision 6", "changelog"] {
         assert!(message.contains(needle), "{message}");
     }
 }
@@ -706,7 +706,7 @@ fn code_keys_are_in_shortest_form() {
 #[test]
 fn code_conflicts_in_a_based_file_are_refused() {
     let based = |tables: &str| {
-        format!("format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 5\n{tables}")
+        format!("format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 6\n{tables}")
     };
     assert_refused(&based("[add.G]\n\"0\" = {}\n"), &["add", "G0", "replace"]);
     assert_refused(
@@ -828,7 +828,7 @@ fn a_tolerance_has_a_key_for_each_unit_system() {
 
 #[test]
 fn a_based_file_may_change_one_tolerance() {
-    let text = "format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 5\n\
+    let text = "format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 6\n\
                 arc_tolerance_inch = \"0.0005\"\nradius_tolerance_mm = \"0.002\"\n";
     let dialect = load(text).unwrap();
     assert_eq!(dialect.arc_tolerance(Units::Inch), dec("0.0005"));
@@ -950,7 +950,7 @@ fn a_based_file_may_change_the_default_units_and_plane() {
     let dialect = load(text).unwrap();
     assert_eq!(dialect.default_units(), Units::Inch);
     assert_eq!(dialect.default_plane(), Plane::ZX);
-    let text = "format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 5\n\
+    let text = "format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 6\n\
                 default_plane = \"yz\"\n";
     let dialect = load(text).unwrap();
     assert_eq!(dialect.default_units(), Units::Millimetre);

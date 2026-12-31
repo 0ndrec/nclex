@@ -210,7 +210,7 @@ impl Dialect {
     /// ```
     /// use nclex::dialect::Dialect;
     ///
-    /// assert_eq!(Dialect::built_in_revision("fanuc-mill"), Some(5));
+    /// assert_eq!(Dialect::built_in_revision("fanuc-mill"), Some(6));
     /// assert_eq!(Dialect::built_in_revision("shop"), None);
     /// ```
     #[must_use]
@@ -788,7 +788,7 @@ impl Dialect {
     ///
     /// let fanuc = Dialect::fanuc_mill();
     /// assert!(fanuc.code('g', "01".parse()?).is_some());
-    /// assert!(fanuc.code('G', "54.1".parse()?).is_none());
+    /// assert_ne!(fanuc.code('G', "50.1".parse()?), fanuc.code('G', "50".parse()?));
     /// # Ok::<(), nclex::number::ParseDecimalError>(())
     /// ```
     #[must_use]

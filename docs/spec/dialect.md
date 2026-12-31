@@ -296,7 +296,7 @@ only what differs:
 format = 2
 name = "shop-vmc"
 base = "fanuc-mill"
-base_revision = 5
+base_revision = 6
 axes = ["X", "Y", "Z", "A"]      # replaces the base's list
 default_units = "inch"
 
@@ -499,6 +499,49 @@ for `G92`), in `haas-mill` from Haas's page for each code:
 
 `siemens-iso` keeps these codes as in revision 4 until a source describes
 them, and `generic-iso` leaves `G10` and `G92` unknown, as before.
+
+In revision 6 of `fanuc-mill` and `haas-mill`, the axis words of `G68`, which
+rotates the coordinate system, and `G51`, which scales a figure, are not a move
+either but a centre: `no-move`. In `fanuc-mill` this comes from FANUC's
+descriptions of the Series 0i-F (sections 5.43 to 5.45): the centre is absolute
+in incremental mode too, and without axis words it is the current position. In
+`haas-mill` it comes from Haas's mill operator's manual (sections 7.1.22 and
+7.1.31): without axis words the centre is the current position there too, and
+of incremental mode the manual says nothing. nclex applies neither the rotation
+nor the scaling, as it applies no offset, so after either, and after
+`G69` or `G50` cancels it, a position is that of the coordinates the program
+had until the next absolute coordinate of its axis. Revision 6 of `fanuc-mill`
+also:
+
+- knows `G54.1`, which selects an additional workpiece coordinate system
+  (descriptions, section 5.21), without effect, as `G54` to `G59`;
+- gives `G66`, the modal macro call, the effect `call`: its axis words are
+  arguments (handbook, section 5.6.2). The control calls the macro after each
+  move that follows, not on the line itself. nclex does not follow the calls
+  (M-2.3); the positions are unknown from the `G66` line on, and an axis a
+  later move names is where that move puts it, though the macro may move it on.
+
+Revision 6 of `haas-mill` also, from the same manual:
+
+- gives `G31`, a move that stops when the probe signals, the effect
+  `reference-return` (section 7.1.12): its axes end where the program does not
+  say;
+- gives `G47`, which engraves a text, the effect `call` (section 7.1.19): its
+  axis words are the start of the text and the depth, and the manual does not
+  say where the tool ends;
+- knows `G110` to `G129`, by which Haas also selects the additional work
+  offsets `G154 P1` to `P20`, without effect, as `G154` and `G54` to `G59`
+  (sections 7.1.58 and 7.1.63). nclex does not check the number of the offset
+  (`P1` to `P99`).
+
+`G12` and `G13`, which mill a circular pocket, stay without effect: their `Z`
+is the depth, where the tool ends (section 7.1.7). With `G91` and a repeat
+count `L` the control goes down `L` times, and nclex once (M-2.3).
+
+`G51` of `siemens-iso` stays without effect until a source describes it. The
+other codes of these functions, such as `G50.1`, `G51.1` and `G68.2`, are not
+in the dialects: the axes named beside them are unknown (M-2.6), which is right
+for them too, as they change the coordinates the program is written in.
 
 In revision 5, `fanuc-turn` follows FANUC's G code system A, the system the
 handbook and descriptions of the Series 0i-F give for lathes (handbook,

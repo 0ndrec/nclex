@@ -407,7 +407,7 @@ mod files {
 
     /// A file named `shop` based on `fanuc-mill`, with `extra`.
     fn based(extra: &str) -> String {
-        format!("format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 5\n{extra}")
+        format!("format = 2\nname = \"shop\"\nbase = \"fanuc-mill\"\nbase_revision = 6\n{extra}")
     }
 
     #[test]
@@ -437,8 +437,9 @@ mod files {
     #[test]
     fn d_3_2_a_file_based_on_a_haas_or_fanuc_dialect_gives_names() {
         for base in ["haas-mill", "fanuc-mill", "fanuc-turn"] {
+            let revision = Dialect::built_in_revision(base).unwrap();
             let text = format!(
-                "format = 2\nname = \"shop\"\nbase = \"{base}\"\nbase_revision = 5\n\
+                "format = 2\nname = \"shop\"\nbase = \"{base}\"\nbase_revision = {revision}\n\
                  variable_names = [\"_OFSX\"]\n"
             );
             let dialect = load(&text).unwrap();

@@ -1,5 +1,5 @@
 format = 2
-revision = 5
+revision = 6
 name = "haas-mill"
 comment = [";", "()"]
 program_delimiters = ["%"]
@@ -32,8 +32,8 @@ speed = "S"
 "4" = { effects = ["no-move"], source = "haas-mill-ngc" }
 "9" = {}
 "10" = { effects = ["no-move"], source = "haas-mill-ngc" }
-"12" = {}
-"13" = {}
+"12" = { source = "haas-mill-ngc-manual" }
+"13" = { source = "haas-mill-ngc-manual" }
 "17" = { effects = ["plane-xy"] }
 "18" = { effects = ["plane-zx"] }
 "19" = { effects = ["plane-yz"] }
@@ -42,16 +42,16 @@ speed = "S"
 "28" = { effects = ["reference-return"] }
 "29" = {}
 "30" = { effects = ["reference-return"] }
-"31" = {}
+"31" = { effects = ["reference-return"], source = "haas-mill-ngc-manual" }
 "40" = { effects = ["comp-off"] }
 "41" = { effects = ["comp-left"] }
 "42" = { effects = ["comp-right"] }
 "43" = { effects = ["length-comp-positive"] }
 "44" = { effects = ["length-comp-negative"] }
-"47" = {}
+"47" = { effects = ["call"], source = "haas-mill-ngc-manual" }
 "49" = { effects = ["length-comp-off"] }
 "50" = {}
-"51" = {}
+"51" = { effects = ["no-move"], source = "haas-mill-ngc-manual" }
 "52" = { effects = ["no-move"], source = "haas-mill-ngc" }
 "53" = { effects = ["reference-return"] }
 "54" = {}
@@ -63,7 +63,7 @@ speed = "S"
 "61" = {}
 "64" = {}
 "65" = { effects = ["call"], source = "haas-mill-ngc" }
-"68" = {}
+"68" = { effects = ["no-move"], source = "haas-mill-ngc-manual" }
 "69" = {}
 "73" = { effects = ["cycle"] }
 "74" = { effects = ["cycle"] }
@@ -89,7 +89,27 @@ speed = "S"
 "99" = {}
 "103" = {}
 "107" = {}
-"154" = {}
+"110" = { source = "haas-mill-ngc-manual" }
+"111" = { source = "haas-mill-ngc-manual" }
+"112" = { source = "haas-mill-ngc-manual" }
+"113" = { source = "haas-mill-ngc-manual" }
+"114" = { source = "haas-mill-ngc-manual" }
+"115" = { source = "haas-mill-ngc-manual" }
+"116" = { source = "haas-mill-ngc-manual" }
+"117" = { source = "haas-mill-ngc-manual" }
+"118" = { source = "haas-mill-ngc-manual" }
+"119" = { source = "haas-mill-ngc-manual" }
+"120" = { source = "haas-mill-ngc-manual" }
+"121" = { source = "haas-mill-ngc-manual" }
+"122" = { source = "haas-mill-ngc-manual" }
+"123" = { source = "haas-mill-ngc-manual" }
+"124" = { source = "haas-mill-ngc-manual" }
+"125" = { source = "haas-mill-ngc-manual" }
+"126" = { source = "haas-mill-ngc-manual" }
+"127" = { source = "haas-mill-ngc-manual" }
+"128" = { source = "haas-mill-ngc-manual" }
+"129" = { source = "haas-mill-ngc-manual" }
+"154" = { source = "haas-mill-ngc-manual" }
 "187" = {}
 
 [codes.M]
