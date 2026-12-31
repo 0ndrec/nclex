@@ -99,6 +99,50 @@ fn specified_effects() -> Vec<(char, u16, Effect)> {
         .collect()
 }
 
+/// The effects of the axis-words group in the built-in dialect `name`, but
+/// `reference-return` of `G28` and `G30` and the cycles of `fanuc-turn`.
+fn axis_word_effects(name: &str) -> Vec<(u16, Effect)> {
+    let no_move = Effect::NoMove;
+    match name {
+        "fanuc-mill" => vec![
+            (4, no_move),
+            (10, no_move),
+            (51, no_move),
+            (52, no_move),
+            (65, Effect::Call),
+            (66, Effect::Call),
+            (68, no_move),
+            (92, Effect::SetPosition),
+        ],
+        "haas-mill" => vec![
+            (4, no_move),
+            (10, no_move),
+            (31, Effect::ReferenceReturn),
+            (47, Effect::Call),
+            (51, no_move),
+            (52, no_move),
+            (65, Effect::Call),
+            (68, no_move),
+            (92, Effect::SetPosition),
+        ],
+        "fanuc-turn" => vec![
+            (4, no_move),
+            (10, no_move),
+            (50, Effect::SetPosition),
+            (52, no_move),
+            (65, Effect::Call),
+            (70, no_move),
+            (71, Effect::Call),
+            (72, Effect::Call),
+            (73, Effect::Call),
+            (74, Effect::Call),
+            (75, Effect::Call),
+            (76, Effect::Call),
+        ],
+        _ => vec![],
+    }
+}
+
 /// The table of M-1.1 as the built-in dialect `dialect` holds it: length
 /// compensation only for the codes it knows, and no tool change in
 /// `fanuc-turn`; `generic-iso` follows its sources from its revision 5: no
@@ -109,14 +153,14 @@ fn specified_effects() -> Vec<(char, u16, Effect)> {
 /// off, `M89` stops the spindle and `M199` ends the program. From revision
 /// 5, `G4`, `G10` and `G52` of `fanuc-mill` and `haas-mill` are `no-move`,
 /// their `G65` is `call` and their `G92` is `set-position`; from revision 6,
-/// their `G51` and `G68` are `no-move` and `G66` of `fanuc-mill` is `call`.
-/// `fanuc-turn`
-/// follows FANUC's G code system A from its revision 5: `G90`, `G92` and
-/// `G94` are cycles whose axis words are not a move, `G98` and `G99` set the
-/// feed mode, there is no `G86`, `G91` or `G95`, `G73`, `G74` and `G76` are
-/// not drilling cycles, and its codes of the axis-words group are those of
-/// `fanuc-mill` with `G50` for `G92` and the multiple repetitive cycles
-/// `G70` to `G76`.
+/// their `G51` and `G68` are `no-move`, `G66` of `fanuc-mill` is `call`, and
+/// `G31` and `G47` of `haas-mill` are `reference-return` and `call`.
+/// `fanuc-turn` follows FANUC's G code system A from its revision 5: `G90`,
+/// `G92` and `G94` are cycles whose axis words are not a move, `G98` and
+/// `G99` set the feed mode, there is no `G86`, `G91` or `G95`, `G73`, `G74`
+/// and `G76` are not drilling cycles, and its codes of the axis-words group
+/// are those of `fanuc-mill` with `G50` for `G92` and the multiple repetitive
+/// cycles `G70` to `G76`.
 fn built_in_effects(dialect: &Dialect) -> Vec<(char, u16, Effect)> {
     let sourced = dialect.name() == "generic-iso";
     let haas = dialect.name() == "haas-mill";
@@ -171,48 +215,12 @@ fn built_in_effects(dialect: &Dialect) -> Vec<(char, u16, Effect)> {
         _ => &[],
     };
     effects.extend(speed.iter().map(|&(code, effect)| ('G', code, effect)));
-    let no_move = Effect::NoMove;
-    let axis_words: &[(u16, Effect)] = match dialect.name() {
-        "fanuc-mill" => &[
-            (4, no_move),
-            (10, no_move),
-            (51, no_move),
-            (52, no_move),
-            (65, Effect::Call),
-            (66, Effect::Call),
-            (68, no_move),
-            (92, Effect::SetPosition),
-        ],
-        "haas-mill" => &[
-            (4, no_move),
-            (10, no_move),
-            (51, no_move),
-            (52, no_move),
-            (65, Effect::Call),
-            (68, no_move),
-            (92, Effect::SetPosition),
-        ],
-        "fanuc-turn" => &[
-            (4, no_move),
-            (10, no_move),
-            (50, Effect::SetPosition),
-            (52, no_move),
-            (65, Effect::Call),
-            (70, no_move),
-            (71, Effect::Call),
-            (72, Effect::Call),
-            (73, Effect::Call),
-            (74, Effect::Call),
-            (75, Effect::Call),
-            (76, Effect::Call),
-        ],
-        _ => &[],
-    };
+    let axis_words = axis_word_effects(dialect.name());
     effects.extend(axis_words.iter().map(|&(code, effect)| ('G', code, effect)));
     if lathe {
         for code in [90, 92, 94] {
             effects.push(('G', code, Effect::Motion(Motion::Cycle(code))));
-            effects.push(('G', code, no_move));
+            effects.push(('G', code, Effect::NoMove));
         }
         effects.push(('G', 98, Effect::FeedMode(FeedMode::PerMinute)));
         effects.push(('G', 99, Effect::FeedMode(FeedMode::PerRevolution)));

@@ -505,8 +505,10 @@ rotates the coordinate system, and `G51`, which scales a figure, are not a move
 either but a centre: `no-move`. In `fanuc-mill` this comes from FANUC's
 descriptions of the Series 0i-F (sections 5.43 to 5.45): the centre is absolute
 in incremental mode too, and without axis words it is the current position. In
-`haas-mill` the two codes have no source yet (D-5.2). nclex applies neither the
-rotation nor the scaling, as it applies no offset, so after either, and after
+`haas-mill` it comes from Haas's mill operator's manual (sections 7.1.22 and
+7.1.31): without axis words the centre is the current position there too, and
+of incremental mode the manual says nothing. nclex applies neither the rotation
+nor the scaling, as it applies no offset, so after either, and after
 `G69` or `G50` cancels it, a position is that of the coordinates the program
 had until the next absolute coordinate of its axis. Revision 6 of `fanuc-mill`
 also:
@@ -519,10 +521,22 @@ also:
   (M-2.3); the positions are unknown from the `G66` line on, and an axis a
   later move names is where that move puts it, though the macro may move it on.
 
-Revision 6 of `haas-mill` also knows `G110` to `G129`, by which Haas also
-selects the additional work offsets `G154 P1` to `P20`, without effect, as
-`G154` and `G54` to `G59`; they and `G154` come from Haas's page for `G154`.
-nclex does not check the number of the offset (`P1` to `P99`).
+Revision 6 of `haas-mill` also, from the same manual:
+
+- gives `G31`, a move that stops when the probe signals, the effect
+  `reference-return` (section 7.1.12): its axes end where the program does not
+  say;
+- gives `G47`, which engraves a text, the effect `call` (section 7.1.19): its
+  axis words are the start of the text and the depth, and the manual does not
+  say where the tool ends;
+- knows `G110` to `G129`, by which Haas also selects the additional work
+  offsets `G154 P1` to `P20`, without effect, as `G154` and `G54` to `G59`
+  (sections 7.1.58 and 7.1.63). nclex does not check the number of the offset
+  (`P1` to `P99`).
+
+`G12` and `G13`, which mill a circular pocket, stay without effect: their `Z`
+is the depth, where the tool ends (section 7.1.7). With `G91` and a repeat
+count `L` the control goes down `L` times, and nclex once (M-2.3).
 
 `G51` of `siemens-iso` stays without effect until a source describes it. The
 other codes of these functions, such as `G50.1`, `G51.1` and `G68.2`, are not

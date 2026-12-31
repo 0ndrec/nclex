@@ -339,8 +339,11 @@ passes 300 and 5 to the macro, and lint may then warn about a tool or a speed
 that the program does not set there. The next move from
 an unknown position is not measured. Give `set-position` to a code that gives
 the current position new coordinates without moving, such as `G92 X0 Y0`.
-A line with any of the three is not a motion line, so lint and the path
-lengths leave it out. A canned cycle may have one of them too: every line of
+A line with any of these three is not a motion line, so lint and the path
+lengths leave it out. Give `reference-return` to a move that ends where the
+program does not say, as `G28` does, or a probing move such as `G31 Z-1.`,
+which stops at the part: its line is a motion line, and the axes it names are
+unknown after it. A canned cycle may have one of them too: every line of
 the cycle then reads its axis words so, as a lathe's turning cycle `G90`,
 which is `cycle` and `no-move` in `fanuc-turn`, ends each pass where it
 started. Give `call` to a cycle that ends where its documents do not say.

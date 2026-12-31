@@ -20,7 +20,7 @@ use serde::Deserialize;
 
 /// The codes without a source (D-5.2), from nctab's profiles: a debt that only
 /// goes down. Lower it when research gives a code its source; never raise it.
-const UNSOURCED: usize = 215;
+const UNSOURCED: usize = 209;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -560,7 +560,7 @@ const HAAS_OFFSETS: [&str; 20] = [
 /// The `G` codes that come from their sources from revision 5 on (D-5.1), with
 /// their effects and source: those whose axis words are not a move, from
 /// FANUC's handbook and descriptions in `fanuc-mill` and from Haas's code
-/// pages in `haas-mill`, the codes of the speed group in `fanuc-mill`, and
+/// pages and manual in `haas-mill`, the codes of the speed group in `fanuc-mill`, and
 /// the additional work offsets of both; none in the other dialects.
 fn sourced_codes(name: &str) -> BTreeMap<(char, Decimal), (Vec<String>, Option<String>)> {
     let no_move: &[&str] = &["no-move"];
@@ -581,15 +581,21 @@ fn sourced_codes(name: &str) -> BTreeMap<(char, Decimal), (Vec<String>, Option<S
         "haas-mill" => vec![
             ("4", no_move, HAAS),
             ("10", no_move, HAAS),
+            ("12", &[], HAAS_MANUAL),
+            ("13", &[], HAAS_MANUAL),
+            ("31", &["reference-return"], HAAS_MANUAL),
+            ("47", &["call"], HAAS_MANUAL),
+            ("51", no_move, HAAS_MANUAL),
             ("52", no_move, HAAS),
             ("65", &["call"], HAAS),
+            ("68", no_move, HAAS_MANUAL),
             ("92", &["set-position"], HAAS),
-            ("154", &[], HAAS),
+            ("154", &[], HAAS_MANUAL),
         ],
         _ => vec![],
     };
     if name == "haas-mill" {
-        codes.extend(HAAS_OFFSETS.map(|code| (code, &[][..], HAAS)));
+        codes.extend(HAAS_OFFSETS.map(|code| (code, &[][..], HAAS_MANUAL)));
     }
     codes
         .iter()
@@ -789,6 +795,7 @@ fn fanuc_turn_revision_5_follows_the_g_code_system_a() {
 }
 
 const HAAS: &str = "haas-mill-ngc";
+const HAAS_MANUAL: &str = "haas-mill-ngc-manual";
 
 /// The `M` codes of revision 5 of `haas-mill` (D-5.1), all from Haas's mill
 /// operator's manual; `docs/research/code-dictionaries.md` gives what each
@@ -832,9 +839,9 @@ fn haas_mill_revision_5_m_codes() -> BTreeMap<(char, Decimal), Sourced> {
 
 /// `haas-mill` takes from revision 5 on its `M` codes and its limit of one
 /// `M` code per block from Haas's mill operator's manual, the `G` codes of
-/// [`sourced_codes`] from Haas's code pages, and keeps the other `G` codes
-/// of revision 4, but that the axis words of `G51` and `G68` are not a move
-/// from revision 6 on (D-5.1).
+/// [`sourced_codes`] from Haas's code pages and, from revision 6 on, from
+/// chapter 7 of the manual, and keeps the other `G` codes of revision 4
+/// (D-5.1).
 #[test]
 fn haas_mill_takes_its_m_codes_from_the_manual() {
     let file = data_file("haas-mill");
@@ -847,10 +854,6 @@ fn haas_mill_takes_its_m_codes_from_the_manual() {
     );
     let mut nctab = nctab_dictionary("haas-mill");
     nctab.retain(|(address, _), _| *address == 'G');
-    for code in [51, 68] {
-        let effects = nctab.get_mut(&('G', Decimal::new(code, 0).unwrap()));
-        effects.unwrap().push("no-move".to_owned());
-    }
     let mut g = codes_of(&file);
     g.retain(|(address, _), _| *address == 'G');
     assert_eq!(without_sourced_codes("haas-mill", g, &mut nctab), nctab);

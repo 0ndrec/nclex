@@ -1,6 +1,7 @@
 //! The `G` codes of the revisions 6 of `fanuc-mill` and `haas-mill` (D-5.1,
 //! issue #92): `G68`, `G51` and `G66`, whose axis words are a centre or
-//! arguments, and the additional coordinate systems `G54.1` and `G110` to
+//! arguments, `G31` and `G47`, after which the program does not say where the
+//! tool is, and the additional coordinate systems `G54.1` and `G110` to
 //! `G129`.
 #![cfg(feature = "state")]
 
@@ -105,6 +106,34 @@ fn the_additional_coordinate_systems_of_haas_mill_are_known() {
     assert_eq!(after("G110 X1. Y2.", &Dialect::fanuc_mill()), "? ? 7");
 }
 
+/// `G31` moves until the probe signals, so its axes stop where the program
+/// does not say; `G12` and `G13` end at their depth `Z`.
+#[test]
+fn a_probing_move_of_haas_mill_ends_at_no_known_point() {
+    let haas = Dialect::haas_mill();
+    assert_eq!(after("G31 Z-1. F10.", &haas), "5 6 ?");
+    assert_eq!(after("G91 G31 Z-1. F10.", &haas), "5 6 ?");
+    assert_eq!(after("G31 X1. Y2. F10. M75", &haas), "? ? 7");
+    assert_eq!(after("G31 Z-1. F10.\nZ1.", &haas), "5 6 1");
+    assert_eq!(after("G31 Z-1. F10.\nG91 Z1.", &haas), "5 6 ?");
+    assert!(last("G0 Z5.\nG31 Z-1. F10.", &haas).moves());
+    for line in ["G12 I0.75 F10. Z-1.2 D1", "G13 I0.3 K1.5 Q1. F10. Z-1.2 D1"] {
+        assert_eq!(after(line, &haas), "5 6 -1.2", "{line}");
+    }
+}
+
+/// The axis words of `G47` are the start of the text and the depth, and the
+/// tool ends after the text.
+#[test]
+fn an_engraving_of_haas_mill_leaves_no_position() {
+    let haas = Dialect::haas_mill();
+    let line = "G47 P0 (TEXT) X2. Y2. I45. J0.5 R0.05 Z-0.005 F15. E10.";
+    assert_eq!(after(line, &haas), "? ? ?");
+    assert_eq!(after("G47 P0 (TEXT) J0.5", &haas), "? ? ?");
+    assert_eq!(after(&format!("{line}\nG0 Z0.1\nX3."), &haas), "3 ? 0.1");
+    assert!(!last(&format!("G0 X5.\n{line}"), &haas).moves());
+}
+
 /// `G66` keeps its axis words as arguments of the macro, which runs after the
 /// moves that follow and may move the tool.
 #[test]
@@ -177,6 +206,16 @@ mod lint {
                 );
             }
         }
+    }
+
+    /// A probing move in the mode in effect is no finding; beside another
+    /// motion code, both take the axis words (N-7.2).
+    #[test]
+    fn a_probing_move_is_no_finding() {
+        let haas = Dialect::haas_mill();
+        assert_eq!(found("G31 Z1. F50.\nZ4.", &haas), [""; 0]);
+        assert_eq!(found("G47 P0 (A) X1. Y1. J1. Z-1. F5.", &haas), [""; 0]);
+        assert_eq!(found("G1 G31 Z1. F50.", &haas), ["axis-words-conflict"]);
     }
 
     #[test]
