@@ -17,6 +17,19 @@ Diagnostic codes are part of the public API (see [docs/releasing.md](docs/releas
   `DialectErrorKind::EffectOnCode` now tells that. No built-in dialect changes;
   a file that gives such a code an effect needs this version.
 
+### Fixed
+
+- The axis words beside a `G` code that the dialect does not know, `G100 X0
+  Y0`, are no longer taken as a move (M-2.6, C-31): they may be a centre or
+  arguments, so the axes they name are unknown (`None`) until the next absolute
+  move. Until now nclex put the tool at X0 Y0 and lint could report a right arc
+  after it as `arc-radius-mismatch` (#92). This changes `State::position`, and
+  path lengths no longer count such moves but give them as unmeasured. It holds
+  only where lint gives `unknown-code`, so for a dialect whose table of `G`
+  codes is complete; where the line has a motion of its own, `G0 G187 X5.`, the
+  axis words are that motion's, as before. The remedy is to say in the dialect
+  what the code does.
+
 ## [0.7.3] - 2026-12-29
 
 Macro programs: a feed or speed given by an expression is unknown and no

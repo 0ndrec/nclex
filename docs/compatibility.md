@@ -77,6 +77,7 @@ the nclex behaviour.
 | C-28 | `feed-missing` after a feed word with an expression | Reported: its state has no feed | Not reported: a feed word is in effect, its value unknown | deliberate | [N-4.6, N-6.12](spec/lint.md) | nctab's finding must be absent from nclex when a feed word with an expression is in effect |
 | C-29 | Macro variables with a name | A `#` before a name is `bad-macro`, and `[#_ALM]=100` gives `unexpected-char` for each character it cannot read | `[#_ALM]=100` is a macro statement in every dialect, and `#_OFSX` is a variable when the dialect gives the name | deliberate | [L-4.6](spec/lexical.md), [D-1.9](spec/dialect.md) | The reference data has no named variables; nctab's profiles under the adapter give none (D-6.2) |
 | C-30 | `WH`, the short form of `WHILE` | `WH [ #1 LT 6 ] DO1` gives `word-no-value` for `WH` and `LT`, and `unexpected-char` for what lies between | A macro statement, as with `WHILE`, when `[` follows | deliberate | [L-4.7](spec/lexical.md) | The reference data has no `WH` before `[` |
+| C-31 | Axis words beside a `G` code the dialect does not know | A move, as with any code: `G100 X0 Y0` is at X0 Y0 | The axes they name are unknown until the next absolute move, when the table of `G` codes is complete and no code of the line sets a motion mode or takes the axis words | deliberate | [M-2.6](spec/state.md) | In the states, nclex's named axes must be unknown on such a line, and an axis is compared again once nclex knows it; the reference paths and lints have no such line |
 
 ## Differences of form
 
