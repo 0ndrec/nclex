@@ -295,7 +295,7 @@ from 0.7.0. The items of [#92](https://github.com/0ndrec/nclex/issues/92).
 
 - [x] Codes with a fraction (`G50.1`) have effects like any other
       ([D-1.3](spec/dialect.md))
-- [ ] The axis words beside a `G` code the dialect does not know
+- [x] The axis words beside a `G` code the dialect does not know
       ([M-2.6](spec/state.md))
 - [ ] `G68`, `G51` and their relatives in `fanuc-mill` and `haas-mill`
       ([D-5.1](spec/dialect.md))

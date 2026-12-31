@@ -455,6 +455,63 @@ fn last_is_expression(line: nclex::program::Line<'_>, address: Option<char>) -> 
         .last()
 }
 
+/// For each line of `program`, the axes that are unknown at its start or its
+/// end because an earlier line, or this one, names them beside a `G` code the
+/// dialect does not know (C-31, M-2.6), until nclex knows them again. nctab
+/// takes such words as a move. Checks that nclex does not know them on the
+/// line itself.
+#[cfg(feature = "state")]
+fn unclear_axes(program: &nclex::program::Program) -> Vec<std::collections::BTreeSet<char>> {
+    use nclex::lex::LineKind;
+    use nclex::modal::Effect;
+
+    let dialect = program.dialect();
+    let mut lost = std::collections::BTreeSet::new();
+    nclex::state::states(program)
+        .map(|(line, state)| {
+            let before = lost.clone();
+            let kind = line.facts().kind();
+            let read = !matches!(kind, LineKind::Blank | LineKind::Comment | LineKind::Header);
+            let codes = || {
+                line.tokens().filter_map(|token| match token.kind() {
+                    TokenKind::Word {
+                        address: address @ ('G' | 'M'),
+                        value: Value::Number(code),
+                    } => Some((address, dialect.code(address, code))),
+                    _ => None,
+                })
+            };
+            let unknown = dialect.has_complete_table('G')
+                && codes().any(|(address, code)| address == 'G' && code.is_none());
+            let taken = codes()
+                .filter_map(|(_, code)| code)
+                .flat_map(nclex::dialect::Code::effects)
+                .any(|effect| {
+                    matches!(
+                        effect,
+                        Effect::Motion(_)
+                            | Effect::ReferenceReturn
+                            | Effect::NoMove
+                            | Effect::Call
+                            | Effect::SetPosition
+                    )
+                });
+            if read && unknown && !taken {
+                for token in line.tokens() {
+                    if let TokenKind::Word { address, .. } = token.kind() {
+                        if dialect.is_axis(address) {
+                            assert_eq!(state.position(address), None, "{:?}", line.content());
+                            lost.insert(address);
+                        }
+                    }
+                }
+            }
+            lost.retain(|&axis| state.position(axis).is_none());
+            before.union(&lost).copied().collect()
+        })
+        .collect()
+}
+
 /// The modal state of every line agrees with the reference's state walk (state
 /// specification, sections 2 and 3).
 #[cfg(feature = "state")]
@@ -473,6 +530,8 @@ fn states_agree_with_the_reference() {
     let (mut programs, mut moves) = (0, 0);
     // Lines whose feed or speed the reference keeps past an expression (C-27).
     let mut kept = [0, 0];
+    // Positions beside or after an unknown code that nclex leaves unknown (C-31).
+    let mut unclear = 0;
     for record in reference
         .lines()
         .map(|line| serde_json::from_str::<Json>(line).unwrap())
@@ -485,7 +544,8 @@ fn states_agree_with_the_reference() {
         assert_eq!(walked.len(), expected.len(), "lines of {text:?}");
         let addresses = [WordRole::Feed, WordRole::Speed].map(|role| dialect.address(role));
         let mut by_expression = [false, false];
-        for ((line, state), reference) in walked.iter().zip(expected) {
+        let lost = unclear_axes(&program);
+        for (((line, state), reference), lost) in walked.iter().zip(expected).zip(&lost) {
             let mut reference = reference.clone();
             for i in [6, 7, 8] {
                 reference[i] = integer(&reference[i]);
@@ -508,8 +568,21 @@ fn states_agree_with_the_reference() {
                 reference[4] = json!(units_name(dialect.default_units()));
             }
             if let Some(positions) = reference[14].as_object_mut() {
-                for pair in positions.values_mut() {
+                for (axis, pair) in positions.iter_mut() {
                     *pair = json!([canonical(&pair[0]), canonical(&pair[1])]);
+                    // C-31 (M-2.6): nctab moves these axes.
+                    let axis = axis.chars().next().unwrap();
+                    if lost.contains(&axis) {
+                        for (i, ours) in [state.start(axis), state.position(axis)]
+                            .into_iter()
+                            .enumerate()
+                        {
+                            if ours.is_none() && !pair[i].is_null() {
+                                pair[i] = Json::Null;
+                                unclear += 1;
+                            }
+                        }
+                    }
                 }
                 positions.retain(|_, pair| pair != &json!([null, null]));
             }
@@ -530,6 +603,7 @@ fn states_agree_with_the_reference() {
         kept.iter().all(|&n| n > 50),
         "{kept:?} kept past an expression"
     );
+    assert!(unclear > 50, "{unclear} positions after an unknown code");
 }
 
 /// Path lengths (state specification, section 4) against nctab's `PathMeter`:

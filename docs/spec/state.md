@@ -141,7 +141,8 @@ block number:
   in the same group; so the line's effect of the axis-words group, if any, is
   that of its last word with one. A line without such a word, in a canned
   cycle whose code has an effect of the group, has that effect: the cycle's
-  later lines read their axis words as its first line does;
+  later lines read their axis words as its first line does. A line with *an
+  unknown code* (M-2.6) does not take it from the cycle;
 - a tool, radius-offset or length-offset word sets that number if its value is an
   integer, and makes it unknown otherwise (a fraction, an expression, a number
   out of range). With tool offset digits `n` ([D-1.8](dialect.md)), a tool
@@ -162,7 +163,8 @@ block number:
 - other words have no effect.
 
 **M-2.6 Positions.** After all words are applied, every axis starts the line at
-its previous end. Then, by the line's effect of the axis-words group (M-2.5):
+its previous end. Then, by the line's effect of the axis-words group (M-2.5),
+the first that applies:
 
 - `no-move`: no axis moves, whatever the axis words;
 - `call`: no axis moves for the axis words, and every axis of the dialect ends
@@ -173,6 +175,19 @@ its previous end. Then, by the line's effect of the axis-words group (M-2.5):
   the tool 5, and an `M` argument has its code's effect. The effect `call`
   cannot say otherwise, as the cycles that have it, such as a lathe's `G71`,
   do take their `F`, `S` and `T` words;
+- *an unknown code* (from 0.7.4): when no code of the line has an effect of
+  the axis-words group or sets a motion mode, and the line has a `G` word whose
+  value is a number that is not a code of the dialect, whose table of `G` codes
+  is complete ([D-1.3](dialect.md)), the axis of each collected word becomes
+  unknown. Its words may be a move, a centre, a setting or arguments
+  (`G100 X0 Y0`), and nclex does not guess. Such a line is one on which lint
+  gives `unknown-code` ([N-3.3](lint.md)), and the remedy is the same: the
+  dialect says what the code does. A code of the line that sets a motion mode
+  takes the axis words, as in `G0 G54.1 P1 X5`. **Known limits:** the other
+  axes, and every axis when the line has no axis word, keep their positions,
+  though an unknown code may move them; and an unknown `M` code, which most
+  often stands beside a move (`X10 M150`), or a `G` word with an expression
+  (`G#1 X10`), changes nothing here;
 - otherwise, for each collected axis word in order, a word of an incremental
   address ([D-1.7](dialect.md)) moving its axis:
   - with `reference-return`, the axis end becomes unknown;
@@ -187,7 +202,9 @@ Axes without a word keep their position, except after a call.
 
 **M-2.7 Moving line.** A line is a *motion line* if its kind is motion (L-6),
 its state has a motion mode, and it has no effect `no-move`, `call` or
-`set-position`: its axis words move no axis along a path.
+`set-position`: its axis words move no axis along a path. A line whose axis
+words stand beside an unknown code (M-2.6) is one, as it may move them: its
+length is unmeasured (M-4.1), not left out.
 
 **M-2.8 Exactness.** Positions, feed and speed are exact decimals (G3); the sum
 in incremental mode is exact.

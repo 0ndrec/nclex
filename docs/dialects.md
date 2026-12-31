@@ -345,6 +345,16 @@ the cycle then reads its axis words so, as a lathe's turning cycle `G90`,
 which is `cycle` and `no-move` in `fanuc-turn`, ends each pass where it
 started. Give `call` to a cycle that ends where its documents do not say.
 
+**A code without effects says that its axis words are a move.** Add a code as
+`{}` only when that is so. nclex then moves the axes to `X0 Y0` in `G100 X0 Y0`
+and gives no warning, so a code added only to silence `unknown-code` can put
+the tool where it is not, and lint then judges the next arc from there. Look
+the code up first, and give it the effect of the table above that says what
+its axis words are; `call`, after which every position is unknown, is the safe
+choice when its documents do not say. While a dialect does not know a `G` code,
+nclex does not guess (from 0.7.4): the axes named beside it are unknown until
+the next absolute move ([M-2.6](spec/state.md)).
+
 **Calls and jumps are not followed.** nclex walks the lines in the order of
 the text ([M-2.3](spec/state.md)). It does not jump to a subprogram for `M98`
 or back for `M99`, and does not repeat blocks; a subprogram in the same text
@@ -480,7 +490,10 @@ assert_eq!(tags[1], Some("L0085, B000100"));
 every code the control knows. For those addresses lint warns `unknown-code`
 on any other code ([N-3.3](spec/lint.md)). Leave an address out when its table
 lists only the codes you need for their effects, so that every other code is
-not a warning. The router above does that for both addresses.
+not a warning. The router above does that for both addresses. Do not leave `G`
+out only to have fewer warnings: nclex then takes the axis words beside a code
+it does not know as a move, as it cannot tell such a code from one you left
+out, and says nothing.
 
 **M codes per block.** `max_m_codes` is the most `M` words your control
 accepts in one block; lint reports a block with more as the error

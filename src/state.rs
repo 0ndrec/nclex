@@ -599,6 +599,9 @@ impl State {
         }
         let mut axis_words = None;
         let mut has_axis_word = false;
+        // Whether the line has a `G` code the dialect does not know, and
+        // whether one of its codes sets a motion mode (M-2.6).
+        let (mut unknown, mut own_motion) = (false, false);
         let speed_mode = self.speed_mode;
         // Whether the line has a speed word, the value of the last one, if
         // known, and whether a code of the line has the effect `speed-limit`
@@ -614,16 +617,21 @@ impl State {
                 has_axis_word = true;
             } else if address == b'G' || address == b'M' {
                 if let Value::Number(code) = value {
+                    let mut has_effect = false;
                     for effect in words.effects(address, code) {
+                        has_effect = true;
                         if group(effect) == AXIS_WORDS {
                             axis_words = Some(effect);
                         }
+                        own_motion |= matches!(effect, Effect::Motion(_));
                         limit |= effect == Effect::SpeedLimit;
                         if let Effect::AxisClamp(on) = effect {
                             self.clamp(words.dialect.clamp_slots(address, code), on);
                         }
                         self.take(effect);
                     }
+                    // A code with an effect is known (D-1.3).
+                    unknown |= !has_effect && address == b'G' && words.is_unknown_g(code);
                 }
             } else if address == words.block {
                 // The block number has no effect.
@@ -649,8 +657,13 @@ impl State {
             // spindle turns at a speed the program does not state (M-2.5).
             self.speed = None;
         }
-        // A cycle's later lines read their axis words as its first (M-2.5).
-        if let (None, Some(Motion::Cycle(code))) = (axis_words, self.motion) {
+        if unknown && !own_motion && axis_words.is_none() {
+            // The axis words may be a move, a centre or arguments: their axes
+            // end where the program does not say, as after a reference return
+            // (M-2.6).
+            axis_words = Some(Effect::ReferenceReturn);
+        } else if let (None, Some(Motion::Cycle(code))) = (axis_words, self.motion) {
+            // A cycle's later lines read their axis words as its first (M-2.5).
             axis_words = words
                 .effects(b'G', Decimal::from_valid_parts(i64::from(code), 0))
                 .iter()
@@ -1067,6 +1080,8 @@ struct Words<'p> {
     /// dialect's tables, or 0 for a code without effects; one load instead of
     /// a search per code word.
     effect_rows: [u16; 2 * INDEXED_CODES as usize],
+    /// Whether the dialect's table of `G` codes is complete (D-1.3).
+    complete_g: bool,
 }
 
 /// The G and M codes below this have their row in [`Words`].
@@ -1090,6 +1105,13 @@ impl<'p> Words<'p> {
             Some(&row) if row > 0 => self.dialect.effects_at(usize::from(row - 1)),
             _ => Effects::NONE,
         }
+    }
+
+    /// Whether the dialect does not know the `G` code `code` and lists every
+    /// one the control knows (D-1.3), as `unknown-code` judges it.
+    #[inline]
+    fn is_unknown_g(&self, code: Decimal) -> bool {
+        self.complete_g && self.dialect.code('G', code).is_none()
     }
 
     /// Whether the upper-case letter `address` is an axis of the dialect.
@@ -1148,6 +1170,7 @@ impl<'p> Words<'p> {
             axes,
             incremental,
             effect_rows,
+            complete_g: dialect.has_complete_table('G'),
             block: byte(dialect.block_address()),
             tool: role(WordRole::Tool),
             radius_offset: role(WordRole::RadiusOffset),
@@ -1770,7 +1793,8 @@ mod tests {
         if state.speed_mode != speed_mode && (!set || limit) {
             state.speed = None;
         }
-        if let (None, Some(Motion::Cycle(code))) = (axis_words, state.motion) {
+        let unclear = axis_words.is_none() && has_unknown_g_alone(line, words.dialect);
+        if let (false, None, Some(Motion::Cycle(code))) = (unclear, axis_words, state.motion) {
             axis_words = words.dialect.effects('G', code).iter().find(|effect| {
                 matches!(
                     effect,
@@ -1784,12 +1808,52 @@ mod tests {
             }
             state.clamp_known = 0;
             state.clamped = 0;
+        } else if unclear {
+            forget_named_axes(state, line, words.dialect);
         } else if has_axis_word && axis_words != Some(Effect::NoMove) {
             move_axes_reference(state, line, words.dialect, axis_words);
         }
         state.moves = kind == LineKind::Motion
             && state.motion.is_some()
             && (axis_words.is_none() || axis_words == Some(Effect::ReferenceReturn));
+    }
+
+    /// Makes every axis that has a word in the line unknown (M-2.6).
+    fn forget_named_axes(state: &mut State, line: Line<'_>, dialect: &Dialect) {
+        for token in line.tokens() {
+            if let TokenKind::Word { address, .. } = token.kind() {
+                let axis = dialect.incremental_axis(address);
+                let axis = axis.or_else(|| dialect.is_axis(address).then_some(address));
+                if let Some(slot) = axis.and_then(slot) {
+                    state.axes.set(slot, None);
+                }
+            }
+        }
+    }
+
+    /// Whether the line has a `G` code that is not in the dialect's complete
+    /// table and no code that sets a motion mode (M-2.6).
+    fn has_unknown_g_alone(line: Line<'_>, dialect: &Dialect) -> bool {
+        let codes: alloc::vec::Vec<_> = line
+            .tokens()
+            .filter_map(|token| match token.kind() {
+                TokenKind::Word {
+                    address: address @ ('G' | 'M'),
+                    value: Value::Number(code),
+                } => Some((address, dialect.code(address, code))),
+                _ => None,
+            })
+            .collect();
+        dialect.has_complete_table('G')
+            && codes
+                .iter()
+                .any(|&(address, code)| address == 'G' && code.is_none())
+            && !codes.iter().any(|(_, code)| {
+                code.is_some_and(|code| {
+                    let mut effects = code.effects().iter();
+                    effects.any(|effect| matches!(effect, Effect::Motion(_)))
+                })
+            })
     }
 
     /// Clamps (`on`) or unclamps the clamp axes of the code (M-2.9).
@@ -1873,6 +1937,8 @@ mod tests {
             "G51.1",
             "G05.10",
             "G70000",
+            "G120",
+            "G-1",
             "M10.5",
             "G#1",
             "M3",
@@ -1943,6 +2009,9 @@ mod tests {
             Dialect::fanuc_turn().with_tool_offset_digits(2).unwrap(),
             clamping(),
             beyond_whole_codes(),
+            Dialect::fanuc_mill()
+                .with_complete_table('G', false)
+                .unwrap(),
         ])
     }
 
